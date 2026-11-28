@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import {
   advanceFlightZoom,
+  contentAnchor,
   flightZoomTarget,
   kickZoomAmount,
   metersFromTop,
@@ -159,8 +160,10 @@ export class PlayScene extends Phaser.Scene {
   private goals: GoalInstance[] = []
   /** Área do botão SHOP na tela de morte, em coordenadas de tela. */
   private deathShopRect = new Phaser.Geom.Rectangle(0, 0, 0, 0)
-  /** Container de tela com contra-escala: mantém o HUD fixo sob o zoom. */
-  private uiRoot!: Phaser.GameObjects.Container
+  /** Conteúdo de gameplay atrás do scrim: gols (4), obstáculos (5) e itens (6). */
+  private contentBack!: Phaser.GameObjects.Container
+  /** Conteúdo de gameplay à frente do scrim: auras, rastro, anel e bola. */
+  private contentFront!: Phaser.GameObjects.Container
 
   constructor() {
     super('Play')
@@ -225,18 +228,24 @@ export class PlayScene extends Phaser.Scene {
     this.zoom = 1
     this.zoomPhase = 'idle'
     this.shotWide = 0
-    this.cameras.main.setZoom(1)
 
     drawBackdrop(this, { walls: true }).setScrollFactor(0).setDepth(0)
     this.grid = this.add.graphics().setDepth(1)
     this.parallax = new Parallax(this)
 
+    // Só o conteúdo de gameplay escala; a câmera fica em 1 para sempre, então
+    // campo, paredes, grid, parallax e HUD não saem do lugar nem revelam a
+    // arquibancada. `contentBack` fica atrás do scrim (8) e `contentFront`,
+    // à frente — a ordem relativa de depths de antes é preservada dentro deles.
+    this.contentBack = this.add.container(0, 0).setDepth(6.9)
+    this.contentFront = this.add.container(0, 0).setDepth(9)
+
     // Scrim do topo: obstáculos somem atrás do HUD em vez de competir com ele.
     // Fica abaixo da bola e do rastro para o ápice em `camera.maxTop` não
     // escurecer o que o jogador precisa ver (o HUD continua acima, no depth 100).
     const scrim = this.add.graphics().setScrollFactor(0).setDepth(8)
-    // Faixa sólida acima de y=0: no zoom out o topo do gradiente não pode
-    // deixar a faixa descoberta (a cor é a mesma do início do gradiente).
+    // Faixa sólida acima de y=0: cobre o transbordo do fundo com a mesma cor
+    // do início do gradiente, sem deixar costura no topo.
     scrim.fillStyle(PALETTE.bgSoft, 0.9)
     scrim.fillRect(-BACKDROP_BLEED, -BACKDROP_BLEED, width + BACKDROP_BLEED * 2, BACKDROP_BLEED)
     scrim.fillGradientStyle(
@@ -249,8 +258,8 @@ export class PlayScene extends Phaser.Scene {
       0,
       0,
     )
-    // Só a largura transborda: o zoom out não deixa cantos sem scrim, e a
-    // altura/fade permanecem idênticos em zoom 1 (fora da tela).
+    // Só a largura transborda, cobrindo as bordas; a altura e o fade ficam
+    // dentro do campo, exatamente como antes.
     scrim.fillRect(-BACKDROP_BLEED, 0, width + BACKDROP_BLEED * 2, 170)
 
     // Bola de futebol: textura gerada (icosaedro truncado) + halo dourado que
@@ -265,6 +274,7 @@ export class PlayScene extends Phaser.Scene {
       .setVisible(false)
     this.ballArt = createBallView(this, TUNING.ball.radius)
     this.ballView.add([glow, this.ballArt, this.sweetMarker])
+    this.contentFront.add(this.ballView)
 
     // Área de chute: anel de pontos opcional (tuning com `?ring=1`).
     const kickDots: Phaser.GameObjects.Arc[] = []
@@ -283,6 +293,7 @@ export class PlayScene extends Phaser.Scene {
       }
     }
     this.kickRing = this.add.container(0, 0, kickDots).setDepth(9).setVisible(false)
+    this.contentFront.add(this.kickRing)
 
     this.hud = new Hud(this, save.bestMeters)
     this.hud.setMeters(0)
@@ -317,18 +328,21 @@ export class PlayScene extends Phaser.Scene {
       .setStrokeStyle(2, PALETTE.magnet, 0.32)
       .setDepth(9)
       .setVisible(false)
+    this.contentFront.add(this.magnetAura)
 
     this.shieldAura = this.add
       .circle(0, 0, TUNING.ball.radius + 10, PALETTE.shield, 0.08)
       .setStrokeStyle(2, PALETTE.shield, 0.55)
       .setDepth(11)
       .setVisible(false)
+    this.contentFront.add(this.shieldAura)
 
     this.feverAura = this.add
       .circle(0, 0, TUNING.streak.feverAuraRadius, PALETTE.fever, 0.11)
       .setStrokeStyle(2, PALETTE.fever, 0.3)
       .setDepth(8)
       .setVisible(false)
+    this.contentFront.add(this.feverAura)
 
     this.streakText = this.add
       .text(width / 2, 52, '', {
@@ -368,12 +382,15 @@ export class PlayScene extends Phaser.Scene {
 
     // Rastro curto: leitura de velocidade sem custo por frame.
     for (let i = 0; i < 6; i += 1) {
-      this.trail.push(
-        this.add
-          .circle(0, 0, TUNING.ball.radius * 0.75, PALETTE.ballPatch, 0)
-          .setDepth(9),
-      )
+      const ghost = this.add
+        .circle(0, 0, TUNING.ball.radius * 0.75, PALETTE.ballPatch, 0)
+        .setDepth(9)
+      this.contentFront.add(ghost)
+      this.trail.push(ghost)
     }
+    // A ordem interna segue os depths de antes: febre (8) atrás do rastro/anel/
+    // magnet (9), bola (10) e escudo (11) na frente.
+    this.contentFront.sort('depth')
 
     // Pausa: alvo fixo no canto superior direito, abaixo das moedas.
     this.pauseRect.setTo(width - 70, 72, 64, 64)
@@ -422,23 +439,6 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(100)
 
-    // HUD de tela: um container com contra-escala compensa o zoom da câmera.
-    // Os filhos precisam de scrollFactor 1 para o hit-test do Phaser continuar
-    // funcionando; o container é que fica preso à tela (scrollFactor 0).
-    this.uiRoot = this.add.container(0, 0).setScrollFactor(0).setDepth(100)
-    type ScreenObject = Phaser.GameObjects.GameObject &
-      Phaser.GameObjects.Components.ScrollFactor &
-      Phaser.GameObjects.Components.Depth
-    for (const raw of [...this.children.list]) {
-      const obj = raw as ScreenObject
-      if (obj === this.uiRoot) continue
-      if (obj.scrollFactorX !== 0 || obj.scrollFactorY !== 0) continue
-      if (obj.depth < 100) continue
-      this.uiRoot.add(obj)
-      obj.setScrollFactor(1)
-    }
-    this.syncFixedUi()
-
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.handlePointerDown(pointer.worldX, pointer.worldY)
     })
@@ -456,12 +456,12 @@ export class PlayScene extends Phaser.Scene {
       else this.handleTap(this.ball.x, this.ball.y)
     })
 
+    // Create/retry começam com o conteúdo em escala 1 e posição 0.
+    this.applyContentZoom()
     gameEvents.emit('runStart', {})
   }
 
   update(_time: number, deltaMs: number): void {
-    // O HUD acompanha o zoom do frame anterior antes de qualquer early return.
-    this.syncFixedUi()
     if (this.dead) return
 
     const slow = (this.registry.get('timeScale') as number | undefined) ?? 1
@@ -532,8 +532,7 @@ export class PlayScene extends Phaser.Scene {
     const height = TUNING.world.height
     if (!this.started) {
       this.zoom = 1
-      this.cameras.main.setZoom(1)
-      this.syncFixedUi()
+      this.applyContentZoom()
       return
     }
 
@@ -554,8 +553,7 @@ export class PlayScene extends Phaser.Scene {
     const speed =
       zoomTarget < this.zoom ? TUNING.camera.zoomOpenSpeed : TUNING.camera.zoomCloseSpeed
     this.zoom = smoothZoom(this.zoom, zoomTarget, dt, speed)
-    this.cameras.main.setZoom(this.zoom)
-    this.syncFixedUi()
+    this.applyContentZoom()
   }
 
   /** Recuo do próximo voo, proporcional à força do chute. */
@@ -566,16 +564,16 @@ export class PlayScene extends Phaser.Scene {
     if (this.shotWide > 0) this.zoomPhase = 'open'
   }
 
-  /** Contra-escala do HUD: a tela continua com o mesmo tamanho e posição. */
-  private syncFixedUi(): void {
-    if (!this.uiRoot) return
-    const { width, height } = TUNING.world
-    if (Math.abs(this.zoom - 1) < 1e-4) {
-      this.uiRoot.setScale(1).setPosition(0, 0)
-      return
-    }
-    const s = 1 / this.zoom
-    this.uiRoot.setScale(s).setPosition((width / 2) * (1 - s), (height / 2) * (1 - s))
+  /**
+   * Encolhe só o conteúdo de gameplay em torno da bola. A câmera nunca muda de
+   * zoom: o campo inteiro fica parado e a bola continua no mesmo ponto da tela,
+   * enquanto obstáculos e moedas se aproximam dela pelo mesmo fator da bola.
+   */
+  private applyContentZoom(): void {
+    const s = this.zoom
+    const anchor = contentAnchor(this.ball.x, this.ball.y, s)
+    this.contentBack.setScale(s).setPosition(anchor.x, anchor.y)
+    this.contentFront.setScale(s).setPosition(anchor.x, anchor.y)
   }
 
   private updateAltitude(): void {
@@ -645,7 +643,11 @@ export class PlayScene extends Phaser.Scene {
     for (const spec of specs) {
       occupied.push(obstacleRect(spec))
       const obstacle = createObstacle(this, spec)
-      if (obstacle) this.obstacles.push(obstacle)
+      if (obstacle) {
+        this.contentBack.add(obstacle.root)
+        this.contentBack.sort('depth')
+        this.obstacles.push(obstacle)
+      }
     }
 
     for (let i = 0; i < this.obstacles.length; i += 1) {
@@ -748,7 +750,11 @@ export class PlayScene extends Phaser.Scene {
     for (const spec of specs) {
       occupied.push(interactiveRect(spec))
       const item = createInteractive(this, spec)
-      if (item) this.interactives.push(item)
+      if (item) {
+        this.contentBack.add(item.root)
+        this.contentBack.sort('depth')
+        this.interactives.push(item)
+      }
     }
 
     for (let i = this.interactives.length - 1; i >= 0; i -= 1) {
@@ -793,7 +799,10 @@ export class PlayScene extends Phaser.Scene {
         width: spec.width,
         height: spec.height,
       })
-      this.goals.push(createGoal(this, spec))
+      const goal = createGoal(this, spec)
+      this.contentBack.add(goal.root)
+      this.contentBack.sort('depth')
+      this.goals.push(goal)
     }
 
     for (let i = this.goals.length - 1; i >= 0; i -= 1) {
@@ -950,11 +959,10 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private handlePointerDown(x: number, y: number): void {
-    // O HUD está fixo na tela, mas o ponteiro chega em coordenadas de mundo:
-    // projeta na tela visual (com o zoom) antes de testar as zonas do HUD.
-    const { width, height } = TUNING.world
-    const screenX = (x - width / 2) * this.zoom + width / 2
-    const screenY = (y - this.cameraY - height / 2) * this.zoom + height / 2
+    // A câmera está sempre em zoom 1: o ponteiro de mundo já é o da tela,
+    // basta descontar o scroll vertical para testar as zonas fixas do HUD.
+    const screenX = x
+    const screenY = y - this.cameraY
 
     if (this.dead) {
       if (this.retryReady) {
@@ -965,7 +973,10 @@ export class PlayScene extends Phaser.Scene {
     }
     if (this.aiming) return
     if (this.consumableBar.contains(screenX, screenY)) return
-    if (Phaser.Geom.Rectangle.Contains(this.pauseRect, screenX, screenY)) return
+    if (Phaser.Geom.Rectangle.Contains(this.pauseRect, screenX, screenY)) {
+      this.openPause()
+      return
+    }
 
     if (this.aimedArmed) {
       const touch = { ...this.ball, r: TUNING.kick.touchRadius }
@@ -1690,8 +1701,7 @@ export class PlayScene extends Phaser.Scene {
     this.zoom = 1
     this.zoomPhase = 'idle'
     this.shotWide = 0
-    this.cameras.main.setZoom(1)
-    this.syncFixedUi()
+    this.applyContentZoom()
     this.aiming = false
     this.bufferedTap = null
     this.aimedArmed = false

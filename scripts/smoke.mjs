@@ -47,6 +47,7 @@ const TIMEOUT = {
   save: 1_000,
   retry: 1_000,
   bar: 1_500,
+  pause: 2_000,
   stamina: 1_500,
   staminaRecover: 2_500,
   settle: 250,
@@ -692,34 +693,35 @@ async function main() {
         throw new Error(`chute do Power Kick a ${kick.speed} u/s; esperava ~2750`)
       }
 
-      // O chute forte abre a câmera rápido; a física está congelada, então vy
-      // fica negativo e a fase `open` segura o recuo. O HUD contra-escala e
-      // continua com o mesmo tamanho/posição na tela. No ápice (vy >= 0) o
-      // zoom fecha sem esperar a bola descer perto da zona de toque.
+      // O chute forte abre o recuo do conteúdo rápido; a física está congelada,
+      // então vy fica negativo e a fase `open` segura o recuo. A câmera fica em
+      // 1 e o HUD não mexe. No ápice (vy >= 0) o zoom fecha sem esperar a bola
+      // descer perto da zona de toque.
       await sleep(450)
       const wide = await page.evaluate(() => {
         const scene = window.keepie.game.scene.getScene('Play')
-        const zoom = scene.cameras.main.zoom
         return {
-          zoom,
-          hudScale: scene.uiRoot.scaleX,
-          hudX: scene.uiRoot.x,
-          viewWidth: scene.cameras.main.width,
+          zoom: scene.zoom,
+          contentScale: scene.contentFront.scaleX,
+          backScale: scene.contentBack.scaleX,
+          cameraZoom: scene.cameras.main.zoom,
         }
       })
       if (!(wide.zoom < 0.91)) {
         throw new Error(`zoom aberto esperado (<0.91); recebi ${wide.zoom.toFixed(4)}`)
       }
-      if (Math.abs(wide.hudScale - 1 / wide.zoom) >= 0.02) {
+      if (Math.abs(wide.contentScale - wide.zoom) >= 1e-6) {
         throw new Error(
-          `HUD não contra-escalou: scale ${wide.hudScale.toFixed(4)} vs 1/zoom ${(1 / wide.zoom).toFixed(4)}`,
+          `contentFront não acompanhou o zoom: ${wide.contentScale.toFixed(4)} vs ${wide.zoom.toFixed(4)}`,
         )
       }
-      const expectedHudX = (wide.viewWidth / 2) * (1 - 1 / wide.zoom)
-      if (Math.abs(wide.hudX - expectedHudX) >= 1) {
+      if (Math.abs(wide.backScale - wide.zoom) >= 1e-6) {
         throw new Error(
-          `HUD deslocou: x ${wide.hudX.toFixed(2)} vs esperado ${expectedHudX.toFixed(2)}`,
+          `contentBack não acompanhou o zoom: ${wide.backScale.toFixed(4)} vs ${wide.zoom.toFixed(4)}`,
         )
+      }
+      if (wide.cameraZoom !== 1) {
+        throw new Error(`a câmera não pode dar zoom; recebi ${wide.cameraZoom.toFixed(4)}`)
       }
 
       // Força o ápice/queda: a fase passa a `closing` e o zoom volta a 1.
@@ -730,7 +732,7 @@ async function main() {
       })
       await sleep(900)
       const zoomBack = await page.evaluate(() => {
-        const zoom = window.keepie?.game?.scene?.getScene('Play')?.cameras?.main?.zoom
+        const zoom = window.keepie?.game?.scene?.getScene('Play')?.zoom
         return Number.isFinite(zoom) ? zoom : -1
       })
       if (!(zoomBack > 0.99)) {
@@ -745,7 +747,7 @@ async function main() {
       })
       await sleep(300)
       const zoomAfterFakeRise = await page.evaluate(() => {
-        const zoom = window.keepie?.game?.scene?.getScene('Play')?.cameras?.main?.zoom
+        const zoom = window.keepie?.game?.scene?.getScene('Play')?.zoom
         return Number.isFinite(zoom) ? zoom : -1
       })
       if (!(zoomAfterFakeRise > 0.99)) {
@@ -805,10 +807,62 @@ async function main() {
 
       return (
         `Magnet ${magnet.remaining} ms · Power Kick ${kick.speed} u/s · ` +
-        `zoom ${wide.zoom.toFixed(3)}→${zoomBack.toFixed(3)} (subida falsa ${zoomAfterFakeRise.toFixed(3)}) · ` +
-        `HUD ×${wide.hudScale.toFixed(3)} @x${wide.hudX.toFixed(1)} · ` +
+        `conteúdo ×${wide.zoom.toFixed(3)}→${zoomBack.toFixed(3)} ` +
+        `(subida falsa ${zoomAfterFakeRise.toFixed(3)}, câmera ${wide.cameraZoom}) · ` +
         `streak ${streak.before}→${streak.after} · net intacta`
       )
+    })
+
+    await runStep('Pause: abre com a câmera rolada e RESUME volta', async () => {
+      // Regressão do botão: com o uiRoot removido, o pause precisa abrir pelo
+      // pauseRect manual mesmo com cameraY != 0. Física e câmera ficam congeladas.
+      const canvas = await page.evaluate(() => {
+        const scene = window.keepie?.game?.scene?.getScene('Play')
+        if (!scene) return null
+        scene.dead = false
+        scene.aiming = false
+        scene.updateCamera = () => {}
+        scene.cameraY = -500
+        scene.cameras.main.setScroll(0, -500)
+        const rect = document.querySelector('#game-root canvas')?.getBoundingClientRect()
+        return rect && rect.width > 0
+          ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+          : null
+      })
+      if (!canvas) throw new Error('cena Play ou canvas ausente')
+
+      const toCss = (worldX, worldY) => ({
+        x: canvas.left + (worldX / WORLD_WIDTH) * canvas.width,
+        y: canvas.top + (worldY / WORLD_HEIGHT) * canvas.height,
+      })
+
+      // Centro visual do botão no frame 540x1080: (502, 104).
+      const pausePoint = toCss(502, 104)
+      await page.mouse.click(pausePoint.x, pausePoint.y)
+      await poll(
+        () =>
+          page.evaluate(() => window.keepie?.game?.scene?.isActive('Pause') === true),
+        { timeout: TIMEOUT.pause, interval: 40, label: 'Pause abriu com a câmera rolada' },
+      )
+
+      // RESUME do menu fica em (270, 500) no mesmo frame.
+      const resumePoint = toCss(270, 500)
+      await page.mouse.click(resumePoint.x, resumePoint.y)
+      await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            return (
+              game?.scene?.isActive('Play') === true && game?.scene?.isActive('Pause') === false
+            )
+          }),
+        { timeout: TIMEOUT.pause, interval: 40, label: 'RESUME voltou para Play' },
+      )
+      await page.evaluate(() => {
+        delete window.keepie.game.scene.getScene('Play').updateCamera
+      })
+
+      return 'cameraY -500 · Pause abriu e RESUME voltou'
     })
 
     await runStep('Bola: padrão gira e acabamento fica parado', async () => {

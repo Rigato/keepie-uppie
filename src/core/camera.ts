@@ -77,6 +77,27 @@ export function flightZoomTarget(phase: FlightZoomPhase, amount: number): number
   return 1 - Math.max(0, Math.min(1, amount))
 }
 
+/** Posição do container para o conteúdo encolher em torno da bola. */
+export interface ContentAnchor {
+  x: number
+  y: number
+}
+
+/**
+ * Deslocamento do container de conteúdo quando ele escala em torno da bola.
+ * Com escala `s`, um filho em `(bx, by)` continua em `(bx, by)` na tela:
+ * `bx * (1 - s) + s * bx = bx`. Assim a bola fica ancorada e o resto do
+ * conteúdo se aproxima dela pelo mesmo fator da colisão visual.
+ * Entradas inválidas devolvem a origem (sem deslocar o conteúdo).
+ */
+export function contentAnchor(ballX: number, ballY: number, scale: number): ContentAnchor {
+  if (!Number.isFinite(ballX) || !Number.isFinite(ballY) || !Number.isFinite(scale)) {
+    return { x: 0, y: 0 }
+  }
+  const s = Math.max(0, Math.min(1, scale))
+  return { x: ballX * (1 - s), y: ballY * (1 - s) }
+}
+
 /**
  * Aproximação exponencial contínua (sem overshoot) para o zoom da câmera.
  * `dt <= 0` ou qualquer entrada inválida mantém o valor atual — nada de

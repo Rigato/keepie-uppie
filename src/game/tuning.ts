@@ -146,9 +146,9 @@ export const TUNING = {
      */
     kickZoomThreshold: 0.5,
     /**
-     * Recuo máximo de zoom no chute cheio (12%). Em 390 px de largura tira
-     * ~23 px de cada lateral e encolhe a bola de 36 para ~31,7 px — visível
-     * no miolo da tela, não só nas laterais. [TESTE]
+     * Recuo máximo no chute cheio (12%). A câmera fica em 1: só o conteúdo de
+     * gameplay encolhe em torno da bola, então o campo inteiro continua no
+     * lugar. A bola cai de 36 para ~31,7 px — visível no miolo da tela. [TESTE]
      */
     kickZoomMax: 0.12,
     /** [TESTE] Velocidade exponencial de abertura no chute (1/s): abre rápido. */
