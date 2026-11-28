@@ -565,13 +565,14 @@ export class PlayScene extends Phaser.Scene {
   }
 
   /**
-   * Encolhe só o conteúdo de gameplay em torno da bola. A câmera nunca muda de
-   * zoom: o campo inteiro fica parado e a bola continua no mesmo ponto da tela,
-   * enquanto obstáculos e moedas se aproximam dela pelo mesmo fator da bola.
+   * Encolhe só o conteúdo de gameplay em torno do centro da tela. A câmera
+   * nunca muda de zoom: o campo inteiro fica parado e obstáculos, moedas e a
+   * bola se abrem radialmente, simetricamente — nenhum desliza de lado junto
+   * com a bola (que era o artefato do recorte anterior).
    */
   private applyContentZoom(): void {
     const s = this.zoom
-    const anchor = contentAnchor(this.ball.x, this.ball.y, s)
+    const anchor = contentAnchor(this.cameraY, s)
     this.contentBack.setScale(s).setPosition(anchor.x, anchor.y)
     this.contentFront.setScale(s).setPosition(anchor.x, anchor.y)
   }

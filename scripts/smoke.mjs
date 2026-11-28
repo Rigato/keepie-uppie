@@ -674,13 +674,14 @@ async function main() {
 
       const kick = await page.evaluate(() => {
         const scene = window.keepie.game.scene.getScene('Play')
-        scene.ball.x = 270
+        // Bola fora do centro: se a âncora voltar a seguir a bola, o teste pega.
+        scene.ball.x = 430
         scene.ball.y = 640
         scene.ball.vx = 0
         scene.ball.vy = 900
         scene.arcApexY = 300
         scene.bufferedTap = null
-        scene.handleTap(290, 640)
+        scene.handleTap(450, 640)
         return {
           speed: Math.round(Math.hypot(scene.ball.vx, scene.ball.vy)),
           armed: scene.chutaoArmed,
@@ -705,10 +706,29 @@ async function main() {
           contentScale: scene.contentFront.scaleX,
           backScale: scene.contentBack.scaleX,
           cameraZoom: scene.cameras.main.zoom,
+          anchorX: scene.contentFront.x,
+          anchorY: scene.contentFront.y,
+          cameraY: scene.cameraY,
+          ballX: scene.ball.x,
         }
       })
       if (!(wide.zoom < 0.91)) {
         throw new Error(`zoom aberto esperado (<0.91); recebi ${wide.zoom.toFixed(4)}`)
+      }
+      if (wide.ballX < 400) {
+        throw new Error(`a bola deveria estar fora do centro para o teste da âncora; x=${wide.ballX}`)
+      }
+      const expectedAnchorX = (WORLD_WIDTH / 2) * (1 - wide.zoom)
+      const expectedAnchorY = (wide.cameraY + WORLD_HEIGHT / 2) * (1 - wide.zoom)
+      if (Math.abs(wide.anchorX - expectedAnchorX) >= 1e-6) {
+        throw new Error(
+          `âncora X seguiu a bola em vez do centro: ${wide.anchorX.toFixed(3)} vs ${expectedAnchorX.toFixed(3)}`,
+        )
+      }
+      if (Math.abs(wide.anchorY - expectedAnchorY) >= 1e-6) {
+        throw new Error(
+          `âncora Y fora do centro da tela: ${wide.anchorY.toFixed(3)} vs ${expectedAnchorY.toFixed(3)}`,
+        )
       }
       if (Math.abs(wide.contentScale - wide.zoom) >= 1e-6) {
         throw new Error(
@@ -808,7 +828,7 @@ async function main() {
       return (
         `Magnet ${magnet.remaining} ms · Power Kick ${kick.speed} u/s · ` +
         `conteúdo ×${wide.zoom.toFixed(3)}→${zoomBack.toFixed(3)} ` +
-        `(subida falsa ${zoomAfterFakeRise.toFixed(3)}, câmera ${wide.cameraZoom}) · ` +
+        `(âncora ${wide.anchorX.toFixed(1)}, subida falsa ${zoomAfterFakeRise.toFixed(3)}, câmera ${wide.cameraZoom}) · ` +
         `streak ${streak.before}→${streak.after} · net intacta`
       )
     })

@@ -169,27 +169,34 @@ describe('suavização do zoom', () => {
 
 describe('âncora do conteúdo', () => {
   it('escala 1 não desloca nada', () => {
-    expect(contentAnchor(270, 700, 1)).toEqual({ x: 0, y: 0 })
-    expect(contentAnchor(0, 0, 1)).toEqual({ x: 0, y: 0 })
+    expect(contentAnchor(0, 1)).toEqual({ x: 0, y: 0 })
+    expect(contentAnchor(-2219, 1)).toEqual({ x: 0, y: 0 })
   })
 
-  it('encolhe em torno da bola', () => {
-    // 270 * (1 - 0.88) = 32.4 ; 700 * (1 - 0.88) = 84.
-    const anchor = contentAnchor(270, 700, 0.88)
+  it('encolhe em torno do centro da tela', () => {
+    // Centro (270, 540): 270 * 0.12 = 32.4 ; 540 * 0.12 = 64.8.
+    const anchor = contentAnchor(0, 0.88)
     expect(anchor.x).toBeCloseTo(32.4, 10)
-    expect(anchor.y).toBeCloseTo(84, 10)
+    expect(anchor.y).toBeCloseTo(64.8, 10)
+  })
+
+  it('acompanha o scroll da câmera', () => {
+    // Com a câmera em -500, o centro visual do mundo é (270, 40).
+    const anchor = contentAnchor(-500, 0.88)
+    expect(anchor.x).toBeCloseTo(32.4, 10)
+    expect(anchor.y).toBeCloseTo(4.8, 10)
   })
 
   it('entradas inválidas devolvem a origem', () => {
-    expect(contentAnchor(Number.NaN, 700, 0.88)).toEqual({ x: 0, y: 0 })
-    expect(contentAnchor(270, Number.POSITIVE_INFINITY, 0.88)).toEqual({ x: 0, y: 0 })
-    expect(contentAnchor(270, 700, Number.NaN)).toEqual({ x: 0, y: 0 })
-    expect(contentAnchor(Number.NEGATIVE_INFINITY, 700, 0.88)).toEqual({ x: 0, y: 0 })
+    expect(contentAnchor(Number.NaN, 0.88)).toEqual({ x: 0, y: 0 })
+    expect(contentAnchor(Number.NEGATIVE_INFINITY, 0.88)).toEqual({ x: 0, y: 0 })
+    expect(contentAnchor(-500, Number.NaN)).toEqual({ x: 0, y: 0 })
   })
 
   it('clampa a escala fora de 0..1', () => {
-    // Acima de 1 vira 1 (sem deslocamento); abaixo de 0 vira 0 (bola na origem).
-    expect(contentAnchor(270, 700, 2)).toEqual({ x: 0, y: 0 })
-    expect(contentAnchor(270, 700, -1)).toEqual({ x: 270, y: 700 })
+    // Acima de 1 vira 1 (sem deslocamento); abaixo de 0 vira 0 (centro na origem).
+    expect(contentAnchor(-500, 2)).toEqual({ x: 0, y: 0 })
+    expect(contentAnchor(-500, -1).x).toBeCloseTo(270, 10)
+    expect(contentAnchor(-500, -1).y).toBeCloseTo(40, 10)
   })
 })

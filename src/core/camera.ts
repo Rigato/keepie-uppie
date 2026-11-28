@@ -77,25 +77,30 @@ export function flightZoomTarget(phase: FlightZoomPhase, amount: number): number
   return 1 - Math.max(0, Math.min(1, amount))
 }
 
-/** Posição do container para o conteúdo encolher em torno da bola. */
+/** Posição do container para o conteúdo encolher em torno do centro da tela. */
 export interface ContentAnchor {
   x: number
   y: number
 }
 
 /**
- * Deslocamento do container de conteúdo quando ele escala em torno da bola.
- * Com escala `s`, um filho em `(bx, by)` continua em `(bx, by)` na tela:
- * `bx * (1 - s) + s * bx = bx`. Assim a bola fica ancorada e o resto do
- * conteúdo se aproxima dela pelo mesmo fator da colisão visual.
+ * Deslocamento do container de conteúdo quando ele escala em torno do centro
+ * da tela — o mesmo centro que uma câmera com zoom usaria, mas sem tocar no
+ * campo. Com escala `s`, um ponto no centro visual `(cx, cy)` fica parado:
+ * `c * (1 - s) + s * c = c`. Tudo o mais se move radialmente para fora
+ * (abrindo) ou para dentro (fechando), de forma simétrica — nada desliza
+ * lateralmente junto com a bola.
  * Entradas inválidas devolvem a origem (sem deslocar o conteúdo).
  */
-export function contentAnchor(ballX: number, ballY: number, scale: number): ContentAnchor {
-  if (!Number.isFinite(ballX) || !Number.isFinite(ballY) || !Number.isFinite(scale)) {
-    return { x: 0, y: 0 }
-  }
+export function contentAnchor(cameraY: number, scale: number): ContentAnchor {
+  if (!Number.isFinite(cameraY) || !Number.isFinite(scale)) return { x: 0, y: 0 }
   const s = Math.max(0, Math.min(1, scale))
-  return { x: ballX * (1 - s), y: ballY * (1 - s) }
+  // Evita `-0` quando a câmera está acima da origem e a escala é 1.
+  if (s === 1) return { x: 0, y: 0 }
+  return {
+    x: (TUNING.world.width / 2) * (1 - s),
+    y: (cameraY + TUNING.world.height / 2) * (1 - s),
+  }
 }
 
 /**
