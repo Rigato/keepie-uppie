@@ -7,6 +7,10 @@
 | **Pacote** | `release/keepie-uppie-v0.11.0-mvp1.zip` · 363,0 KiB · SHA-256 `606d33e6899cb8a4a755a3952498f18e60e65d9e9c5d365fcffa91cc692a15f5` |
 | **URL** | https://rigato.github.io/keepie-uppie/ |
 
+> **Correção posterior (0.11.1):** a escala ancorada na bola fazia o conteúdo deslizar lateralmente
+> junto com ela. A 0.11.1 ancora a escala no centro da tela —
+> `docs/release/fix22-zoom-no-centro-da-tela.md`.
+
 ## O pedido
 
 > "ficou mais perceptível a redução do tamanho dos elementos. Mas gostaria que a área de jogo não

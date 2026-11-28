@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Versão** | 1.7 — consolidado em 18/11/2026 · atualizado em 28/11/2026 (Ciclo 0.11) |
+| **Versão** | 1.8 — consolidado em 18/11/2026 · atualizado em 28/11/2026 (Ciclo 0.11.1) |
 | **Fontes** | `ideia-semente.md` (rounds 1–6) · `referencias-comparativas.md` · `propostas-gameplay.md` (curadas) |
-| **Status** | GDD do MVP1 com os ciclos 0.3–0.11. Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
+| **Status** | GDD do MVP1 com os ciclos 0.3–0.11.1. Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
 | **Regra central** | Todo número citado como "valor de TESTE" é ponto de partida de calibração, não decisão. |
 
 ---
@@ -57,7 +57,7 @@ Toque que erra a bola **não faz nada**: sem chute, sem penalidade, a bola segue
 - **Linha de morte:** o fundo da tela; sobe com o progresso. Bola cruza o fundo = fim da run (rounds 1–2).
 - **Ritmo progressivo:** a cada 500 m de altitude de pico, o teto de queda sobe 75 u/s, de 900 até 1200 u/s; no limite a janela de toque fica em ~0,125 s. O aviso `FASTER FALLS` marca cada degrau e o ritmo reseta a cada run. A regra de chute não muda — o mesmo toque rende a mesma força; o que encolhe é o tempo de decisão. `[degraus: teste]`
 - **Paredes laterais:** a bola **quica** nas bordas da tela; sem wrap-around. O quique devolve 80% da velocidade lateral (`wallRestitution`): quiques encadeados perdem energia em vez de virar pinball, e a bola continua recuperável com um toque. `[damping: teste]`
-- **Leitura de força (0.11.0):** chutes acima de **50%** da força encolhem só o **conteúdo de gameplay** — bola, obstáculos, moedas/interativos, gols, rastro e auras — de forma contínua e proporcional, até **12%** (escala 0,88), **ancorado na bola**: a bola fica no mesmo ponto da tela e o resto se aproxima dela. O campo, as paredes, o grid, o fundo, a linha de morte e o HUD **nunca mudam** — a câmera fica em zoom 1, sem barras laterais. A abertura é rápida (~0,4 s) e o recuo fica aberto durante toda a subida; o fechamento começa **no ápice**, quando `vy` cruza para `>= 0` e a bola começa a cair, e volta a 1 em ~0,6–0,9 s. Não existe pulso nem reset a cada chute — um chute novo reabre a partir do estado atual, e `closing` não reabre sem chute. Vale para chute normal, Chutão e Aimed; é só leitura de impacto e não altera física, mira, colisão nem a catraca. `[TESTE]`
+- **Leitura de força (0.11.1):** chutes acima de **50%** da força encolhem só o **conteúdo de gameplay** — bola, obstáculos, moedas/interativos, gols, rastro e auras — de forma contínua e proporcional, até **12%** (escala 0,88), **ancorado no centro da tela**: os objetos se aproximam do centro de forma radial e simétrica, como um zoom real, sem deslizar de lado junto com a bola. A bola também se desloca alguns pixels na direção do centro durante a abertura (até 12% da distância ao centro, como qualquer objeto do quadro) e volta no fechamento. O campo, as paredes, o grid, o fundo, a linha de morte e o HUD **nunca mudam** — a câmera fica em zoom 1, sem barras laterais. A abertura é rápida (~0,4 s) e o recuo fica aberto durante toda a subida; o fechamento começa **no ápice**, quando `vy` cruza para `>= 0` e a bola começa a cair, e volta a 1 em ~0,6–0,9 s. Não existe pulso nem reset a cada chute — um chute novo reabre a partir do estado atual, e `closing` não reabre sem chute. Vale para chute normal, Chutão e Aimed; é só leitura de impacto e não altera física, mira, colisão nem a catraca. `[TESTE]`
 - **Perfect Touch (C1):** janela central da bola — acertar = "PERFECT", **bônus pequeno de velocidade somado ao chute** + celebração curta. O perfect não substitui o timing: no ápice, o chute continua curto. `[janela e bônus: teste]`
 
 ### 3.4 Placar
@@ -289,8 +289,14 @@ Save-AD · Time-Warp · biomas · multiball (se provar valor) · online (se mere
 ### Ciclo 0.11 — campo fixo, só o conteúdo encolhe e pause consertado (implementado)
 | Bloco | Conteúdo |
 |---|---|
-| Leitura de força | o zoom da câmera sai por completo (sempre 1). Só o conteúdo de gameplay (bola, obstáculos, moedas/interativos, gols, rastro e auras) encolhe até **12%** e se comprime **em torno da bola**, que fica ancorada no mesmo ponto da tela. Campo, paredes, grid, fundo, linha de morte e HUD ficam parados — nenhuma barra lateral aparece. A colisão visual continua batendo com as hitboxes porque bola e obstáculos recebem o mesmo fator em torno da bola. Fases, gatilho (50%) e tempos (8/s, 4,5/s) não mudaram. |
+| Leitura de força | o zoom da câmera sai por completo (sempre 1). Só o conteúdo de gameplay (bola, obstáculos, moedas/interativos, gols, rastro e auras) encolhe até **12%** e se comprime **em torno do centro da tela**, sem deslizar de lado junto com a bola (corrigido na 0.11.1). O campo, as paredes, o grid, o fundo, a linha de morte e o HUD ficam parados — nenhuma barra lateral aparece. A colisão visual continua batendo com as hitboxes porque bola e obstáculos recebem o mesmo fator. Fases, gatilho (50%) e tempos (8/s, 4,5/s) não mudaram. |
 | Pause | o `uiRoot` da 0.9.0 (contêiner com contra-escala) quebrava o hit-test do botão quando a câmera rolava. Ele sai; o HUD volta a ser um conjunto normal preso à tela e o toque no `pauseRect` abre o menu direto no `pointerdown`, com a câmera em qualquer posição. Regressão coberta no smoke com `cameraY -500`. |
 | Docs | `docs/release/fix21-conteudo-encolhe-e-pause.md` |
+
+### Ciclo 0.11.1 — zoom centrado na tela (implementado)
+| Bloco | Conteúdo |
+|---|---|
+| Ajuste | na 0.11.0 a escala era ancorada na bola; com a bola fora do centro, todo o conteúdo deslizava na mesma direção junto com ela (dolly lateral, não zoom). A 0.11.1 ancora a escala no **centro da tela** (`270, cameraY + 540`): os objetos se aproximam/afastam do centro de forma radial e simétrica, e o campo continua fixo. O `contentAnchor` passou a receber `cameraY` e a escala. A bola se desloca até 12% da sua distância ao centro durante a abertura, como qualquer objeto do quadro. |
+| Docs | `docs/release/fix22-zoom-no-centro-da-tela.md` |
 
 **Gate de validação:** o playtest do MVP1 decide tudo que vem depois — diversão se valida no jogável, não no documento.
