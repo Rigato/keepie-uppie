@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Data** | 28/11/2026 |
-| **Build** | `0.11.0-mvp1` · F7 · `2bf936d` |
+| **Build** | `0.11.0-mvp1` · F7 · `2bf936d` (docs até `3e72e6c`) |
 | **Pacote** | `release/keepie-uppie-v0.11.0-mvp1.zip` · 363,0 KiB · SHA-256 `606d33e6899cb8a4a755a3952498f18e60e65d9e9c5d365fcffa91cc692a15f5` |
 | **URL** | https://rigato.github.io/keepie-uppie/ |
 
@@ -113,8 +113,16 @@ caso de `cameraY -500` a cada execução.
 | `npm test` | **220/220** (16 arquivos; 4 novos de `contentAnchor`) |
 | `npm run build` | ok (aviso de chunk > 500 kB pré-existente) |
 | Smoke 390×844 local | **14/14**, zero erro de console |
-| Smoke live | confirmado depois do deploy (ver rodapé) |
+| Smoke live | **14/14**, zero erro de console |
+| CI (Pages) | verde — run `46185420788` |
 | `git diff --check` | limpo |
+
+## Publicação
+
+- CI do Pages verde (run `46185420788`): typecheck, **220 testes**, build e smoke 14/14.
+- Live em https://rigato.github.io/keepie-uppie/ com o label `F7 · 0.11.0-mvp1 · 3e72e6c`
+  (código `2bf936d`); o JS live confirma `0.11.0-mvp1` e `contentFront`; smoke live 14/14, zero erro.
+- Pacote gerado com `GITHUB_SHA=2bf936d`.
 
 ## Knobs e o que observar
 
