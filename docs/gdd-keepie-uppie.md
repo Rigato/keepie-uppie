@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Versão** | 1.6 — consolidado em 18/11/2026 · atualizado em 28/11/2026 (Ciclo 0.10) |
+| **Versão** | 1.7 — consolidado em 18/11/2026 · atualizado em 28/11/2026 (Ciclo 0.11) |
 | **Fontes** | `ideia-semente.md` (rounds 1–6) · `referencias-comparativas.md` · `propostas-gameplay.md` (curadas) |
-| **Status** | GDD do MVP1 com os ciclos 0.3–0.10. Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
+| **Status** | GDD do MVP1 com os ciclos 0.3–0.11. Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
 | **Regra central** | Todo número citado como "valor de TESTE" é ponto de partida de calibração, não decisão. |
 
 ---
@@ -57,7 +57,7 @@ Toque que erra a bola **não faz nada**: sem chute, sem penalidade, a bola segue
 - **Linha de morte:** o fundo da tela; sobe com o progresso. Bola cruza o fundo = fim da run (rounds 1–2).
 - **Ritmo progressivo:** a cada 500 m de altitude de pico, o teto de queda sobe 75 u/s, de 900 até 1200 u/s; no limite a janela de toque fica em ~0,125 s. O aviso `FASTER FALLS` marca cada degrau e o ritmo reseta a cada run. A regra de chute não muda — o mesmo toque rende a mesma força; o que encolhe é o tempo de decisão. `[degraus: teste]`
 - **Paredes laterais:** a bola **quica** nas bordas da tela; sem wrap-around. O quique devolve 80% da velocidade lateral (`wallRestitution`): quiques encadeados perdem energia em vez de virar pinball, e a bola continua recuperável com um toque. `[damping: teste]`
-- **Câmera de transmissão (0.10.0):** chutes acima de **50%** da força abrem o enquadramento de forma contínua e proporcional, até **12%** (zoom 0,88). A abertura é rápida (~0,4 s) e o recuo fica aberto durante toda a subida. O fechamento começa **no ápice**, quando `vy` cruza para `>= 0` e a bola começa a cair, e volta a 1 em ~0,6–0,9 s — não espera a bola descer para a zona de toque. O zoom escala uniformemente todos os elementos do mundo (bola, obstáculos, grid e fundo) em torno do centro da tela, mantendo a resolução do viewport; o HUD fica preso à tela (contra-escala), então não encolhe. Não existe pulso nem reset a cada chute — um chute novo reabre a partir do zoom atual, e `closing` não reabre sem chute. Vale para chute normal, Chutão e Aimed; é só leitura de impacto e não altera física, mira, colisão nem a catraca. `[TESTE]`
+- **Leitura de força (0.11.0):** chutes acima de **50%** da força encolhem só o **conteúdo de gameplay** — bola, obstáculos, moedas/interativos, gols, rastro e auras — de forma contínua e proporcional, até **12%** (escala 0,88), **ancorado na bola**: a bola fica no mesmo ponto da tela e o resto se aproxima dela. O campo, as paredes, o grid, o fundo, a linha de morte e o HUD **nunca mudam** — a câmera fica em zoom 1, sem barras laterais. A abertura é rápida (~0,4 s) e o recuo fica aberto durante toda a subida; o fechamento começa **no ápice**, quando `vy` cruza para `>= 0` e a bola começa a cair, e volta a 1 em ~0,6–0,9 s. Não existe pulso nem reset a cada chute — um chute novo reabre a partir do estado atual, e `closing` não reabre sem chute. Vale para chute normal, Chutão e Aimed; é só leitura de impacto e não altera física, mira, colisão nem a catraca. `[TESTE]`
 - **Perfect Touch (C1):** janela central da bola — acertar = "PERFECT", **bônus pequeno de velocidade somado ao chute** + celebração curta. O perfect não substitui o timing: no ápice, o chute continua curto. `[janela e bônus: teste]`
 
 ### 3.4 Placar
@@ -282,8 +282,15 @@ Save-AD · Time-Warp · biomas · multiball (se provar valor) · online (se mere
 ### Ciclo 0.10 — câmera: recuo forte e volta no ápice (implementado)
 | Bloco | Conteúdo |
 |---|---|
-| Câmera | o recuo de 4% da 0.9.0 era imperceptível no miolo (só as paredes se moviam) e o fechamento esperava a bola descer até 40% da tela. A 0.10.0 sobe o recuo para **12%** no chute cheio, abre em ~0,4 s e fecha **no ápice** (`vy >= 0`), em ~0,6–0,9 s, com a máquina de fases `idle`/`open`/`closing`. O zoom escala uniformemente o mundo em torno do centro da tela; o HUD continua fixo. `closing` não reabre sem chute novo. |
-| Fundo | `BACKDROP_BLEED` 56→80 cobre o recuo de 12% nas laterais e no topo/fundo; em zoom 1 nada muda. |
+| Câmera | o recuo de 4% da 0.9.0 era imperceptível no miolo (só as paredes se moviam) e o fechamento esperava a bola descer até 40% da tela. A 0.10.0 sobe o recuo para **12%** no chute cheio, abre em ~0,4 s e fecha **no ápice** (`vy >= 0`), em ~0,6–0,9 s, com a máquina de fases `idle`/`open`/`closing`. O zoom escala uniformemente o mundo em torno do centro da tela; o HUD continua fixo. `closing` não reabre sem chute novo. *(substituído pela 0.11.0: a câmera não dá mais zoom)* |
+| Fundo | `BACKDROP_BLEED` 56→80 cobre o recuo de 12% nas laterais e no topo/fundo; em zoom 1 nada muda. *(o bleed continua no código, mas a câmera em 1 nunca o revela)* |
 | Docs | `docs/release/fix20-camera-dolly.md` |
+
+### Ciclo 0.11 — campo fixo, só o conteúdo encolhe e pause consertado (implementado)
+| Bloco | Conteúdo |
+|---|---|
+| Leitura de força | o zoom da câmera sai por completo (sempre 1). Só o conteúdo de gameplay (bola, obstáculos, moedas/interativos, gols, rastro e auras) encolhe até **12%** e se comprime **em torno da bola**, que fica ancorada no mesmo ponto da tela. Campo, paredes, grid, fundo, linha de morte e HUD ficam parados — nenhuma barra lateral aparece. A colisão visual continua batendo com as hitboxes porque bola e obstáculos recebem o mesmo fator em torno da bola. Fases, gatilho (50%) e tempos (8/s, 4,5/s) não mudaram. |
+| Pause | o `uiRoot` da 0.9.0 (contêiner com contra-escala) quebrava o hit-test do botão quando a câmera rolava. Ele sai; o HUD volta a ser um conjunto normal preso à tela e o toque no `pauseRect` abre o menu direto no `pointerdown`, com a câmera em qualquer posição. Regressão coberta no smoke com `cameraY -500`. |
+| Docs | `docs/release/fix21-conteudo-encolhe-e-pause.md` |
 
 **Gate de validação:** o playtest do MVP1 decide tudo que vem depois — diversão se valida no jogável, não no documento.
