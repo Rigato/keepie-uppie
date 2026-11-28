@@ -1,6 +1,6 @@
 # Playtest — Keepie-Uppie MVP01
 
-**Build:** `0.4.0-mvp1` · F7 · https://rigato.github.io/keepie-uppie/
+**Build:** `0.11.1-mvp1` · F7 · https://rigato.github.io/keepie-uppie/
 **Objetivo:** responder as 6 perguntas do plano de design. O playtest decide o que vem depois; o documento não.
 
 ## Antes de começar
@@ -11,11 +11,16 @@
 - **A força vem da queda.** Toque no ápice = embaixadinha curta; da metade da tela para baixo o chute é bem mais forte e, de 80% para baixo, cada trecho vale mais que o anterior (~2600 u/s e ~130 m no fundo útil). O risco de esperar é pago pela altura.
 - **A queda acelera com a altitude.** A cada 500 m de altitude de pico, o teto de queda sobe 75 u/s, de 900 até 1200, e o aviso `FASTER FALLS` marca o degrau. No limite a janela de toque ainda é ~0,125 s; o ritmo reseta a cada run.
 - **A bola sobe mais na tela.** O pico do chute chega a ~14% do topo (antes ficava em ~26%); confira se o ápice continua legível e não briga com o HUD.
+- **Barra de ativáveis (canto inferior esquerdo).** Leva para a run até três consumíveis equipados na loja, uma carga de cada. Toque no ícone para ativar: **Magnet** (45 s), **Power Kick/Chutão** (próximo chute a 2750 u/s), **Streak Saver** (protege o próximo whiff). **Safety Net** é passiva (salva uma queda na linha de morte), sem botão.
+- **Loja e economia.** Moedas acumulam entre runs. Preços: Safety Net 125, Magnet 75, Power Kick 100, Streak Saver 60. A loja abre pelo botão no título e na tela de morte; o loadout tem 3 slots.
+- **Estamina.** A barra fica no topo direito, abaixo do pause: 100, cada chute limpo custa 30, regenera 24/s. Ao esgotar, a tela fica cinza por 1,2 s e os toques não chutam — é a defesa contra ficar tocando a bola no ápice sem risco. Chutão e Aimed não gastam.
+- **Obstáculos e gol.** A **barreira** de 4 jogadores quica a bola para cima e para o lado; o **breakable** rompe com chute acima de 1800 u/s; os **birds** desviam; **bumper** e **ramp** refletem. O **gol** aparece a cada 400–600 m: atravessar o vão rende 15 moedas.
+- **Zoom de leitura de força.** Chutes acima de 50% encolhem só o conteúdo (bola, obstáculos, moedas, gols) até 12%, em torno do centro da tela; o campo, o fundo e o HUD ficam parados. É intencional e já foi aprovado no celular — não é bug.
 - Não há tutorial de texto: a run é o tutorial. "TAP THE BALL" é a única instrução.
 - `?resetSave=1` zera melhor score e moedas.
 - `?debug=1` mostra chute (arco/força), posição da bola, streak, powerup e um botão de reset do save. Use só se precisar de número; o painel cobre parte da tela.
 - `?ring=1` liga o anel de pontos da área de chute (tuning; oculto por padrão).
-- **Não são bugs conhecidos:** desktop estreito (portrait-first), arte geométrica de placeholder, ausência de música, reiniciar pela pausa descartar a run atual.
+- **Não são bugs conhecidos:** desktop estreito (portrait-first), arte geométrica de placeholder, ausência de música, reiniciar pela pausa descartar a run atual, o conteúdo encolher até 12% nos chutes fortes (zoom de leitura) e a bola andar alguns pixels em direção ao centro nesse encolhimento.
 
 ## Roteiro rápido
 
@@ -25,7 +30,9 @@
 4. **Obstáculos:** identifique cada um pela silhueta/som. Tente morrer batendo em um: não deve ser possível.
 5. **Rota:** busque uma trilha de moedas, atravesse uma argola, pise numa mola. Vale o desvio?
 6. **Powerups:** pegue o ímã e passe perto de moedas; pegue a mira, puxe para trás e solte (estilingue: a bola sai no lado oposto). Deixe a mira expirar uma vez.
-7. **Streak:** encadeie chutes limpos até a febre; erre um whiff e veja a quebra.
+7. **Ativáveis e loja:** abra a loja no título, compre algo e equipe; na run, toque no ícone para ativar o Magnet, o Chutão e o Streak Saver. Veja a Safety Net salvar uma queda.
+8. **Estamina:** faça chutes em sequência rápida até esgotar e sinta o bloqueio de 1,2 s; depois jogue no ritmo normal e veja a barra recuperar.
+9. **Streak:** encadeie chutes limpos até a febre; erre um whiff e veja a quebra.
 
 ## As 6 perguntas
 
@@ -68,7 +75,7 @@ Comentário:
 
 ### 6. Magnet dá suco?
 
-*O que observar:* puxar moedas é satisfatório? O raio/duração incentivam uma rota por moedas? Re-pegar e reiniciar o timer é claro?
+*O que observar:* puxar moedas é satisfatório? O raio/duração incentivam uma rota por moedas? Re-pegar e reiniciar o timer é claro? O ímã tem duas formas — pickup do mundo (15 s) e consumível da barra (45 s) — e as duas devem dar suco.
 
 Nota: ___ / 5
 Comentário:

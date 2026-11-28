@@ -6,6 +6,7 @@
 | **Build** | `0.11.1-mvp1` · F7 · `d2b93e2` |
 | **Pacote** | `release/keepie-uppie-v0.11.1-mvp1.zip` · 363,0 KiB · SHA-256 `1f7c64e5642454e003c4fbcb9c98b0adf06cf5a6e9987033133c3b2943993840` |
 | **URL** | https://rigato.github.io/keepie-uppie/ |
+| **Veredito** | **aprovado no celular em 28/11/2026** — usuário: "resolvido" |
 
 ## O pedido
 
@@ -97,6 +98,12 @@ O passo da barra agora usa a bola em `x = 430` e falha se a âncora voltar a seg
 - Live em https://rigato.github.io/keepie-uppie/ com o label `F7 · 0.11.1-mvp1` (o sha exibido é o
   do último commit de docs; o código é `d2b93e2`).
 - Pacote gerado com `GITHUB_SHA=d2b93e2`.
+
+## Veredito
+
+Testado no celular em 28/11/2026: **aprovado**. O usuário respondeu "resolvido" — o abrir/fechar
+agora lê como câmera recuando, sem o deslize lateral da 0.11.0. O deslocamento residual da bola em
+direção ao centro (até 12% da distância) não foi apontado como incômodo.
 
 ## Knobs
 
