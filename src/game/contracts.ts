@@ -16,6 +16,11 @@ export type EntityKind =
   | 'bird'
   | 'bumper'
   | 'ramp'
+  | 'rampDouble'
+  | 'wind'
+  | 'cloud'
+  | 'shutter'
+  | 'well'
   | 'coin'
   | 'ring'
   | 'spring'
@@ -23,10 +28,21 @@ export type EntityKind =
   | 'pickupAimed'
   | 'pickupShield'
   | 'pickupSweet'
+  | 'pickupFeather'
   | 'goal'
 
 /** Obstáculos que o spawner coloca no caminho. */
-export type ObstacleKind = 'barrier' | 'breakable' | 'bird' | 'bumper' | 'ramp'
+export type ObstacleKind =
+  | 'barrier'
+  | 'breakable'
+  | 'bird'
+  | 'bumper'
+  | 'ramp'
+  | 'rampDouble'
+  | 'wind'
+  | 'cloud'
+  | 'shutter'
+  | 'well'
 
 /** Interativos do jogo. */
 export type InteractiveKind =
@@ -37,6 +53,7 @@ export type InteractiveKind =
   | 'pickupAimed'
   | 'pickupShield'
   | 'pickupSweet'
+  | 'pickupFeather'
 
 export interface InteractiveSpawn {
   kind: InteractiveKind
@@ -52,6 +69,11 @@ export interface InteractiveSpawn {
    * conjunto é aceito pelo layout.
    */
   setId?: number
+  /** Variante de apresentação/regra (ex.: mola diagonal). */
+  variant?: string
+  /** Componentes do lançamento da mola diagonal (u/s). */
+  launchX?: number
+  launchY?: number
 }
 
 /**
@@ -80,6 +102,20 @@ export interface ObstacleSpawn {
   direction: 1 | -1
   /** Variação visual determinística (0..1). */
   variation: number
+  /** Variante de regra/visual: 2/3/4/5, 'reinforced', 'vault', 'dive', 'double'. */
+  variant?: string
+  /** Breakable: velocidade de rompimento própria (u/s). */
+  breakSpeed?: number
+  /** Breakable/vault: moedas entregues ao romper. */
+  bonusCoins?: number
+  /** Birds: tamanho do bando. */
+  flockSize?: number
+  /** Bumper: oscilação horizontal (u e rad/s). */
+  moveAmplitude?: number
+  moveSpeed?: number
+  /** Wind/well: força aplicada à bola (u/s²). */
+  forceX?: number
+  forceY?: number
 }
 
 /** Estado visível da run consumido pelas entidades interativas. */

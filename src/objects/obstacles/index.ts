@@ -1,10 +1,15 @@
 import type Phaser from 'phaser'
 import type { ObstacleKind, ObstacleSpawn } from '../../game/contracts'
-import { createBirds } from './birds'
 import { createBarrier } from './barrier'
+import { createBirds } from './birds'
 import { createBreakable } from './breakable'
 import { createBumper } from './bumper'
+import { createCloud } from './cloud'
 import { createRamp } from './ramp'
+import { createRampDouble } from './ramp-double'
+import { createShutter } from './shutter'
+import { createWell } from './well'
+import { createWind } from './wind'
 import type { ObstacleFactory, ObstacleInstance } from './types'
 
 /**
@@ -17,6 +22,11 @@ const FACTORIES: Partial<Record<ObstacleKind, ObstacleFactory>> = {
   bird: createBirds,
   bumper: createBumper,
   ramp: createRamp,
+  rampDouble: createRampDouble,
+  wind: createWind,
+  cloud: createCloud,
+  shutter: createShutter,
+  well: createWell,
 }
 
 export function createObstacle(

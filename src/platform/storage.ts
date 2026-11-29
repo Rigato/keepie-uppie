@@ -5,10 +5,19 @@ import {
   isConsumableId,
   type ConsumableId,
 } from '../core/consumables'
+import type { Medal } from '../core/chapters'
 import type { PlatformStorage } from './types'
 
 export const SAVE_KEY = 'save'
 export const SAVE_VERSION = 1
+
+/** Progresso persistente de um capítulo (decisão B). */
+export interface ChapterSave {
+  /** Maior altitude absoluta alcançada no capítulo. */
+  bestMeters: number
+  /** Melhor medalha já conquistada. */
+  medal: Medal | null
+}
 
 export interface SaveV1 {
   version: 1
@@ -19,6 +28,8 @@ export interface SaveV1 {
   inventory: Record<ConsumableId, number>
   /** Consumíveis equipados para a próxima run (sem repetição). */
   loadout: ConsumableId[]
+  /** Capítulos: chave = id (1..6). Ausente em saves antigos. */
+  chapters: Record<string, ChapterSave>
 }
 
 /** Save novo, com inventário e loadout próprios (sem objetos compartilhados). */
@@ -30,6 +41,7 @@ export function createDefaultSave(): SaveV1 {
     muted: false,
     inventory: emptyInventory(),
     loadout: [],
+    chapters: {},
   }
 }
 
@@ -69,11 +81,31 @@ function sanitizeLoadout(
   return loadout
 }
 
+function sanitizeChapters(raw: unknown): Record<string, ChapterSave> {
+  const out: Record<string, ChapterSave> = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const id = Number(key)
+    if (!Number.isInteger(id) || id < 1 || id > 6) continue
+    if (!value || typeof value !== 'object') continue
+    const entry = value as Record<string, unknown>
+    const medal =
+      entry.medal === 'bronze' || entry.medal === 'silver' || entry.medal === 'gold'
+        ? entry.medal
+        : null
+    out[String(id)] = {
+      bestMeters: clampNumber(entry.bestMeters, 0, 100_000, 0),
+      medal,
+    }
+  }
+  return out
+}
+
 /**
  * Aceita qualquer coisa vinda do storage e devolve um save válido.
  * Save desconhecido/corrompido não derruba o jogo: começa do zero.
- * Saves da 0.2.0 (sem inventário/loja) viram um save novo com os campos
- * aditivos zerados.
+ * Saves da 0.2.0 (sem inventário/loja) e da 0.11.1 (sem capítulos) viram um
+ * save novo com os campos aditivos zerados.
  */
 export function sanitizeSave(raw: unknown): SaveV1 {
   if (!raw || typeof raw !== 'object') return createDefaultSave()
@@ -86,6 +118,7 @@ export function sanitizeSave(raw: unknown): SaveV1 {
     muted: obj.muted === true,
     inventory,
     loadout: sanitizeLoadout(obj.loadout, inventory),
+    chapters: sanitizeChapters(obj.chapters),
   }
 }
 

@@ -139,12 +139,12 @@ Legenda de recomendação: **A** = aprovar para a próxima leva; **A?** = aprova
 
 ## 5. Plano por capítulo
 
-Os passos de spawn são `[TESTE]`. "Passo" é a distância de altitude entre um evento e o próximo; a tela tem 54 m (1080 u / 20 u por metro). O passo atual de obstáculos é 200→110 m (3,7→2 telas), esparso demais; o alvo abaixo é 100→50 m.
+Os passos de spawn são `[TESTE]`. "Passo" é a distância de altitude entre um evento e o próximo; a tela tem 54 m (1080 u / 20 u por metro). O passo atual de obstáculos é 200→110 m (3,7→2 telas), esparso demais; o alvo aprovado é 80→35 m, com gradiente por capítulo.
 
 ### C1 — Rua (0–250 m)
 
 - **Paleta:** rua quente, fim de tarde (placeholder).
-- **Obstáculos:** barreira, breakable. Passo ~100 m.
+- **Obstáculos:** barreira, breakable. Passo ~80 m.
 - **Interativos:** moedas (trilha/linha/zigue-zague), mola, ímã. Passo ~70 m.
 - **Não entram ainda:** birds, bumper, ramp, goal, mira, escudo, sweet, moeda especial.
 - **Novo:** nenhum; é o capítulo de aprender o chute.
@@ -155,8 +155,8 @@ Os passos de spawn são `[TESTE]`. "Passo" é a distância de altitude entre um 
 ### C2 — Telhados (250–500 m)
 
 - **Paleta:** telhados, laranja/roxo (placeholder).
-- **Obstáculos:** barreira, breakable, **birds** (280 m), **N1 barreira variável** (300 m), **N2 breakable reforçado** (350 m). Passo ~85 m.
-- **Interativos:** moedas, mola, ímã, **mira** (300 m), **goal** (primeiro em 300 m), **moeda especial** (400 m), **N12 mola diagonal** (350 m). Passo ~60 m.
+- **Obstáculos:** barreira, breakable, **birds** (280 m), **N1 barreira variável** (300 m), **N2 breakable reforçado** (350 m). Passo ~72 m.
+- **Interativos:** moedas, mola, ímã, **mira** (300 m), **goal** (primeiro em 300 m), **moeda especial** (400 m), **N12 mola diagonal** (350 m). Passo ~62 m.
 - **Novo:** N1, N2, N12; e a entrada de birds/goal/especial/mira.
 - **Medalhas:** bronze 500 m; prata 500 m + 40 moedas; ouro 500 m + 40 moedas + 6 perfects.
 - **Ensina:** direção, chute forte, romper, gol, mira.
@@ -165,8 +165,8 @@ Os passos de spawn são `[TESTE]`. "Passo" é a distância de altitude entre um 
 ### C3 — Céu (500–1000 m)
 
 - **Paleta:** céu aberto, nuvens, azul claro (placeholder).
-- **Obstáculos:** + **bumper** (600 m), **ramp** (600 m), **N6 rajada de vento** (650 m), **N7 nuvem macia** (750 m); birds/barreira/breakable continuam. Passo ~70 m.
-- **Interativos:** + **escudo** (600 m), **sweet** (700 m), **N11 pena** (800 m); moedas, mola, ímã, mira, goal. Passo ~50 m.
+- **Obstáculos:** + **bumper** (600 m), **ramp** (600 m), **N6 rajada de vento** (650 m), **N7 nuvem macia** (750 m); birds/barreira/breakable continuam. Passo ~62 m.
+- **Interativos:** + **escudo** (600 m), **sweet** (700 m), **N11 pena** (800 m); moedas, mola, ímã, mira, goal. Passo ~54 m.
 - **Novo:** N6, N7, N11; e a entrada de bumper/ramp/escudo/sweet.
 - **Medalhas:** bronze 1000 m; prata 1000 m + 80 moedas; ouro 1000 m + 80 moedas + 10 perfects.
 - **Ensina:** recuperação, reflexão, vento, nuvem, queda lenta.
@@ -174,8 +174,8 @@ Os passos de spawn são `[TESTE]`. "Passo" é a distância de altitude entre um 
 ### C4 — Estratosfera (1000–1500 m)
 
 - **Paleta:** azul profundo, estrelas, atmosfera rarefeita (placeholder).
-- **Obstáculos:** + **N4 bumper móvel** (1050 m), **N5 ramp dupla** (1100 m), **N8 shutter** (1150 m); todos os anteriores. Passo ~60 m.
-- **Interativos:** + **N10 goal variante** (1200 m); todos os anteriores. Passo ~45 m.
+- **Obstáculos:** + **N4 bumper móvel** (1050 m), **N5 ramp dupla** (1100 m), **N8 shutter** (1150 m); todos os anteriores. Passo ~48 m.
+- **Interativos:** + **N10 goal variante** (1200 m); todos os anteriores. Passo ~44 m.
 - **Novo:** N4, N5, N8, N10.
 - **Medalhas:** bronze 1500 m; prata 1500 m + 120 moedas; ouro 1500 m + 120 moedas + 15 perfects.
 - **Ensina:** precisão, rotas dinâmicas, timing.
@@ -183,8 +183,8 @@ Os passos de spawn são `[TESTE]`. "Passo" é a distância de altitude entre um 
 ### C5 — Espaço (1500–2000 m)
 
 - **Paleta:** espaço, escuro, estrelas (placeholder).
-- **Obstáculos:** + **N9 poço gravitacional** (1600 m); mix completo; passo ~50 m.
-- **Interativos:** todos; passo ~40 m.
+- **Obstáculos:** + **N9 poço gravitacional** (1600 m); mix completo; passo ~35 m.
+- **Interativos:** todos; passo ~36 m.
 - **Novo:** N9.
 - **Medalhas:** bronze 2000 m; prata 2000 m + 200 moedas; ouro 2000 m + 200 moedas + 20 perfects.
 - **Ensina:** maestria, resistência, leitura no limite (queda 1200).
@@ -196,7 +196,7 @@ Os passos de spawn são `[TESTE]`. "Passo" é a distância de altitude entre um 
 ## 6. Densidade e ritmo
 
 - **Problema:** o passo de obstáculos atual (200 m no início, 110 m no fim) é 3,7→2 telas; o usuário viu telas vazias. O interativo é mais frequente (70→36 m), mas nem sempre está na mesma faixa.
-- **Proposta:** passo de obstáculos 100→50 m por capítulo e **piso de densidade** (S1): se a faixa visível não tem obstáculo nem interativo, o spawner injeta uma trilha de moedas ou um bird no topo. O piso é a rede de segurança; o passo é o ritmo.
+- **Proposta:** passo de obstáculos 80→35 m por capítulo e **piso de densidade** (S1): se a faixa visível não tem obstáculo nem interativo, a cena injeta uma trilha de 5 moedas na faixa. O piso é a rede de segurança; o passo é o ritmo.
 - **Cuidado:** não encher a tela a ponto de não dar tempo de ler; o spawn-layout já evita sobreposição. O teste no celular decide.
 
 ## 7. O que entra em cada versão
@@ -208,16 +208,16 @@ Os passos de spawn são `[TESTE]`. "Passo" é a distância de altitude entre um 
 - Ímã com coleta confiável.
 - Assist de direção + seta pós-chute.
 - Argolas removidas; pesos redistribuídos.
-- Piso de densidade + passo de obstáculos inicial 100→50 m.
+- Piso de densidade + passo de obstáculos inicial 80→35 m.
 - Visual do streak (medidor/rótulo).
 - Capítulos B: nomes, metas, banners, HUD, medalhas, melhor por capítulo.
-- Sem conteúdo novo além do que já existe (para isolar o teste da estrutura).
+- Elementos novos aprovados em primeira passada (N1–N13), com a distribuição por capítulo acima.
 
-### 0.13.0 — conteúdo aprovado
+### 0.13.0 — refinamento do conteúdo
 
-- Itens novos aprovados, introduzidos por capítulo.
+- Ajustar/eliminar elementos depois do teste no celular.
 - Paletas por capítulo (variação simples, sem arte final).
-- Skins/desafio diário só se aprovados.
+- Desafio diário (N15) e skins (N16) se continuarem aprovados.
 
 ## 8. Aprovação
 

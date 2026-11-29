@@ -52,7 +52,10 @@ describe('computeKick', () => {
     })
     expect(result.kind).toBe('kick')
     expect(result.vx).toBeGreaterThan(0)
-    expect(result.offset).toBeCloseTo(-18 / TUNING.kick.angleRadius, 5)
+    const magnitude =
+      (18 - TUNING.kick.angleDeadZone) /
+      (TUNING.kick.angleRadius - TUNING.kick.angleDeadZone)
+    expect(result.offset).toBeCloseTo(-Math.pow(magnitude, TUNING.kick.angleCurve), 5)
   })
 
   it('tocar na direita sobe à esquerda', () => {
@@ -99,13 +102,18 @@ describe('computeKick', () => {
     expect(isInsideBall(ball(), { x: 270 + 30.1, y: 500 })).toBe(false)
   })
 
-  it('área de toque maior que a área do ângulo: a borda externa chuta com ângulo máximo', () => {
+  it('a curva do ângulo amplia toques levemente laterais', () => {
+    const off = 30
     const result = computeKick(ball({ vy: 900 }), {
-      x: 270 + TUNING.kick.angleRadius + 10,
+      x: 270 + off,
       y: 500,
     })
+    const magnitude =
+      (off - TUNING.kick.angleDeadZone) /
+      (TUNING.kick.angleRadius - TUNING.kick.angleDeadZone)
     expect(result.kind).toBe('kick')
-    expect(result.offset).toBe(1)
+    expect(result.offset).toBeCloseTo(Math.pow(magnitude, TUNING.kick.angleCurve), 5)
+    expect(Math.abs(result.offset)).toBeGreaterThan(off / TUNING.kick.angleRadius)
   })
 
   it('toque no ápice é curto; queda cheia chega ao topo da faixa', () => {
@@ -205,9 +213,13 @@ describe('computeKick', () => {
       TUNING.consumable.chutaoSpeed + TUNING.perfect.speedBonus,
       5,
     )
-    // O Chutão fica abaixo da mola (2850) mesmo com Perfect.
-    expect(Math.hypot(perfect.vx, perfect.vy)).toBeLessThan(
+    // Com o +10% aprovado em 29/11, o Chutão com Perfect (3085) supera a
+    // mola (2850); o teto do Aimed (3300) continua acima.
+    expect(Math.hypot(perfect.vx, perfect.vy)).toBeGreaterThan(
       TUNING.collect.springLaunchSpeed,
+    )
+    expect(Math.hypot(perfect.vx, perfect.vy)).toBeLessThan(
+      TUNING.powerup.aimMaxSpeed,
     )
   })
 

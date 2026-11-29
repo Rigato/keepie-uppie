@@ -3,7 +3,7 @@ import { FONT_MONO } from '../game/config'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 
-type TimedIcon = 'magnet' | 'shield' | 'sweet'
+type TimedIcon = 'magnet' | 'shield' | 'sweet' | 'feather'
 
 interface ChipLayout {
   x: number
@@ -29,6 +29,7 @@ const LAYOUT = {
   aimed: { x: TUNING.ui.hudMargin, y: 154, ...CHIP, height: 26 },
   shield: { x: TUNING.ui.hudMargin, y: 190, ...CHIP },
   sweet: { x: TUNING.ui.hudMargin, y: 226, ...CHIP },
+  feather: { x: TUNING.ui.hudMargin, y: 262, ...CHIP },
 } as const
 
 /** Chip de powerup com duração: fundo, ícone, texto e barra de progresso. */
@@ -91,7 +92,7 @@ class TimedChip {
     const g = this.gfx
 
     g.clear()
-    g.fillStyle(PALETTE.bg, 0.55)
+    g.fillStyle(PALETTE.bg, 0.82)
     g.fillRoundedRect(x, y, width, height, radius)
     g.lineStyle(1, this.color, 0.5)
     g.strokeRoundedRect(x, y, width, height, radius)
@@ -140,6 +141,20 @@ class TimedChip {
       return
     }
 
+    if (this.icon === 'feather') {
+      g.lineStyle(1.5, this.color, 1)
+      g.beginPath()
+      g.moveTo(cx, cy + 6)
+      g.lineTo(cx, cy - 6)
+      g.moveTo(cx, cy - 6)
+      g.lineTo(cx - 4, cy - 1)
+      g.lineTo(cx, cy + 2)
+      g.lineTo(cx + 4, cy - 1)
+      g.closePath()
+      g.strokePath()
+      return
+    }
+
     // Ponto Doce: anel duplo com ponto central, distinto da mira do Aimed.
     g.lineStyle(1.5, this.color, 1)
     g.strokeCircle(cx, cy, 5)
@@ -157,6 +172,7 @@ export class PowerupHud {
   private readonly magnet: TimedChip
   private readonly shield: TimedChip
   private readonly sweet: TimedChip
+  private readonly feather: TimedChip
   private readonly aimedGfx: Phaser.GameObjects.Graphics
   private readonly aimedText: Phaser.GameObjects.Text
 
@@ -164,6 +180,13 @@ export class PowerupHud {
     this.magnet = new TimedChip(scene, LAYOUT.magnet, 'magnet', PALETTE.magnet, 'MAGNET 0s')
     this.shield = new TimedChip(scene, LAYOUT.shield, 'shield', PALETTE.shield, 'SHIELD 0s')
     this.sweet = new TimedChip(scene, LAYOUT.sweet, 'sweet', PALETTE.sweet, 'SWEET 0s')
+    this.feather = new TimedChip(
+      scene,
+      LAYOUT.feather,
+      'feather',
+      PALETTE.feather,
+      'FEATHER 0s',
+    )
 
     this.aimedGfx = scene.add
       .graphics()
@@ -202,6 +225,10 @@ export class PowerupHud {
     this.sweet.set(active, remainingMs, durationMs, 'SWEET')
   }
 
+  setFeather(active: boolean, remainingMs: number, durationMs: number): void {
+    this.feather.set(active, remainingMs, durationMs, 'FEATHER')
+  }
+
   setAimed(armed: boolean): void {
     this.aimedGfx.setVisible(armed)
     this.aimedText.setVisible(armed)
@@ -215,7 +242,7 @@ export class PowerupHud {
 
     g.clear()
 
-    g.fillStyle(PALETTE.bg, 0.55)
+    g.fillStyle(PALETTE.bg, 0.82)
     g.fillRoundedRect(x, y, width, height, radius)
     g.lineStyle(1, PALETTE.aimed, 0.5)
     g.strokeRoundedRect(x, y, width, height, radius)

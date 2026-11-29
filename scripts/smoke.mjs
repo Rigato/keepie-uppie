@@ -656,7 +656,7 @@ async function main() {
       if (magnet.bar.includes('magnet')) throw new Error('Magnet continuou na barra depois de ativar')
       if (magnet.save.inventory.net !== 1) throw new Error('Safety Net foi gasta sem salvar a bola')
 
-      // 2) Power Kick: ativa, arma e o próximo chute válido sai a 2750 u/s.
+      // 2) Power Kick: ativa, arma e o próximo chute válido sai a 3025 u/s.
       await tapSlot('chutao')
       await poll(
         () =>
@@ -690,8 +690,8 @@ async function main() {
       })
       if (kick.armed) throw new Error('Power Kick continuou armado depois do chute')
       if (kick.bar.includes('chutao')) throw new Error('Power Kick continuou na barra depois do chute')
-      if (kick.speed < 2740 || kick.speed > 2760) {
-        throw new Error(`chute do Power Kick a ${kick.speed} u/s; esperava ~2750`)
+      if (kick.speed < 3015 || kick.speed > 3035) {
+        throw new Error(`chute do Power Kick a ${kick.speed} u/s; esperava ~3025`)
       }
 
       // O chute forte abre o recuo do conteúdo rápido; a física está congelada,

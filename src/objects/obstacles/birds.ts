@@ -31,6 +31,10 @@ interface FlockBird {
   /** Continua em cena (não atravessou a tela). */
   active: boolean
   readonly entryDelayMs: number
+  /** Zero para voo normal; >0 nos ímpares da variante `dive`. */
+  readonly diveSpeed: number
+  /** Teto do mergulho, medido a partir da posição de entrada. */
+  readonly maxDiveY: number
 }
 
 /**
@@ -42,7 +46,9 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
   const o = TUNING.obstacle
   const direction = spec.direction
   const variation = clamp(spec.variation, 0, 1)
-  const flockSize = Math.max(1, Math.round(o.flockSize))
+  const flockSize = Math.max(1, Math.round(spec.flockSize ?? o.flockSize))
+  const dive = spec.variant === 'dive'
+  const maxDiveY = spec.y + o.diveSpeed * (o.flockDurationMs / 1000)
   const width = o.birdWidth
   const height = o.birdHeight
 
@@ -143,6 +149,9 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
       entered: active,
       active,
       entryDelayMs: i * entryStepMs,
+      // Ímpares mergulham enquanto cruzam; o teto evita descida sem fim.
+      diveSpeed: dive && i % 2 === 1 ? o.diveSpeed : 0,
+      maxDiveY,
     })
   }
 
@@ -196,6 +205,9 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
       if (!bird.active) continue
 
       bird.x += direction * o.birdSpeed * dt
+      if (bird.diveSpeed > 0 && bird.y < bird.maxDiveY) {
+        bird.y = Math.min(bird.y + bird.diveSpeed * dt, bird.maxDiveY)
+      }
       bird.visual.setPosition(bird.x, bird.y)
 
       if (bird.x < -SCREEN_MARGIN || bird.x > TUNING.world.width + SCREEN_MARGIN) {

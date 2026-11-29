@@ -19,6 +19,15 @@ import {
   stepBallSpin,
   type BallSpinState,
 } from '../core/ball-spin'
+import {
+  CHAPTERS,
+  betterMedal,
+  chapterAt,
+  chapterProgressAt,
+  medalFor,
+  type ChapterDef,
+  type Medal,
+} from '../core/chapters'
 import { difficultyStageAt, fallSpeedLimitAt } from '../core/difficulty'
 import { InteractiveSpawner, interactiveRect } from '../core/interactive-spawner'
 import { computeKick, isInsideBall, type KickResult } from '../core/kick'
@@ -58,7 +67,10 @@ import { Hud } from '../ui/hud'
 import { Parallax } from '../ui/parallax'
 import { PowerupHud } from '../ui/powerup-hud'
 import { StaminaBar } from '../ui/stamina-bar'
-import { BACKDROP_BLEED, drawBackdrop } from '../ui/backdrop'
+import { BACKDROP_BLEED } from '../ui/backdrop'
+import { themeAt, type ChapterTheme } from '../game/chapter-themes'
+import { ChapterHud } from '../ui/chapter-hud'
+import { ThemeBackdrop } from '../ui/theme-backdrop'
 
 type BallState = BallLike
 
@@ -74,7 +86,10 @@ export class PlayScene extends Phaser.Scene {
   private ballSpin: BallSpinState = createBallSpin()
   private hud!: Hud
   private grid!: Phaser.GameObjects.Graphics
+  private themeBackdrop!: ThemeBackdrop
+  private lastTheme: ChapterTheme | null = null
   private parallax!: Parallax
+  private chapterHud!: ChapterHud
   private hint?: Phaser.GameObjects.Text
 
   private started = false
@@ -113,6 +128,8 @@ export class PlayScene extends Phaser.Scene {
   private magnetDurationMs: number = TUNING.powerup.magnetDurationMs
   private aiming = false
   private aimEndsAt = 0
+  private aimTimerStarted = false
+  private aimStart = { x: 0, y: 0 }
   private aimPointer = { x: 0, y: 0 }
   private streak = new StreakTracker()
   /** Estamina: cada chute normal válido custa uma fatia; a exaustão bloqueia toques. */
@@ -124,8 +141,13 @@ export class PlayScene extends Phaser.Scene {
   private exhaustionOverlayActive = false
   private exhaustionAnnounced = false
   private feverUntil = 0
+  /** Capítulo atual e estatísticas da run dentro dele (decisão B). */
+  private currentChapterId = 1
+  private chapterStats = { coins: 0, perfects: 0, whiffs: 0 }
+  private chapterMedalsThisRun: Partial<Record<number, Medal>> = {}
   private feverAura!: Phaser.GameObjects.Arc
   private streakText!: Phaser.GameObjects.Text
+  private streakBar!: Phaser.GameObjects.Graphics
   private feverText!: Phaser.GameObjects.Text
   /** Aviso curto quando o ritmo da queda sobe um degrau. */
   private paceText!: Phaser.GameObjects.Text
@@ -134,6 +156,8 @@ export class PlayScene extends Phaser.Scene {
   private trail: Phaser.GameObjects.Arc[] = []
   private trailIndex = 0
   private trailAt = 0
+  /** Próximo preenchimento de densidade permitido (evita spam). */
+  private fillerAt = 0
   private pauseRect = new Phaser.Geom.Rectangle(0, 0, 0, 0)
   private kickRing!: Phaser.GameObjects.Container
   /** Toque que chegou um pouco antes do ápice; dispara quando a bola fica chutável. */
@@ -142,7 +166,7 @@ export class PlayScene extends Phaser.Scene {
   private runItems = new Set<ConsumableId>()
   /** Barra de ativáveis na tela; só os que o jogador trouxe. */
   private consumableBar!: ConsumableBar
-  /** Chutão: ativado, o próximo chute válido vira um chute de 2750 u/s. */
+  /** Chutão: ativado, o próximo chute válido vira um chute de 3025 u/s. */
   private chutaoArmed = false
   /** Streak Saver: ativado, o próximo whiff não zera o streak. */
   private streakSaverArmed = false
@@ -156,6 +180,9 @@ export class PlayScene extends Phaser.Scene {
   private sweetMarker!: Phaser.GameObjects.Container
   private shieldHudAt = 0
   private sweetHudAt = 0
+  /** Pena: queda mais lenta (mais tempo de leitura), sem mudar a força. */
+  private slowFallUntil = 0
+  private featherHudAt = 0
   private goalSpawner = new GoalSpawner()
   private goals: GoalInstance[] = []
   /** Área do botão SHOP na tela de morte, em coordenadas de tela. */
@@ -199,7 +226,11 @@ export class PlayScene extends Phaser.Scene {
     this.magnetDurationMs = TUNING.powerup.magnetDurationMs
     this.aiming = false
     this.aimEndsAt = 0
+    this.aimTimerStarted = false
     this.streak.reset()
+    this.currentChapterId = 1
+    this.chapterStats = { coins: 0, perfects: 0, whiffs: 0 }
+    this.chapterMedalsThisRun = {}
     this.stamina.reset()
     this.exhaustionOverlayActive = false
     this.exhaustionAnnounced = false
@@ -209,6 +240,7 @@ export class PlayScene extends Phaser.Scene {
     this.trail = []
     this.trailIndex = 0
     this.trailAt = 0
+    this.fillerAt = 0
     this.bufferedTap = null
     const equipped = equippedIds(save)
     this.runItems = new Set(equipped)
@@ -219,6 +251,8 @@ export class PlayScene extends Phaser.Scene {
     this.sweetUntil = 0
     this.shieldHudAt = 0
     this.sweetHudAt = 0
+    this.slowFallUntil = 0
+    this.featherHudAt = 0
     this.deathShopRect.setTo(0, 0, 0, 0)
     this.ballSpin = createBallSpin()
     DEBUG_STATE.powerup = '—'
@@ -229,9 +263,12 @@ export class PlayScene extends Phaser.Scene {
     this.zoomPhase = 'idle'
     this.shotWide = 0
 
-    drawBackdrop(this, { walls: true }).setScrollFactor(0).setDepth(0)
+    this.themeBackdrop = new ThemeBackdrop(this, 0)
+    this.lastTheme = themeAt(0)
+    this.themeBackdrop.update(this.lastTheme)
     this.grid = this.add.graphics().setDepth(1)
     this.parallax = new Parallax(this)
+    this.parallax.update(0, this.time.now, themeAt(0))
 
     // Só o conteúdo de gameplay escala; a câmera fica em 1 para sempre, então
     // campo, paredes, grid, parallax e HUD não saem do lugar nem revelam a
@@ -299,6 +336,9 @@ export class PlayScene extends Phaser.Scene {
     this.hud.setMeters(0)
     this.hud.setCoins(0)
 
+    this.chapterHud = new ChapterHud(this)
+    this.chapterHud.setChapter(CHAPTERS[0] as ChapterDef, chapterProgressAt(0))
+
     // Estamina no topo direito; o cinza fica acima do mundo e abaixo do HUD.
     this.staminaBar = new StaminaBar(this)
     this.exhaustOverlay = this.add
@@ -345,7 +385,7 @@ export class PlayScene extends Phaser.Scene {
     this.contentFront.add(this.feverAura)
 
     this.streakText = this.add
-      .text(width / 2, 52, '', {
+      .text(width / 2, 64, '', {
         fontFamily: FONT_MONO,
         fontSize: '12px',
         color: CSS_PALETTE.inkDim,
@@ -354,8 +394,11 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(100)
 
+    // Barra de progresso do streak: 10 pips, com marcos em 3/6/10.
+    this.streakBar = this.add.graphics().setScrollFactor(0).setDepth(100)
+
     this.feverText = this.add
-      .text(width / 2, 78, '', {
+      .text(width / 2, 92, '', {
         fontFamily: FONT_MONO,
         fontSize: '12px',
         color: CSS_PALETTE.fever,
@@ -368,7 +411,7 @@ export class PlayScene extends Phaser.Scene {
 
     // Aviso de ritmo: fica abaixo do streak/febre, longe da bola.
     this.paceText = this.add
-      .text(width / 2, 104, '', {
+      .text(width / 2, 112, '', {
         fontFamily: FONT_SANS,
         fontSize: '12px',
         color: CSS_PALETTE.accent,
@@ -428,14 +471,17 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(20)
 
+    // Rodapé: o topo agora é do HUD de capítulo/streak.
     this.add
-      .text(width / 2, 26, BUILD_LABEL, {
+      .text(width / 2, TUNING.world.height - 16, BUILD_LABEL, {
         fontFamily: FONT_SANS,
         fontSize: '11px',
         color: CSS_PALETTE.inkDim,
+        backgroundColor: 'rgba(245,248,252,0.72)',
       })
       .setOrigin(0.5)
-      .setAlpha(0.5)
+      .setPadding(4, 1, 4, 1)
+      .setAlpha(0.7)
       .setScrollFactor(0)
       .setDepth(100)
 
@@ -446,9 +492,20 @@ export class PlayScene extends Phaser.Scene {
       if (!this.aiming) return
       this.aimPointer.x = pointer.worldX
       this.aimPointer.y = pointer.worldY
+
+      // Dois estágios: o primeiro toque só arma; o timer de 3 s começa no
+      // primeiro arrasto de verdade, nunca no release.
+      if (!this.aimTimerStarted) {
+        const dx = pointer.worldX - this.aimStart.x
+        const dy = pointer.worldY - this.aimStart.y
+        if (Math.hypot(dx, dy) >= 6) {
+          this.aimTimerStarted = true
+          this.aimEndsAt = this.time.now + TUNING.powerup.aimWindowMs
+        }
+      }
     })
     this.input.on('pointerup', () => {
-      if (this.aiming) this.fireAim(false)
+      // Soltar não dispara. O disparo é o toque no FIRE (ou timeout).
     })
     this.input.keyboard?.on('keydown-SPACE', () => {
       if (this.aiming) this.fireAim(false)
@@ -486,18 +543,24 @@ export class PlayScene extends Phaser.Scene {
     this.stepPhysics(dt)
     this.resolveBufferedTap()
     this.updateCamera(dt)
-    this.parallax.update(this.cameraY, this.time.now)
+    const theme = themeAt(this.meters)
+    if (theme !== this.lastTheme) {
+      this.lastTheme = theme
+      this.themeBackdrop.update(theme)
+    }
+    this.parallax.update(this.cameraY, this.time.now, theme)
     this.updateAltitude()
     this.updateObstacles(dt)
     this.updateInteractives(dt)
     this.updateGoals(dt)
+    this.updateDensityFloor()
     this.updateMagnet(dt)
     this.updateTimedPowerups()
     this.updateFever()
     this.updateKickRing()
     this.updateTrail()
     this.updateBallSpin(dt)
-    this.drawGrid()
+    this.drawGrid(theme)
     this.syncView()
   }
 
@@ -506,10 +569,14 @@ export class PlayScene extends Phaser.Scene {
     const r = TUNING.ball.radius
     const wall = 14
 
+    const slowFall = this.slowFallUntil > this.time.now ? TUNING.powerup.featherFallScale : 1
     b.vy = Math.min(
       b.vy +
-        TUNING.physics.gravity * (this.started ? 1 : TUNING.run.serveGravityScale) * dt,
-      this.fallSpeedLimit,
+        TUNING.physics.gravity *
+          (this.started ? 1 : TUNING.run.serveGravityScale) *
+          slowFall *
+          dt,
+      this.fallSpeedLimit * slowFall,
     )
     b.x += b.vx * dt
     b.y += b.vy * dt
@@ -585,7 +652,46 @@ export class PlayScene extends Phaser.Scene {
       this.lastWholeMeters = whole
       this.hud.setMeters(whole)
     }
+    this.updateChapter()
     this.updateDifficulty()
+  }
+
+  /**
+   * Capítulos B: a run não para na meta; ao cruzar o goal, fecha o capítulo
+   * anterior com a medalha, zera as estatísticas e segue no próximo.
+   */
+  private updateChapter(): void {
+    const progress = chapterProgressAt(this.meters)
+    if (progress.chapter.id !== this.currentChapterId) {
+      const previous = CHAPTERS.find((chapter) => chapter.id === this.currentChapterId)
+      if (previous) {
+        const medal = medalFor(previous, this.chapterStats, true)
+        const best = betterMedal(this.chapterMedalsThisRun[previous.id] ?? null, medal)
+        if (best) this.chapterMedalsThisRun[previous.id] = best
+        this.onChapterComplete(previous, medal)
+      }
+      this.currentChapterId = progress.chapter.id
+      this.chapterStats = { coins: 0, perfects: 0, whiffs: 0 }
+      this.onChapterEnter(progress.chapter)
+    }
+    this.chapterHud.update(progress)
+  }
+
+  private onChapterComplete(chapter: ChapterDef, medal: Medal | null): void {
+    this.chapterHud.flashComplete(chapter, medal)
+    this.popLabel(
+      medal ? `${medal.toUpperCase()}!` : 'CHAPTER COMPLETE',
+      CSS_PALETTE.accent,
+      true,
+      150,
+    )
+    audio.play('fever', { pitch: 1.15, volume: 0.6 })
+  }
+
+  private onChapterEnter(chapter: ChapterDef): void {
+    this.chapterHud.setChapter(chapter, chapterProgressAt(this.meters))
+    this.chapterHud.flashChapter(chapter)
+    audio.play('ui', { pitch: 1.1, volume: 0.5 })
   }
 
   /** Aplica o degrau de ritmo quando o pico da run cruza um múltiplo de 500 m. */
@@ -655,6 +761,11 @@ export class PlayScene extends Phaser.Scene {
       const obstacle = this.obstacles[i]
       if (!obstacle) continue
       obstacle.update(dt, time)
+      const force = obstacle.force?.(this.ball)
+      if (force) {
+        this.ball.vx += force.x * dt
+        this.ball.vy += force.y * dt
+      }
       const contact = obstacle.contact(this.ball)
       if (contact) this.applyObstacleContact(obstacle, contact)
     }
@@ -716,6 +827,25 @@ export class PlayScene extends Phaser.Scene {
       case 'shatter': {
         audio.play('shatter')
         this.cameras.main.shake(90, TUNING.fx.shakeShatter * contact.strength)
+        const bonus = contact.coins ?? 0
+        if (bonus > 0) {
+          const value = this.addCoins(bonus)
+          this.popLabel(`+${value}`, CSS_PALETTE.ball, false, 58)
+          audio.play('coin', { pitch: 0.8 })
+          this.burst(this.ball.x, this.ball.y, PALETTE.coin, 6)
+        }
+        break
+      }
+      case 'damp': {
+        // Nuvem macia: a bola atravessa, perde lateral e ganha um leve alívio.
+        this.ball.vx *= contact.dampFactor ?? 0.6
+        this.ball.vy *= 0.88
+        if (contact.impulse) {
+          this.ball.vx += contact.impulse.x
+          this.ball.vy += contact.impulse.y
+        }
+        audio.play('damp', { pitch: 0.8, volume: 0.6 })
+        this.cameras.main.shake(40, 0.0015)
         break
       }
       case 'deflect': {
@@ -781,6 +911,93 @@ export class PlayScene extends Phaser.Scene {
         this.interactives.splice(i, 1)
       }
     }
+  }
+
+  /**
+   * Piso de densidade: se a faixa visível não tem obstáculo, interativo nem
+   * gol, injeta uma trilha de moedas logo acima do topo. Corrige o "pior
+   * momento" do playtest (tela vazia) sem depender só do passo do spawner.
+   */
+  private updateDensityFloor(): void {
+    if (!this.started || this.time.now < this.fillerAt) return
+    const top = this.cameraY
+    const bottom = this.cameraY + TUNING.world.height
+    const inBand = (bounds: Phaser.Geom.Rectangle): boolean =>
+      bounds.bottom >= top && bounds.top <= bottom
+
+    const hasContent =
+      this.obstacles.some((obstacle) => !obstacle.spent && inBand(obstacle.bounds)) ||
+      this.interactives.some((item) => !item.spent && inBand(item.bounds)) ||
+      this.goals.some((goal) => inBand(goal.bounds))
+    if (hasContent) return
+
+    this.fillerAt = this.time.now + 1100
+    this.spawnFillerCoins()
+  }
+
+  private spawnFillerCoins(): void {
+    const count = 5
+    const spacing = 44
+    const center = TUNING.world.width / 2
+    // Dentro da faixa visível: se a tela está vazia, a trilha aparece já.
+    const baseY = this.cameraY + TUNING.world.height * 0.18
+    const seed = this.time.now * 0.001
+
+    for (let i = 0; i < count; i += 1) {
+      const offset = i - (count - 1) / 2
+      const spec = {
+        kind: 'coin' as const,
+        x: center + offset * spacing,
+        y: baseY - Math.abs(offset) * 8,
+        variation: (seed + i * 0.17) % 1,
+      }
+      const item = createInteractive(this, spec)
+      if (!item) continue
+      this.contentBack.add(item.root)
+      this.contentBack.sort('depth')
+      this.interactives.push(item)
+    }
+  }
+
+  /** Seta curta no sentido do chute: feedback do toque, nunca preview. */
+  private showKickDirection(vx: number, vy: number): void {
+    const speed = Math.hypot(vx, vy)
+    if (speed < 1) return
+    const dx = vx / speed
+    const dy = vy / speed
+    const length = 64
+    const x = this.ball.x
+    const y = this.ball.y
+    const g = this.add.graphics()
+    this.contentFront.add(g)
+    g.setDepth(9)
+    g.lineStyle(3, PALETTE.accent, 0.75)
+    g.lineBetween(x, y, x + dx * length, y + dy * length)
+
+    const angle = Math.atan2(dy, dx)
+    const head = 10
+    const spread = 0.45
+    g.lineStyle(3, PALETTE.accent, 0.75)
+    g.lineBetween(
+      x + dx * length,
+      y + dy * length,
+      x + dx * length - Math.cos(angle - spread) * head,
+      y + dy * length - Math.sin(angle - spread) * head,
+    )
+    g.lineBetween(
+      x + dx * length,
+      y + dy * length,
+      x + dx * length - Math.cos(angle + spread) * head,
+      y + dy * length - Math.sin(angle + spread) * head,
+    )
+
+    this.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration: 170,
+      ease: 'Quad.out',
+      onComplete: () => g.destroy(),
+    })
   }
 
   private updateGoals(dt: number): void {
@@ -851,7 +1068,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private scoreGoal(goal: GoalInstance): void {
-    const value = this.addCoins(TUNING.goal.coinBonus)
+    const value = this.addCoins(TUNING.goal.coinBonus + goal.bonusCoins)
     this.popLabel('GOAL!', CSS_PALETTE.accent, true, 120)
     audio.play('fever', { pitch: 1.25, volume: 0.8 })
     this.cameras.main.flash(120, 255, 245, 210)
@@ -882,8 +1099,13 @@ export class PlayScene extends Phaser.Scene {
         break
       }
       case 'launch': {
-        this.ball.vy = -TUNING.collect.springLaunchSpeed
-        this.ball.vx *= 0.85
+        if (contact.launch) {
+          this.ball.vx = contact.launch.x
+          this.ball.vy = contact.launch.y
+        } else {
+          this.ball.vy = -TUNING.collect.springLaunchSpeed
+          this.ball.vx *= 0.85
+        }
         this.arcApexY = this.ball.y
         audio.play('spring')
         this.cameras.main.shake(90, 0.004)
@@ -901,6 +1123,8 @@ export class PlayScene extends Phaser.Scene {
           this.activateShield()
         } else if (contact.pickup === 'sweet') {
           this.activateSweet()
+        } else if (contact.pickup === 'feather') {
+          this.activateFeather()
         }
         if (contact.pickup) {
           gameEvents.emit('pickup', {
@@ -921,6 +1145,7 @@ export class PlayScene extends Phaser.Scene {
     const multiplier = this.isFever() ? TUNING.streak.coinMultiplier : 1
     const value = Math.max(1, Math.round(amount * multiplier))
     this.coins += value
+    this.chapterStats.coins += value
     this.hud.setCoins(this.coins)
     DEBUG_STATE.coins = this.coins
     return value
@@ -932,17 +1157,36 @@ export class PlayScene extends Phaser.Scene {
     if (this.magnetEndsAt > now) {
       this.magnetAura.setVisible(true).setPosition(this.ball.x, this.ball.y)
 
+      // Lead: a moeda persegue onde a bola vai estar, não onde ela estava.
+      const target = {
+        x: this.ball.x + this.ball.vx * TUNING.powerup.magnetLeadSeconds,
+        y: this.ball.y + this.ball.vy * TUNING.powerup.magnetLeadSeconds,
+      }
+      const captured: { item: InteractiveInstance; contact: InteractiveContact }[] = []
+
       for (const item of this.interactives) {
         if (item.kind !== 'coin' || item.spent) continue
         const dx = this.ball.x - item.root.x
         const dy = this.ball.y - item.root.y
         if (Math.hypot(dx, dy) <= TUNING.powerup.magnetRadius) {
-          item.attract?.(
-            { x: this.ball.x, y: this.ball.y },
-            dt,
-            TUNING.powerup.magnetPullSpeed,
-          )
+          item.attract?.(target, dt, TUNING.powerup.magnetPullSpeed)
         }
+
+        // Coleta garantida: a bola rápida não deixa a moeda para trás.
+        if (
+          Math.hypot(this.ball.x - item.root.x, this.ball.y - item.root.y) <=
+          TUNING.powerup.magnetCaptureRadius
+        ) {
+          const contact = item.contact({ x: item.root.x, y: item.root.y, r: 0 })
+          if (contact) captured.push({ item, contact })
+        }
+      }
+
+      for (const { item, contact } of captured) {
+        this.applyInteractiveContact(item, contact)
+        item.destroy()
+        const index = this.interactives.indexOf(item)
+        if (index >= 0) this.interactives.splice(index, 1)
       }
 
       if (now >= this.magnetHudAt) {
@@ -972,7 +1216,10 @@ export class PlayScene extends Phaser.Scene {
       }
       return
     }
-    if (this.aiming) return
+    if (this.aiming) {
+      if (this.aimUi.containsFire(screenX, screenY)) this.fireAim(false)
+      return
+    }
     if (this.consumableBar.contains(screenX, screenY)) return
     if (Phaser.Geom.Rectangle.Contains(this.pauseRect, screenX, screenY)) {
       this.openPause()
@@ -999,7 +1246,9 @@ export class PlayScene extends Phaser.Scene {
     this.bufferedTap = null
     this.aimedArmed = false
     this.powerupHud.setAimed(false)
-    this.aimEndsAt = this.time.now + TUNING.powerup.aimWindowMs
+    this.aimTimerStarted = false
+    this.aimEndsAt = 0
+    this.aimStart = { x, y }
     this.aimPointer = { x, y }
     this.kickRing.setVisible(false)
     this.aimUi.show(this.ball.x, this.ball.y - this.cameraY)
@@ -1008,7 +1257,8 @@ export class PlayScene extends Phaser.Scene {
 
   private updateAim(): void {
     const now = this.time.now
-    const remaining = Math.max(0, this.aimEndsAt - now)
+    const started = this.aimTimerStarted
+    const remaining = started ? Math.max(0, this.aimEndsAt - now) : 0
     const aim = resolveAim(this.ball, this.aimPointer, false)
 
     const ballScreenX = this.ball.x
@@ -1020,12 +1270,13 @@ export class PlayScene extends Phaser.Scene {
       launchDirX: aim.dir.x,
       launchDirY: aim.dir.y,
       ratio: aim.ratio,
+      started,
       remainingMs: remaining,
       windowMs: TUNING.powerup.aimWindowMs,
       maxDrag: TUNING.powerup.aimMaxDrag,
     })
 
-    if (remaining <= 0) this.fireAim(true)
+    if (started && remaining <= 0) this.fireAim(true)
   }
 
   private fireAim(timedOut: boolean): void {
@@ -1035,10 +1286,13 @@ export class PlayScene extends Phaser.Scene {
     // não chama applyKick, então não passa pelo custo nem pelo bloqueio.
     const shot = resolveAim(this.ball, this.aimPointer, timedOut)
     this.aiming = false
+    this.aimTimerStarted = false
+    this.aimEndsAt = 0
     this.aimUi.hide()
 
     this.ball.vx = shot.dir.x * shot.speed
     this.ball.vy = shot.dir.y * shot.speed
+    this.showKickDirection(this.ball.vx, this.ball.vy)
     this.noteKick(shot.ratio)
     this.ballSpin.residual = kickSpin(aimOffset(shot.dir.x), shot.ratio)
     this.arcApexY = this.ball.y
@@ -1103,6 +1357,19 @@ export class PlayScene extends Phaser.Scene {
     this.popLabel('SWEET SPOT!', CSS_PALETTE.sweet, true, 92)
     this.cameras.main.flash(90, 255, 220, 244)
     this.burst(this.ball.x, this.ball.y, PALETTE.sweet, 8)
+  }
+
+  private activateFeather(): void {
+    this.slowFallUntil = this.time.now + TUNING.powerup.featherDurationMs
+    this.featherHudAt = 0
+    this.powerupHud.setFeather(
+      true,
+      TUNING.powerup.featherDurationMs,
+      TUNING.powerup.featherDurationMs,
+    )
+    this.popLabel('FEATHER!', CSS_PALETTE.feather, true, 92)
+    this.cameras.main.flash(90, 210, 240, 228)
+    this.burst(this.ball.x, this.ball.y, PALETTE.feather, 8)
   }
 
   /**
@@ -1177,6 +1444,20 @@ export class PlayScene extends Phaser.Scene {
       this.sweetUntil = 0
       this.sweetMarker.setVisible(false)
       this.powerupHud.setSweet(false, 0, TUNING.powerup.sweetDurationMs)
+    }
+
+    if (this.slowFallUntil > now) {
+      if (now >= this.featherHudAt) {
+        this.featherHudAt = now + 100
+        this.powerupHud.setFeather(
+          true,
+          this.slowFallUntil - now,
+          TUNING.powerup.featherDurationMs,
+        )
+      }
+    } else if (this.slowFallUntil !== 0) {
+      this.slowFallUntil = 0
+      this.powerupHud.setFeather(false, 0, TUNING.powerup.featherDurationMs)
     }
   }
 
@@ -1429,6 +1710,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.ball.vx = result.vx
     this.ball.vy = result.vy
+    this.showKickDirection(this.ball.vx, this.ball.vy)
     this.noteKick(result.power)
     this.ballSpin.residual = kickSpin(result.offset, result.power)
     this.arcApexY = this.ball.y
@@ -1502,6 +1784,7 @@ export class PlayScene extends Phaser.Scene {
 
   private registerCleanKick(perfect: boolean): void {
     const kick = this.streak.registerKick()
+    if (perfect) this.chapterStats.perfects += 1
     this.updateStreakHud()
 
     if (kick.label) {
@@ -1516,6 +1799,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private registerWhiff(): void {
+    this.chapterStats.whiffs += 1
     if (this.streak.count === 0) return
     if (this.streakSaverArmed) {
       this.streakSaverArmed = false
@@ -1534,6 +1818,7 @@ export class PlayScene extends Phaser.Scene {
     const count = this.streak.count
     if (count === 0) {
       this.streakText.setText('')
+      this.streakBar.clear()
       return
     }
     const tier = labelForCount(count)
@@ -1544,6 +1829,30 @@ export class PlayScene extends Phaser.Scene {
         ? `STREAK ${count} · ${tier} · +${boost.toFixed(1)}%`
         : `STREAK ${count} · +${boost.toFixed(1)}%`,
     )
+    this.drawStreakBar(count, tier)
+  }
+
+  /** Dez pips contínuos, preenchidos até o streak; marcos em 3/6/10. */
+  private drawStreakBar(count: number, tier: StreakLabel | null): void {
+    const g = this.streakBar
+    const width = 180
+    const x = (TUNING.world.width - width) / 2
+    const y = 76
+    const color = tier ? PALETTE[tier === 'ON FIRE' ? 'fever' : 'accent'] : PALETTE.inkDim
+    const filled = Math.min(10, Math.max(0, count))
+
+    g.clear()
+    g.fillStyle(PALETTE.ink, 0.12)
+    g.fillRoundedRect(x, y, width, 4, 2)
+    if (filled > 0) {
+      g.fillStyle(color, 0.95)
+      g.fillRoundedRect(x, y, (width * filled) / 10, 4, 2)
+    }
+    g.lineStyle(1, PALETTE.ink, 0.2)
+    for (const mark of [3, 6, 10]) {
+      const tickX = x + (width * mark) / 10
+      g.lineBetween(tickX, y - 2, tickX, y + 6)
+    }
   }
 
   private labelColor(label: StreakLabel): string {
@@ -1712,10 +2021,12 @@ export class PlayScene extends Phaser.Scene {
     this.powerupHud.setMagnet(false, 0, this.magnetDurationMs)
     this.powerupHud.setShield(false, 0, TUNING.powerup.shieldDurationMs)
     this.powerupHud.setSweet(false, 0, TUNING.powerup.sweetDurationMs)
+    this.powerupHud.setFeather(false, 0, TUNING.powerup.featherDurationMs)
     this.magnetAura.setVisible(false)
     this.shieldAura.setVisible(false)
     this.shieldUntil = 0
     this.sweetUntil = 0
+    this.slowFallUntil = 0
     this.sweetMarker.setVisible(false)
     this.consumableBar.refresh([])
     this.chutaoArmed = false
@@ -1724,6 +2035,8 @@ export class PlayScene extends Phaser.Scene {
     this.feverAura.setVisible(false)
     this.feverText.setVisible(false)
     this.streakText.setVisible(false)
+    this.streakBar.clear()
+    this.chapterHud.hide()
     this.kickRing.setVisible(false)
     // Exaustão não acompanha a bola morta; o retry reconstrói a cena.
     this.staminaBar.setVisible(false)
@@ -1755,13 +2068,33 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private persistBest(): void {
+    if (!this.started) return
     const save = this.registry.get('save') as SaveV1
     const whole = Math.floor(this.meters)
     const bestMeters = Math.max(save.bestMeters, whole)
     const totalCoins = save.totalCoins + this.coins
-    if (bestMeters === save.bestMeters && this.coins === 0) return
 
-    const next: SaveV1 = { ...save, bestMeters, totalCoins }
+    // Capítulos: o melhor de cada faixa é o ponto mais alto atingido nela
+    // (limitado pelo goal), e a medalha da run é mesclada com a persistida.
+    const chapters = { ...(save.chapters ?? {}) }
+    for (const chapter of CHAPTERS) {
+      if (whole < chapter.start) break
+      const key = String(chapter.id)
+      const previous = chapters[key] ?? { bestMeters: 0, medal: null }
+      const reached = Number.isFinite(chapter.goal)
+        ? Math.min(whole, chapter.goal)
+        : whole
+      const medal = betterMedal(
+        previous.medal,
+        this.chapterMedalsThisRun[chapter.id] ?? null,
+      )
+      chapters[key] = {
+        bestMeters: Math.max(previous.bestMeters, reached),
+        medal,
+      }
+    }
+
+    const next: SaveV1 = { ...save, bestMeters, totalCoins, chapters }
     this.registry.set('save', next)
     if (bestMeters > save.bestMeters) this.hud.setBest(bestMeters)
     const store = this.registry.get('saveStore') as SaveStore | undefined
@@ -1808,6 +2141,36 @@ export class PlayScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setLetterSpacing(3)
+    const chapter = chapterAt(this.meters)
+    const chapterLine = this.add
+      .text(width / 2, height * 0.56, `CHAPTER ${chapter.id} · ${chapter.name}`, {
+        fontFamily: FONT_SANS,
+        fontSize: '14px',
+        color: CSS_PALETTE.accent,
+      })
+      .setOrigin(0.5)
+      .setLetterSpacing(3)
+    const medals = Object.entries(this.chapterMedalsThisRun).filter(
+      (entry): entry is [string, Medal] => entry[1] !== undefined,
+    )
+    const medalText = medals.length
+      ? medals
+          .map(([id, medal]) => {
+            const label =
+              medal === 'gold' ? 'GOLD' : medal === 'silver' ? 'SILVER' : 'BRONZE'
+            return `C${id} ${label}`
+          })
+          .join(' · ')
+      : 'NO MEDAL'
+    const medalLine = this.add
+      .text(width / 2, height * 0.6, medalText, {
+        fontFamily: FONT_MONO,
+        fontSize: '12px',
+        color: CSS_PALETTE.inkDim,
+      })
+      .setOrigin(0.5)
+      .setLetterSpacing(2)
+
     const retry = this.add
       .text(width / 2, height * 0.68, 'TAP TO RETRY', {
         fontFamily: FONT_SANS,
@@ -1874,12 +2237,14 @@ export class PlayScene extends Phaser.Scene {
       shopHeight,
     )
 
-    overlay.add([dim, title, score, coins, best, retry, shopBg, shopText])
+    overlay.add([dim, title, score, coins, best, chapterLine, medalLine, retry, shopBg, shopText])
     dim.setScrollFactor(0)
     title.setScrollFactor(0)
     score.setScrollFactor(0)
     coins.setScrollFactor(0)
     best.setScrollFactor(0)
+    chapterLine.setScrollFactor(0)
+    medalLine.setScrollFactor(0)
     retry.setScrollFactor(0)
     shopBg.setScrollFactor(0)
     shopText.setScrollFactor(0)
@@ -1895,7 +2260,7 @@ export class PlayScene extends Phaser.Scene {
     this.scene.restart()
   }
 
-  private drawGrid(): void {
+  private drawGrid(theme: ChapterTheme): void {
     const { width, height } = TUNING.world
     const spacing = 120
     const strongSpacing = 600
@@ -1903,13 +2268,13 @@ export class PlayScene extends Phaser.Scene {
     g.clear()
 
     const offset = ((this.cameraY % spacing) + spacing) % spacing
-    g.lineStyle(1, PALETTE.ink, 0.03)
+    g.lineStyle(1, theme.grid, 0.03)
     for (let y = offset - spacing; y < height; y += spacing) {
       if (y >= 0) g.lineBetween(0, y, width, y)
     }
 
     const strong = ((this.cameraY % strongSpacing) + strongSpacing) % strongSpacing
-    g.lineStyle(1, PALETTE.accent, 0.06)
+    g.lineStyle(1, theme.gridStrong, 0.06)
     for (let y = strong - strongSpacing; y < height; y += strongSpacing) {
       if (y >= 0) g.lineBetween(0, y, width, y)
     }

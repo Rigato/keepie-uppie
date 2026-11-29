@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import { clamp } from '../../core/math'
 import { circleRectHit } from '../../core/collision'
-import type { BallLike } from '../../game/contracts'
+import type { BallLike, ObstacleSpawn } from '../../game/contracts'
 import { PALETTE } from '../../game/palette'
 import { TUNING } from '../../game/tuning'
 import type { ObstacleContact, ObstacleFactory } from './types'
@@ -27,17 +27,37 @@ interface Player {
   width: number
 }
 
+/** Variação determinística de altura/tonalidade dos corpos (visual). */
+const PLAYER_Y = [0, 0.5, -1.5, -1, 0.5] as const
+const PLAYER_SKINS = [PALETTE.barrierSkinA, PALETTE.barrierSkinB] as const
+/** Fração do passo ocupada pelo torso (o resto vira espaço entre ombros). */
+const TORSO_RATIO = 0.89
+const TORSO_VARIATION = 0.015
+
+/** `spec.variant` escolhe 2/3/5 jogadores; ausente ou inválido mantém 4. */
+function playerCount(spec: ObstacleSpawn): number {
+  const parsed = Number(spec.variant)
+  return Number.isFinite(parsed) && parsed >= 2 && parsed <= 5 ? Math.round(parsed) : 4
+}
+
 /**
- * Quatro jogadores de falta, de frente e ombro a ombro. A silhueta é feita de
- * cabeças, ombros e chuteiras — nunca de uma barra reta. Posições em unidades
- * locais, dentro da hitbox (152×32).
+ * Corpos distribuídos uniformemente dentro da largura já calculada pelo
+ * spawner (`count × barrierUnitWidth`). Com 2 jogadores caem nos dois centrais;
+ * com 5, cinco corpos no mesmo passo de 38 u.
  */
-const PLAYERS: readonly Player[] = [
-  { x: -57, y: -1, skin: PALETTE.barrierSkinA, width: 34 },
-  { x: -19, y: 0.5, skin: PALETTE.barrierSkinB, width: 36 },
-  { x: 19, y: -1.5, skin: PALETTE.barrierSkinA, width: 35 },
-  { x: 57, y: 0, skin: PALETTE.barrierSkinB, width: 34 },
-]
+function buildPlayers(count: number, width: number): readonly Player[] {
+  const step = width / count
+  const players: Player[] = []
+  for (let i = 0; i < count; i += 1) {
+    players.push({
+      x: -width / 2 + step * (i + 0.5),
+      y: PLAYER_Y[i % PLAYER_Y.length] ?? 0,
+      skin: PLAYER_SKINS[i % PLAYER_SKINS.length] ?? PALETTE.barrierSkinA,
+      width: step * (TORSO_RATIO + (i % 3) * TORSO_VARIATION),
+    })
+  }
+  return players
+}
 
 /** Escurece canais RGB por um fator 0..1. */
 function darken(color: number, factor: number): number {
@@ -76,7 +96,8 @@ export const createBarrier: ObstacleFactory = (scene, spec) => {
   const shorts = PALETTE.barrierShorts
   const dark = PALETTE.barrierDark
 
-  for (const player of PLAYERS) {
+  const players = buildPlayers(playerCount(spec), spec.width)
+  for (const player of players) {
     const px = player.x
     const py = player.y
     const torsoW = player.width

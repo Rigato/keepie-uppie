@@ -17,6 +17,10 @@ export interface ObstacleContact {
   impulse?: Vec2
   /** Restituição do quique; ausente = `physics.wallRestitution`. */
   restitution?: number
+  /** Fator de dreno lateral (nuvem). */
+  dampFactor?: number
+  /** Moedas entregues ao romper (breakable reforçado/cofre). */
+  coins?: number
   /** 0..1 para volume/shake/partículas. */
   strength: number
 }
@@ -32,8 +36,10 @@ export interface ObstacleInstance {
   readonly bounds: Phaser.Geom.Rectangle
   /** Já foi consumida (estilhaçou) e não deve colidir nem desenhar mais. */
   readonly spent: boolean
-  /** Movimento próprio (birds). */
+  /** Movimento próprio (birds, bumper móvel, shutter). */
   update(dtSeconds: number, timeMs: number): void
+  /** Zonas de força (vento/poço): aceleração aplicada à bola por segundo. */
+  force?(ball: BallLike): Vec2 | null
   /** null = sem contato neste frame. A entidade aplica seu próprio cooldown. */
   contact(ball: BallLike): ObstacleContact | null
   /** Feedback local do contato (deformar, estilhaçar). */

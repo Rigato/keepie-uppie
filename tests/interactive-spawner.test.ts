@@ -4,7 +4,7 @@ import { sampleAnchors, smoothstep } from '../src/core/math'
 import { InteractiveSpawner, interactiveRect } from '../src/core/interactive-spawner'
 import { overlaps } from '../src/core/spawn-layout'
 import { TUNING } from '../src/game/tuning'
-import type { InteractiveSpawn } from '../src/game/contracts'
+import type { InteractiveKind, InteractiveSpawn } from '../src/game/contracts'
 
 function run(spawner: InteractiveSpawner, upToMeters: number): InteractiveSpawn[] {
   const out: InteractiveSpawn[] = []
@@ -186,27 +186,88 @@ describe('InteractiveSpawner', () => {
     expect(longo).toBeGreaterThan(curto * 3)
   })
 
-  it('não sorteia Shield antes de 200 m nem Sweet Spot antes de 300 m', () => {
-    for (const spec of run(new InteractiveSpawner(63), 199)) {
-      expect(spec.kind).not.toBe('pickupShield')
-      expect(spec.kind).not.toBe('pickupSweet')
-    }
-    for (const spec of run(new InteractiveSpawner(64), 299)) {
-      expect(spec.kind).not.toBe('pickupSweet')
+  it('nunca sorteia argola: ring saiu do KIND_ORDER', () => {
+    for (const seed of [1, 2, 3, 17, 63, 1234]) {
+      for (const spec of run(new InteractiveSpawner(seed), 3000)) {
+        expect(spec.kind).not.toBe('ring')
+      }
     }
   })
 
-  it('introduz Shield e Sweet Spot nas altitudes certas', () => {
-    let shield = false
-    let sweet = false
-    for (let seed = 1; seed < 120 && !(shield && sweet); seed += 1) {
-      for (const spec of run(new InteractiveSpawner(seed), 1800)) {
-        if (spec.kind === 'pickupShield') shield = true
-        if (spec.kind === 'pickupSweet') sweet = true
+  it('respeita o MIN_METERS de cada powerup', () => {
+    const limits: Partial<Record<InteractiveKind, number>> = {
+      pickupAimed: 300,
+      pickupFeather: 500,
+      pickupShield: 600,
+      pickupSweet: 700,
+    }
+    for (const seed of [1, 2, 3, 17, 63, 64, 1234]) {
+      for (const entry of runTracked(new InteractiveSpawner(seed), 2500)) {
+        const min = limits[entry.spec.kind]
+        if (min !== undefined) expect(entry.meters).toBeGreaterThanOrEqual(min)
       }
     }
-    expect(shield).toBe(true)
-    expect(sweet).toBe(true)
+  })
+
+  it('introduz Aimed, Pena, Shield e Sweet Spot nas altitudes certas', () => {
+    const seen = new Set<InteractiveKind>()
+    const expected: readonly InteractiveKind[] = [
+      'pickupAimed',
+      'pickupFeather',
+      'pickupShield',
+      'pickupSweet',
+    ]
+    for (let seed = 1; seed < 160 && expected.some((kind) => !seen.has(kind)); seed += 1) {
+      for (const spec of run(new InteractiveSpawner(seed), 2200)) seen.add(spec.kind)
+    }
+    for (const kind of expected) expect(seen.has(kind), `${kind} nunca apareceu`).toBe(true)
+  })
+
+  it('mola diagonal aparece a partir de 250 m com vetor de lançamento coerente', () => {
+    let diagonals = 0
+    let below = 0
+    for (const seed of [1, 2, 3, 17, 63, 1234]) {
+      for (const entry of runTracked(new InteractiveSpawner(seed), 2000)) {
+        if (entry.spec.kind !== 'spring') continue
+
+        // Mesmo inclinada, a hitbox continua retangular e axis-aligned.
+        const rect = interactiveRect(entry.spec)
+        expect(rect.width).toBe(TUNING.collect.springWidth)
+        expect(rect.height).toBe(TUNING.collect.springHeight)
+
+        if (entry.meters < 250) {
+          expect(entry.spec.variant).not.toBe('diagonal')
+          expect(entry.spec.launchX).toBeUndefined()
+          below += 1
+          continue
+        }
+        if (entry.spec.variant !== 'diagonal') {
+          expect(entry.spec.launchX).toBeUndefined()
+          continue
+        }
+
+        diagonals += 1
+        expect(entry.meters).toBeGreaterThanOrEqual(250)
+        const launchX = entry.spec.launchX ?? 0
+        const launchY = entry.spec.launchY ?? 0
+        expect(Math.abs(launchX)).toBe(TUNING.collect.springDiagonalSpeedX)
+        expect([-1, 1]).toContain(Math.sign(launchX))
+        expect(launchY).toBe(-TUNING.collect.springDiagonalSpeedY)
+      }
+    }
+    expect(below).toBeGreaterThan(0)
+    expect(diagonals).toBeGreaterThan(0)
+  })
+
+  it('mantém os pesos determinísticos na ordem spring/magnet/aimed/shield/sweet/feather', () => {
+    expect(TUNING.interactive.weights).toEqual([12, 12, 8, 7, 7, 4])
+    const first = run(new InteractiveSpawner(2026), 2500).map((spec) => spec.kind)
+    const second = run(new InteractiveSpawner(2026), 2500).map((spec) => spec.kind)
+    expect(second).toEqual(first)
+    const count = (kind: InteractiveKind): number => first.filter((value) => value === kind).length
+    expect(count('coin')).toBeGreaterThan(count('pickupFeather'))
+    expect(count('spring')).toBeGreaterThan(count('pickupFeather'))
+    expect(count('pickupMagnet')).toBeGreaterThanOrEqual(count('pickupFeather'))
   })
 
   it('passo dos interativos é suave (0/500/1000/2000 m)', () => {

@@ -98,7 +98,14 @@ export function computeKick(
   // velocidade é ~0; toleramos uma subida mínima para o toque não "sumir".
   if (ball.vy < -TUNING.kick.apexTolerance) return whiff('notFalling')
 
-  const offset = clamp((point.x - ball.x) / Math.max(1, angleRadius), -1, 1)
+  // Direção lateral: zona morta central + curva que amplia os toques leves.
+  // A borda da área de ângulo continua valendo o máximo de 60°.
+  const dx = point.x - ball.x
+  const deadZone = TUNING.kick.angleDeadZone
+  const span = Math.max(1, angleRadius - deadZone)
+  const magnitude = clamp((Math.abs(dx) - deadZone) / span, 0, 1)
+  const curved = Math.pow(magnitude, TUNING.kick.angleCurve)
+  const offset = dx === 0 ? 0 : Math.sign(dx) * curved
   const perfect = Math.abs(offset) <= perfectWindow
 
   const fallRatio = clamp(fallDistance / TUNING.kick.fullPowerDrop, 0, 1)

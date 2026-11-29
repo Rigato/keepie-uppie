@@ -9,6 +9,27 @@ export const TUNING = {
     wallWidth: 14,
   },
 
+  /**
+   * Capítulos do modo endless (decisão B, 29/11/2026). A run não para no fim
+   * de um capítulo: a meta é um marco, com medalha e banner. `step` é a
+   * distância entre obstáculos; `interactiveStep`, entre interativos. Os passos
+   * crescem/encolhem suavemente dentro do capítulo (ver core/chapters.ts).
+   * Nomes e números são `[TESTE]`.
+   */
+  chapters: [
+    { id: 1, name: 'RUA', start: 0, goal: 250, obstacleStep: 80, interactiveStep: 70, coinGoal: 15, perfectGoal: 3 },
+    { id: 2, name: 'TELHADOS', start: 250, goal: 500, obstacleStep: 72, interactiveStep: 62, coinGoal: 40, perfectGoal: 6 },
+    { id: 3, name: 'CÉU', start: 500, goal: 1000, obstacleStep: 62, interactiveStep: 54, coinGoal: 80, perfectGoal: 10 },
+    { id: 4, name: 'ESTRATOSFERA', start: 1000, goal: 1500, obstacleStep: 48, interactiveStep: 44, coinGoal: 120, perfectGoal: 15 },
+    { id: 5, name: 'ESPAÇO', start: 1500, goal: 2000, obstacleStep: 35, interactiveStep: 36, coinGoal: 200, perfectGoal: 20 },
+    { id: 6, name: 'LENDA', start: 2000, goal: Number.POSITIVE_INFINITY, obstacleStep: 35, interactiveStep: 34, coinGoal: 0, perfectGoal: 0 },
+  ],
+
+  /** Transição visual entre capítulos: meia-largura da mistura, em metros. */
+  chapter: {
+    blendMeters: 60,
+  },
+
   ball: {
     radius: 30,
     /**
@@ -115,8 +136,18 @@ export const TUNING = {
      * movimento. O ângulo usa `angleRadius`, não esta área.
      */
     touchRadius: 75,
-    /** Área que define o ângulo: preserva a calibração de mira de 60 u. */
-    angleRadius: 60,
+    /**
+     * Área que define o ângulo. Subiu de 60 para 75 em 29/11/2026 para o
+     * direcionamento lateral ficar mais fácil de executar (playtest 2/5).
+     */
+    angleRadius: 75,
+    /** Zona morta central: toques até 6 u do centro saem retos. */
+    angleDeadZone: 6,
+    /**
+     * Curva do ângulo (<1): amplia os toques levemente laterais para o lado
+     * responder antes, sem mudar o máximo de 60° na borda.
+     */
+    angleCurve: 0.8,
     /** Tolera toque perto do ápice (vy levemente negativa) em vez de exigir queda pura. */
     apexTolerance: 120,
     /** Guarda um toque que chega pouco antes do ápice e dispara quando a bola fica chutável. */
@@ -214,6 +245,43 @@ export const TUNING = {
     rampHeight: 14,
     rampAngleDeg: 35,
     rampRestitution: 0.95,
+    /** Ramp dupla (V/X): caixa e separação das duas barras. */
+    rampDoubleWidth: 200,
+    rampDoubleHeight: 150,
+    rampDoubleGap: 26,
+    /** Barreira variável: largura por jogador (2/3/4/5). */
+    barrierUnitWidth: 38,
+    /** Breakable reforçado: exige chute de fundo/Chutão/Aimed para romper. */
+    reinforcedBreakSpeed: 2400,
+    reinforcedCoins: 3,
+    /** Cofre/piñata: rompe mais fácil e entrega moedas. */
+    vaultBreakSpeed: 1500,
+    vaultCoins: 4,
+    /** Bando maior e pássaro mergulhador. */
+    flockLargeSize: 6,
+    diveSpeed: 120,
+    /** Bumper móvel. */
+    bumperMoveAmplitude: 60,
+    bumperMoveSpeed: 1.15,
+    /** Rajada de vento: zona vertical que empurra para o lado. */
+    windWidth: 120,
+    windHeight: 320,
+    windForce: 520,
+    /** Nuvem macia: dreno lateral + empurrãozinho para cima. */
+    cloudWidth: 150,
+    cloudHeight: 64,
+    cloudDampFactor: 0.55,
+    cloudLift: -120,
+    /** Shutter: barra que sobe/desce em ciclo; fechada, quica. */
+    shutterWidth: 170,
+    shutterHeight: 22,
+    shutterPeriodMs: 2400,
+    shutterTravel: 150,
+    /** Poço gravitacional do C5. */
+    wellWidth: 112,
+    wellHeight: 112,
+    wellRadius: 56,
+    wellPull: 900,
     /** Evita múltiplos contatos do mesmo obstáculo no mesmo toque. */
     contactCooldownMs: 120,
     /** Obstáculos abaixo desta margem da câmera são descartados. */
@@ -268,6 +336,29 @@ export const TUNING = {
       { meters: 600, weights: [25, 28, 24, 14, 9] },
       { meters: 1200, weights: [17, 23, 25, 19, 16] },
     ],
+    /**
+     * Mix por capítulo (decisão B). Cada linha soma 100; os kinds novos
+     * entram no capítulo em que são apresentados. [TESTE]
+     */
+    chapterMix: {
+      1: { barrier: 67, breakable: 33, bird: 0, bumper: 0, ramp: 0, rampDouble: 0, wind: 0, cloud: 0, shutter: 0, well: 0 },
+      2: { barrier: 46, breakable: 34, bird: 20, bumper: 0, ramp: 0, rampDouble: 0, wind: 0, cloud: 0, shutter: 0, well: 0 },
+      3: { barrier: 22, breakable: 24, bird: 22, bumper: 12, ramp: 8, rampDouble: 0, wind: 7, cloud: 5, shutter: 0, well: 0 },
+      4: { barrier: 18, breakable: 22, bird: 20, bumper: 14, ramp: 10, rampDouble: 0, wind: 6, cloud: 4, shutter: 6, well: 0 },
+      5: { barrier: 15, breakable: 20, bird: 18, bumper: 14, ramp: 10, rampDouble: 0, wind: 6, cloud: 4, shutter: 6, well: 7 },
+      6: { barrier: 15, breakable: 20, bird: 18, bumper: 14, ramp: 10, rampDouble: 0, wind: 6, cloud: 4, shutter: 6, well: 7 },
+    },
+    /** Chance de variantes depois que o capítulo libera o elemento base. [TESTE] */
+    variantChance: {
+      barrierSmall: 0.18,
+      barrierLarge: 0.12,
+      reinforced: 0.22,
+      vault: 0.12,
+      flockLarge: 0.3,
+      dive: 0.2,
+      bumperMove: 0.35,
+      rampDouble: 0.3,
+    },
   },
 
   collect: {
@@ -291,6 +382,10 @@ export const TUNING = {
     /** Recalibrada para continuar acima do chute máximo com o boost profundo. */
     springLaunchSpeed: 2850,
     springCooldownMs: 350,
+    /** Mola diagonal: lança para o lado com uma subida mais curta. */
+    springDiagonalSpeedX: 1200,
+    springDiagonalSpeedY: 2400,
+    springDiagonalChance: 0.3,
     pickupRadius: 21,
   },
 
@@ -324,11 +419,12 @@ export const TUNING = {
       { id: 'star', weight: 7 },
     ],
     /**
-     * Pesos FIXOS dos não-moedas: argola, mola, magnet, aimed, shield, sweet.
-     * A fatia da moeda vem de `coinWeightAnchors` e cresce com a altitude;
-     * `pickKind` junta os dois vetores e normaliza no sorteio. [TESTE]
+     * Pesos FIXOS dos não-moedas: mola, magnet, aimed, shield, sweet, pena.
+     * A argola saiu em 29/11/2026; os 18 pontos foram redistribuídos. A fatia
+     * da moeda vem de `coinWeightAnchors` e cresce com a altitude; `pickKind`
+     * junta os dois vetores e normaliza no sorteio. [TESTE]
      */
-    weights: [18, 10, 9, 5, 4, 4],
+    weights: [12, 12, 8, 7, 7, 4],
     /** Peso da moeda: 50 em 0 m → 55 em 600 → 60 em 1500, com smoothstep. [TESTE] */
     coinWeightAnchors: [
       { meters: 0, weight: 50 },
@@ -338,8 +434,8 @@ export const TUNING = {
   },
 
   powerup: {
-    /** Janela do Aimed Shot. [TESTE] */
-    aimWindowMs: 2000,
+    /** Janela do Aimed Shot (dois estágios, aprovada em 29/11/2026). [TESTE] */
+    aimWindowMs: 3000,
     /** Força mínima aceitável no timeout; abaixo disso aplica média default. */
     aimMinForceRatio: 0.15,
     aimDefaultForceRatio: 0.5,
@@ -347,9 +443,9 @@ export const TUNING = {
     aimMaxDrag: 220,
     /** Arrasto mínimo para a mira contar; abaixo disso é "tap" e usa a força default. */
     aimDeadZone: 24,
-    /** Faixa de velocidade do tiro mirado, fora da faixa normal (recalibrada com g=1300). */
+    /** Faixa de velocidade do tiro mirado (+10% no teto em 29/11/2026). */
     aimMinSpeed: 1200,
-    aimMaxSpeed: 3000,
+    aimMaxSpeed: 3300,
     /**
      * Duração do Magnet do MUNDO (pickup). O consumível ativável da barra usa
      * `TUNING.consumable.magnetDurationMs` — são durações distintas. [TESTE]
@@ -358,6 +454,10 @@ export const TUNING = {
     /** Raio de puxão (−20% da calibração anterior); a aura acompanha. [TESTE] */
     magnetRadius: 144,
     magnetPullSpeed: 620,
+    /** Coleta garantida: dentro deste raio a moeda é capturada, mesmo em bola rápida. */
+    magnetCaptureRadius: 52,
+    /** Lead do alvo para a moeda interceptar a bola em movimento. */
+    magnetLeadSeconds: 0.03,
     /**
      * Escudo: janela com uma carga. O próximo contato com obstáculo vira um
      * quique amigável para cima, ignorando dreno/estilhaço/desvio. [TESTE]
@@ -371,6 +471,9 @@ export const TUNING = {
     sweetDurationMs: 10000,
     sweetWindowScale: 1.8,
     sweetBonusScale: 1.5,
+    /** Pena: queda mais lenta por alguns segundos (mais tempo de leitura). */
+    featherDurationMs: 5000,
+    featherFallScale: 0.7,
   },
 
   consumable: {
@@ -391,12 +494,12 @@ export const TUNING = {
      * Velocidade do chute quando o Chutão é ativado. Fica acima do chute de
      * fundo (2600) e abaixo da mola (2850); o Perfect soma +60. [TESTE]
      */
-    chutaoSpeed: 2750,
+    chutaoSpeed: 3025,
   },
 
   goal: {
-    /** Primeiro gol depois de o jogador já ter pegado o ritmo. [TESTE] */
-    firstAtMeters: 200,
+    /** Primeiro gol no C2, depois de o jogador já ter pegado o ritmo. [TESTE] */
+    firstAtMeters: 300,
     minGapMeters: 400,
     maxGapMeters: 600,
     /** Vão do gol (entre postes) e espessura dos postes. [TESTE] */
@@ -405,6 +508,10 @@ export const TUNING = {
     postThickness: 14,
     /** Bônus em moedas ao atravessar o vão. [TESTE] */
     coinBonus: 15,
+    /** Variante estreita: vão menor, recompensa maior. [TESTE] */
+    narrowGapWidth: 120,
+    narrowCoinBonus: 25,
+    narrowChance: 0.35,
     /** Gol nasce acima do topo da câmera. */
     aboveTop: 170,
   },

@@ -19,7 +19,7 @@ export type GameEventMap = {
   coin: { x: number; y: number; value: number; fever: boolean }
   ring: { x: number; y: number }
   spring: { x: number; y: number }
-  pickup: { x: number; y: number; kind: 'magnet' | 'aimed' | 'shield' | 'sweet' }
+  pickup: { x: number; y: number; kind: 'magnet' | 'aimed' | 'shield' | 'sweet' | 'feather' }
   consumable: { id: 'magnet' | 'chutao' | 'streak' }
   goal: { x: number; y: number; coins: number }
   powerupStart: { kind: 'magnet' | 'aimed' | 'shield' | 'sweet'; durationMs: number }

@@ -14,6 +14,8 @@
 Este handoff é autossuficiente para uma nova sessão continuar sem o histórico da conversa. Leia também `AGENTS.md`. O handoff anterior (v1.0, estado da 0.1.3) está em `docs/old/handoff-v1.0.md` e serve só como histórico.
 
 > **Atualização 29/11/2026:** o playtest formal foi respondido (kick 4, perturbar 3, rota 2, streak 4, aimed 4, magnet 4). O usuário escolheu **B — capítulos dentro da run**, mantendo o endless; argolas removidas; Aimed em dois estágios com janela de 3 s; teto +10% no Aimed e no Chutão. O estado atual está em `docs/playtest-mvp01.md`, no GDD §7 e em `docs/conteudo-capitulos.md`; as seções 8.1 e 10 abaixo são o snapshot de 28/11 e estão superadas por esta nota.
+>
+> **Atualização 29/11/2026 (2):** a **0.12.0-mvp1 (F8)** implementou capítulos B, identidades visuais com transição de 60 m, densidade 80→35 m, os elementos aprovados N1–N13 e os ajustes do playtest. Está **aguardando teste no celular**; ver `docs/release/fix23-capitulos-visuais-e-densidade.md`. As seções 8.1 e 10 continuam sendo o snapshot de 28/11.
 
 ---
 

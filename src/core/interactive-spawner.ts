@@ -18,12 +18,12 @@ import { mulberry32 } from './spawner'
 
 const KIND_ORDER: readonly InteractiveKind[] = [
   'coin',
-  'ring',
   'spring',
   'pickupMagnet',
   'pickupAimed',
   'pickupShield',
   'pickupSweet',
+  'pickupFeather',
 ]
 
 export interface InteractiveSpawnInput {
@@ -33,8 +33,10 @@ export interface InteractiveSpawnInput {
 
 /** Alguns powerups só entram depois que o jogador aprendeu o básico. */
 const MIN_METERS: Partial<Record<InteractiveKind, number>> = {
-  pickupShield: 200,
-  pickupSweet: 300,
+  pickupAimed: 300,
+  pickupFeather: 500,
+  pickupShield: 600,
+  pickupSweet: 700,
 }
 
 function minMetersFor(kind: InteractiveKind): number {
@@ -59,6 +61,7 @@ function sizeFor(kind: InteractiveKind, special = false): { width: number; heigh
     case 'pickupAimed':
     case 'pickupShield':
     case 'pickupSweet':
+    case 'pickupFeather':
       return { width: c.pickupRadius * 2, height: c.pickupRadius * 2 }
   }
 }
@@ -241,6 +244,19 @@ export class InteractiveSpawner {
       y: input.cameraTop - this.top(),
       variation,
     }
+
+    // Mola diagonal: a partir do C2, uma parte das molas lança para o lado.
+    if (
+      kind === 'spring' &&
+      input.meters >= 250 &&
+      this.rng() < TUNING.collect.springDiagonalChance
+    ) {
+      const sign = this.rng() < 0.5 ? -1 : 1
+      spec.variant = 'diagonal'
+      spec.launchX = sign * TUNING.collect.springDiagonalSpeedX
+      spec.launchY = -TUNING.collect.springDiagonalSpeedY
+    }
+
     const resolved = resolvePlacement({ rect: interactiveRect(spec), ...layout })
     if (!resolved) return []
     return [{ ...spec, x: resolved.cx, y: resolved.cy }]

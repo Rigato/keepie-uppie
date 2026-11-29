@@ -42,7 +42,8 @@ describe('GoalSpawner', () => {
     expect(a).not.toEqual(b)
   })
 
-  it('só emite o primeiro gol a partir de firstAtMeters', () => {
+  it('só emite o primeiro gol a partir de firstAtMeters (300 m)', () => {
+    expect(TUNING.goal.firstAtMeters).toBe(300)
     const spawner = new GoalSpawner(7)
     expect(
       spawner.update({
@@ -76,16 +77,41 @@ describe('GoalSpawner', () => {
 
   it('respeita dimensões, paredes e margem lateral', () => {
     const goals = collect(new GoalSpawner(99), 3000)
-    const expectedWidth = TUNING.goal.gapWidth + 2 * TUNING.goal.postThickness
     const expectedHeight = TUNING.goal.gapHeight + TUNING.goal.postThickness
     const minEdge = TUNING.world.wallWidth + 20
 
     for (const { spawn } of goals) {
-      expect(spawn.width).toBe(expectedWidth)
+      const gapWidth = spawn.gapWidth ?? TUNING.goal.gapWidth
+      expect(spawn.width).toBe(gapWidth + 2 * TUNING.goal.postThickness)
       expect(spawn.height).toBe(expectedHeight)
       expect(spawn.x - spawn.width / 2).toBeGreaterThanOrEqual(minEdge)
       expect(spawn.x + spawn.width / 2).toBeLessThanOrEqual(TUNING.world.width - minEdge)
     }
+  })
+
+  it('só usa a variante estreita a partir de 500 m, com vão e bônus corretos', () => {
+    let narrow = 0
+    let normal = 0
+    for (const seed of [7, 31, 55, 77, 99, 1234]) {
+      for (const { meters, spawn } of collect(new GoalSpawner(seed), 4000)) {
+        const isNarrow = spawn.variant === 'narrow'
+        expect(spawn.gapWidth).toBe(
+          isNarrow ? TUNING.goal.narrowGapWidth : TUNING.goal.gapWidth,
+        )
+        expect(spawn.bonusCoins).toBe(isNarrow ? TUNING.goal.narrowCoinBonus : 0)
+        expect(spawn.width).toBe((spawn.gapWidth ?? 0) + 2 * TUNING.goal.postThickness)
+
+        if (meters < 500) {
+          expect(isNarrow).toBe(false)
+        } else if (isNarrow) {
+          narrow += 1
+        } else {
+          normal += 1
+        }
+      }
+    }
+    expect(narrow).toBeGreaterThan(0)
+    expect(normal).toBeGreaterThan(0)
   })
 
   it('nasce acima do topo da câmera, com jitter limitado', () => {
@@ -142,5 +168,18 @@ describe('isGoalCrossing', () => {
   it('precisa de uma subida completa na chamada', () => {
     // A bola já acima da linha e continuando acima não cruza de novo.
     expect(isGoalCrossing(470, 450, 190, gapLeft, gapRight, scoreY)).toBe(false)
+  })
+
+  it('usa o vão do spec: um gol estreito não aceita o que passaria no largo', () => {
+    const narrowLeft = (TUNING.world.width - TUNING.goal.narrowGapWidth) / 2
+    const narrowRight = narrowLeft + TUNING.goal.narrowGapWidth
+    const wideLeft = (TUNING.world.width - TUNING.goal.gapWidth) / 2
+    const outsideNarrow = wideLeft + 5
+
+    expect(outsideNarrow).toBeLessThan(narrowLeft)
+    expect(isGoalCrossing(520, 480, outsideNarrow, narrowLeft, narrowRight, scoreY)).toBe(false)
+    expect(
+      isGoalCrossing(520, 480, (narrowLeft + narrowRight) / 2, narrowLeft, narrowRight, scoreY),
+    ).toBe(true)
   })
 })

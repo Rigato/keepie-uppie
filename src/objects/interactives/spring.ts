@@ -16,6 +16,12 @@ const COMPRESS_SCALE_Y = 0.5
 const COMPRESS_HALF_MS = 80
 /** Tempo do flash/linha de impulso acima da placa. */
 const IMPULSE_MS = 220
+/** Inclinação visual da mola diagonal (graus), no sentido do lançamento. */
+const DIAGONAL_TILT_DEG = 18
+/** Comprimento da seta de impulso e abertura/altura das suas penas. */
+const ARROW_LENGTH = 22
+const ARROW_WING = 10
+const ARROW_SPREAD = 0.6
 
 const SPRING_BASE = Phaser.Display.Color.ValueToColor(PALETTE.spring)
 const LIGHT_COLOR = Phaser.Display.Color.GetColor(
@@ -32,7 +38,9 @@ const DARK_COLOR = Phaser.Display.Color.GetColor(
 /**
  * Mola: plataforma rosa que lança a bola alto sem consumir chute.
  * A hitbox é o retângulo fixo `springWidth` × `springHeight` centrado em
- * (spec.x, spec.y); a compressão é apenas visual e não altera os bounds.
+ * (spec.x, spec.y); compressão e inclinação são apenas visuais e não alteram
+ * os bounds. A variante `diagonal` inclina o visual e devolve um vetor de
+ * lançamento próprio no contato; a comum mantém o impulso vertical de sempre.
  */
 export const createSpring: InteractiveFactory = (scene, spec) => {
   const width = TUNING.collect.springWidth
@@ -47,7 +55,16 @@ export const createSpring: InteractiveFactory = (scene, spec) => {
     height,
   )
 
+  const diagonal = spec.variant === 'diagonal'
+  // Determinístico: o sentido vem do spec; na falta dele, da variação visual.
+  const fallbackSign = spec.variation < 0.5 ? -1 : 1
+  const launchX = spec.launchX ?? fallbackSign * TUNING.collect.springDiagonalSpeedX
+  const launchY = spec.launchY ?? -TUNING.collect.springDiagonalSpeedY
+  const tiltDeg = diagonal ? Math.sign(launchX || fallbackSign) * DIAGONAL_TILT_DEG : 0
+  const tiltRad = (tiltDeg * Math.PI) / 180
+
   const root = scene.add.container(spec.x, spec.y).setDepth(6)
+  if (diagonal) root.setAngle(tiltDeg)
 
   // Brilho sutil: elipses largas de alfa baixo, atrás de tudo.
   const glow = scene.add.graphics()
@@ -139,7 +156,9 @@ export const createSpring: InteractiveFactory = (scene, spec) => {
 
   coilLayer.add(coil)
 
-  // Impulso: flash na placa e linha com seta apontando para cima.
+  // Impulso: flash na placa e seta na direção do lançamento. A comum aponta
+  // para cima; a diagonal é desrotacionada para compensar a inclinação do root
+  // e continuar apontando para onde a bola realmente vai.
   const impulse = scene.add.graphics()
   const topY = -height / 2
   impulse.fillStyle(0xffffff, 0.65)
@@ -150,13 +169,26 @@ export const createSpring: InteractiveFactory = (scene, spec) => {
     PLATE_HEIGHT,
     PLATE_HEIGHT / 2,
   )
+
+  const arrowAngle = diagonal ? Math.atan2(launchY, launchX) - tiltRad : -Math.PI / 2
+  const arrowDirX = Math.cos(arrowAngle)
+  const arrowDirY = Math.sin(arrowAngle)
+  const originX = 0
+  const originY = topY - 5
+  const tipX = originX + arrowDirX * ARROW_LENGTH
+  const tipY = originY + arrowDirY * ARROW_LENGTH
+
   impulse.lineStyle(2, PALETTE.ink, 0.85)
-  impulse.lineBetween(0, topY - 5, 0, topY - 27)
-  impulse.beginPath()
-  impulse.moveTo(-6, topY - 19)
-  impulse.lineTo(0, topY - 27)
-  impulse.lineTo(6, topY - 19)
-  impulse.strokePath()
+  impulse.lineBetween(originX, originY, tipX, tipY)
+  for (const side of [-1, 1]) {
+    const wingAngle = arrowAngle + Math.PI + side * ARROW_SPREAD
+    impulse.lineBetween(
+      tipX,
+      tipY,
+      tipX + Math.cos(wingAngle) * ARROW_WING,
+      tipY + Math.sin(wingAngle) * ARROW_WING,
+    )
+  }
   impulse.setAlpha(0).setVisible(false)
 
   root.add([glow, base, coilLayer, impulse])
@@ -175,7 +207,16 @@ export const createSpring: InteractiveFactory = (scene, spec) => {
     if (!hit) return null
 
     lastContactAt = now
-    return { result: 'launch', point: hit.point, strength: 1 }
+    // Só a variante diagonal leva vetor próprio: a mola comum continua sendo
+    // aplicada pela cena com `springLaunchSpeed` (comportamento inalterado).
+    return diagonal
+      ? {
+          result: 'launch',
+          point: hit.point,
+          strength: 1,
+          launch: { x: launchX, y: launchY },
+        }
+      : { result: 'launch', point: hit.point, strength: 1 }
   }
 
   function react(_feedback: InteractiveContact): void {

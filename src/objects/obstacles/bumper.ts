@@ -32,6 +32,9 @@ const SQUASH_SCALE_Y = 0.84
  */
 export const createBumper: ObstacleFactory = (scene, spec) => {
   const radius = TUNING.obstacle.bumperRadius
+  const amplitude = Math.max(0, spec.moveAmplitude ?? 0)
+  const moveSpeed = spec.moveSpeed ?? 0
+  const oscillates = amplitude > 0 && moveSpeed !== 0
   const tickPhase = clamp(spec.variation, 0, 1) * (Math.PI / TICK_COUNT)
   const innerRadius = radius * INNER_RING_RATIO
 
@@ -79,6 +82,9 @@ export const createBumper: ObstacleFactory = (scene, spec) => {
 
   let lastContactAt = Number.NEGATIVE_INFINITY
   let destroyed = false
+  let elapsedMs = 0
+  /** Centro atual: a normal e a hitbox acompanham a oscilação. */
+  let centerX = spec.x
 
   return {
     kind: 'bumper',
@@ -86,8 +92,13 @@ export const createBumper: ObstacleFactory = (scene, spec) => {
     bounds,
     spent: false,
 
-    update(): void {
-      // Estático: não há movimento próprio.
+    update(dtSeconds: number): void {
+      if (destroyed || !oscillates) return
+      // Tempo local: o bumper nasce centrado em `spec.x` e oscila em seno.
+      elapsedMs += Math.max(0, dtSeconds) * 1000
+      centerX = spec.x + amplitude * Math.sin((elapsedMs / 1000) * moveSpeed)
+      root.x = centerX
+      bounds.x = centerX - radius
     },
 
     contact(ball: BallLike): ObstacleContact | null {
@@ -96,8 +107,8 @@ export const createBumper: ObstacleFactory = (scene, spec) => {
       const now = performance.now()
       if (now - lastContactAt < TUNING.obstacle.bumperCooldownMs) return null
 
-      // Normal do centro do bumper para a bola: quique sempre radial.
-      const hit = circleCircleHit(ball.x, ball.y, ball.r, spec.x, spec.y, radius)
+      // Normal do centro atual do bumper para a bola: quique sempre radial.
+      const hit = circleCircleHit(ball.x, ball.y, ball.r, centerX, spec.y, radius)
       if (!hit) return null
       // Centro exato: a normal degenera em (0,0). Empurra para cima em vez de
       // deixar a bola presa no meio do bumper.
@@ -110,7 +121,7 @@ export const createBumper: ObstacleFactory = (scene, spec) => {
       // Centro exato não tem direção radial: devolve a bola para cima.
       const deadCenter = hit.normal.x === 0 && hit.normal.y === 0
       const normal = deadCenter ? { x: 0, y: -1 } : hit.normal
-      const point = deadCenter ? { x: spec.x, y: spec.y - radius } : hit.point
+      const point = deadCenter ? { x: centerX, y: spec.y - radius } : hit.point
 
       const speed = Math.hypot(ball.vx, ball.vy)
       const strength = clamp(speed / TUNING.kick.maxSpeed, 0, 1)

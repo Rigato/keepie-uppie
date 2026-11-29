@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { smoothstep } from '../src/core/math'
-import { ObstacleSpawner } from '../src/core/spawner'
+import { obstacleStepAt } from '../src/core/chapters'
+import { obstacleMixAt, ObstacleSpawner } from '../src/core/spawner'
 import { TUNING } from '../src/game/tuning'
 import type { ObstacleSpawn } from '../src/game/contracts'
 
@@ -109,35 +109,49 @@ describe('ObstacleSpawner', () => {
     }
   })
 
-  it('o passo segue smoothstep contínuo (0/500/1000/2000 m)', () => {
-    const { startStepMeters, minStepMeters, stepAtMeters } = TUNING.spawn
-    const stepAt = (meters: number): number =>
-      startStepMeters +
-      (minStepMeters - startStepMeters) * smoothstep(0, stepAtMeters, meters)
-    expect(stepAt(0)).toBeCloseTo(200, 5)
-    expect(stepAt(500)).toBeCloseTo(176.67, 1)
-    expect(stepAt(1000)).toBeCloseTo(133.33, 1)
-    expect(stepAt(2000)).toBeCloseTo(110, 5)
-    // Sem degrau: a diferença em 1 m é pequena mesmo cruzando uma âncora.
-    expect(Math.abs(stepAt(599) - stepAt(601))).toBeLessThan(0.5)
+  it('o passo por capítulo é contínuo e cresce de 80 para 35 m', () => {
+    expect(obstacleStepAt(0)).toBeCloseTo(80, 5)
+    expect(obstacleStepAt(250)).toBeCloseTo(72, 5)
+    expect(obstacleStepAt(500)).toBeCloseTo(62, 5)
+    expect(obstacleStepAt(1000)).toBeCloseTo(48, 5)
+    expect(obstacleStepAt(1500)).toBeCloseTo(35, 5)
+    expect(obstacleStepAt(2000)).toBeCloseTo(35, 5)
+    // Sem degrau: a diferença em 1 m é pequena mesmo cruzando uma meta.
+    expect(Math.abs(obstacleStepAt(499) - obstacleStepAt(501))).toBeLessThan(0.2)
+    expect(Math.abs(obstacleStepAt(999) - obstacleStepAt(1001))).toBeLessThan(0.2)
   })
 
-  it('Bumper e Ramp entram suavemente depois de 300 m, sem salto', () => {
-    const mixAt = (meters: number, index: number): number => {
-      const anchors = TUNING.spawn.mix
-      for (let i = 1; i < anchors.length; i += 1) {
-        const a = anchors[i - 1]!
-        const b = anchors[i]!
-        if (meters > b.meters) continue
-        const t = smoothstep(0, 1, (meters - a.meters) / (b.meters - a.meters))
-        return a.weights[index]! + (b.weights[index]! - a.weights[index]!) * t
+  it('libera as variantes no capítulo certo (C2/C3/C4)', () => {
+    const c2 = new Set<string>()
+    const high = new Set<string>()
+    for (let seed = 1; seed < 80; seed += 1) {
+      for (const spec of run(new ObstacleSpawner(seed), 500)) {
+        if (spec.kind === 'barrier' && spec.variant) c2.add(`b${spec.variant}`)
+        if (spec.kind === 'breakable' && spec.variant === 'reinforced') c2.add('reinforced')
       }
-      return anchors[anchors.length - 1]!.weights[index]!
+      for (const spec of run(new ObstacleSpawner(seed), 2400)) {
+        if (spec.kind === 'bird' && spec.variant === 'dive') high.add('dive')
+        if (spec.kind === 'bumper' && spec.variant === 'move') high.add('bumperMove')
+        if (spec.kind === 'rampDouble') high.add('rampDouble')
+        if (spec.kind === 'wind') high.add('wind')
+        if (spec.kind === 'cloud') high.add('cloud')
+        if (spec.kind === 'shutter') high.add('shutter')
+        if (spec.kind === 'well') high.add('well')
+      }
     }
-    expect(mixAt(299, 3)).toBe(0)
-    expect(mixAt(300, 3)).toBe(0)
-    expect(mixAt(450, 3)).toBeGreaterThan(0)
-    expect(Math.abs(mixAt(599, 3) - mixAt(601, 3))).toBeLessThan(0.2)
-    expect(Math.abs(mixAt(1199, 4) - mixAt(1201, 4))).toBeLessThan(0.2)
+    expect(c2.has('b2') || c2.has('b3') || c2.has('b5')).toBe(true)
+    expect(c2.has('reinforced')).toBe(true)
+    for (const kind of ['dive', 'bumperMove', 'rampDouble', 'wind', 'cloud', 'shutter', 'well']) {
+      expect(high.has(kind), kind).toBe(true)
+    }
+  })
+
+  it('Bumper e Ramp entram suavemente a partir do C3, sem salto', () => {
+    expect(obstacleMixAt(499).bumper).toBe(0)
+    expect(obstacleMixAt(500).bumper).toBe(0)
+    expect(obstacleMixAt(530).bumper).toBeGreaterThan(0)
+    expect(obstacleMixAt(560).bumper).toBeCloseTo(12, 5)
+    expect(obstacleMixAt(560).ramp).toBeCloseTo(8, 5)
+    expect(Math.abs(obstacleMixAt(559).bumper - obstacleMixAt(561).bumper)).toBeLessThan(0.3)
   })
 })

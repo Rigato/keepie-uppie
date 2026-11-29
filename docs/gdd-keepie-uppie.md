@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Versão** | 1.10 — consolidado em 18/11/2026 · atualizado em 29/11/2026 (playtest 0.11.1 respondido; progressão em aberto) |
+| **Versão** | 1.11 — consolidado em 18/11/2026 · atualizado em 29/11/2026 (playtest respondido; capítulos B e 0.12.0 implementados) |
 | **Fontes** | `ideia-semente.md` (rounds 1–6) · `referencias-comparativas.md` · `propostas-gameplay.md` (curadas) |
-| **Status** | GDD do MVP1 com os ciclos 0.3–0.11.1. O zoom de conteúdo da 0.11.1 foi aprovado no teste no celular em 28/11/2026. O playtest formal foi respondido em 29/11/2026: o core foi aprovado, mas a progressão de longo prazo e a densidade de conteúdo estão em aberto (§7). Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
+| **Status** | GDD do MVP1 com os ciclos 0.3–0.11.1. O zoom de conteúdo da 0.11.1 foi aprovado no teste no celular em 28/11/2026. O playtest formal foi respondido em 29/11/2026: o core foi aprovado; a progressão foi decidida (B — capítulos dentro da run) e a 0.12.0 implementou capítulos, identidades visuais, densidade e os elementos aprovados. **Aguardando teste no celular.** Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
 | **Regra central** | Todo número citado como "valor de TESTE" é ponto de partida de calibração, não decisão. |
 
 ---
@@ -335,15 +335,26 @@ As respostas completas estão em `docs/playtest-mvp01.md`. Escala 1–5:
 - **Argolas — decidido: remover do jogo.** Com o Goal, perderam a função de "atravessar para ganhar"; o gol cobre o papel com mais leitura.
 - **Aimed Shot — decidido: dois estágios.** 1º toque arma/congela; soltar não dispara; arrastar inicia a janela de 3 s; 2º toque no FIRE dispara; timeout auto-dispara.
 - **Teto +10% — decidido: os dois.** Aimed 3000→3300 e Chutão 2750→3025. O Chutão passa a superar a mola (2850); `[TESTE]` de balanceamento.
-- **Ímã — recomendação: coleta confiável.** Com a bola rápida, a moeda não pode ficar para trás; implementar na 0.12.0 como `[TESTE]`.
-- **Assist de direção — `[TESTE]`:** raio 60→75, zona morta de ~8 u, ângulo mínimo de ~12° fora da zona morta e seta de direção pós-chute por ~150 ms. É tuning/feedback, não preview.
-- **Densidade — `[TESTE]`:** piso de pelo menos 1 obstáculo/interativo na faixa visível. O passo atual de obstáculos (200→110 m) é esparso demais: a tela tem 54 m, então 200 m = 3,7 telas sem obstáculo. Alvo inicial 100→50 m por capítulo.
-- **Visual do streak — `[TESTE]`:** medidor persistente com rótulo e progresso para o próximo marco; pop mais forte no tier-up. É apresentação, não regra.
+- **Ímã — implementado na 0.12.0:** lead do alvo + captura garantida a 52 u; a bola rápida não deixa a moeda para trás. `[TESTE]`.
+- **Assist de direção — implementado na 0.12.0:** raio 60→75, zona morta de 6 u, curva 0,8 e seta de direção pós-chute por ~170 ms. É tuning/feedback, não preview. `[TESTE]`.
+- **Densidade — implementado na 0.12.0:** passo **80 m no C1 → 35 m no C5/Lenda**, com gradiente dentro de cada capítulo, + piso de densidade (trilha de moedas se a faixa visível está vazia). `[TESTE]`.
+- **Visual do streak — implementado na 0.12.0:** barra de 10 pips com marcos em 3/6/10, além do texto. `[TESTE]`.
 
-### 7.2 Conteúdo novo — aguardando aprovação
+### 7.2 Conteúdo novo — aprovado, em teste
 
-A lista completa de elementos atuais, propostas novas e distribuição por capítulo está em `docs/conteudo-capitulos.md`. Nenhum item novo entra sem o "aprovo" do usuário; a lista de aprovação está no documento.
+A lista completa de elementos atuais, propostas novas e distribuição por capítulo está em `docs/conteudo-capitulos.md`. Todos os elementos N1–N13 foram aprovados em 29/11/2026 e entraram na 0.12.0 em primeira passada; o usuário vai ajustar ou eliminar no teste. N15 (desafio diário) e N16 (skins) ficaram para a próxima leva.
 
 ### 7.3 Leitura de produto
 
 O jogo tem um core aprovado e um problema de **estrutura**, não de conteúdo bruto. A decisão B mantém o endless e adiciona capítulos como marcos, com metas e medalhas. O conteúdo novo popula a jornada; a densidade precisa subir para a tela nunca ficar vazia. Detalhes no doc de conteúdo.
+
+### 7.4 Implementação 0.12.0 (F8) — em teste
+
+- **Capítulos B:** RUA 0–250, TELHADOS 250–500, CÉU 500–1000, ESTRATOSFERA 1000–1500, ESPAÇO 1500–2000, LENDA 2000+. A run continua na meta; banner + medalha + barra no HUD.
+- **Transição visual:** paleta, nuvens/estrelas e astro interpolados numa faixa de 60 m em torno da fronteira; o mix de conteúdo também entra suavemente nos primeiros 60 m do capítulo.
+- **Densidade:** 80→35 m de obstáculos, 70→34 m de interativos + piso de densidade.
+- **Elementos:** barreira 2/3/5, breakable reforçado, cofre, bando maior/mergulhador, bumper móvel, ramp dupla, vento, nuvem, shutter, poço, pena, mola diagonal, goal estreito. Todos `[TESTE]` de tuning e leitura.
+- **Playtest:** Aimed em dois estágios (3 s, FIRE, timer no arrasto, teto 3300), Chutão 3025, ímã com captura, assist de direção, barra de streak, argolas removidas.
+- **Save:** capítulos com melhor altitude e melhor medalha; a tela de morte e o título mostram o progresso.
+- **Fora desta build:** desafio diário, skins, tema/arte final, música.
+- **Gate:** teste no celular; o usuário ajusta/elimina elementos antes da publicação.

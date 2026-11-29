@@ -20,29 +20,58 @@ const FRAGMENT_FADE_MS = 140
 /** Gravidade visual leve dos estilhaços. */
 const FRAGMENT_GRAVITY = 900
 
-const BASE_COLOR = Phaser.Display.Color.ValueToColor(PALETTE.breakable)
-const LIGHT_COLOR = Phaser.Display.Color.GetColor(
-  Math.min(255, BASE_COLOR.red + 34),
-  Math.min(255, BASE_COLOR.green + 26),
-  Math.min(255, BASE_COLOR.blue + 18),
-)
-const DARK_COLOR = Phaser.Display.Color.GetColor(
-  Math.max(0, BASE_COLOR.red - 30),
-  Math.max(0, BASE_COLOR.green - 24),
-  Math.max(0, BASE_COLOR.blue - 18),
-)
-const CRACK_COLOR = Phaser.Display.Color.GetColor(
-  Math.round(BASE_COLOR.red * 0.32),
-  Math.round(BASE_COLOR.green * 0.3),
-  Math.round(BASE_COLOR.blue * 0.28),
-)
-const FRAGMENT_COLORS = [PALETTE.breakable, LIGHT_COLOR, DARK_COLOR] as const
+/** Escurece ou clareia canais RGB por um fator (visual). */
+function shade(color: number, factor: number): number {
+  const r = clamp(Math.round(((color >> 16) & 0xff) * factor), 0, 255)
+  const g = clamp(Math.round(((color >> 8) & 0xff) * factor), 0, 255)
+  const b = clamp(Math.round((color & 0xff) * factor), 0, 255)
+  return (r << 16) | (g << 8) | b
+}
+
+interface BreakableStyle {
+  base: number
+  light: number
+  dark: number
+  crack: number
+  /** Rachadura permanente, visível antes do impacto. */
+  crackAlpha: number
+  /** Rachadura revelada num toque lento. */
+  revealedAlpha: number
+  armor: boolean
+  vault: boolean
+}
+
+function makeStyle(variant?: string): BreakableStyle {
+  const armor = variant === 'reinforced'
+  const vault = variant === 'vault'
+  const base = armor
+    ? shade(PALETTE.ramp, 0.8)
+    : vault
+      ? shade(PALETTE.coin, 0.72)
+      : PALETTE.breakable
+  return {
+    base,
+    light: shade(base, 1.22),
+    dark: shade(base, 0.66),
+    crack: shade(base, armor ? 0.32 : 0.28),
+    crackAlpha: armor ? 0.12 : 0.4,
+    revealedAlpha: armor ? 0.35 : 0.95,
+    armor,
+    vault,
+  }
+}
 
 /**
  * Breakable: barra segmentada que a bola veloz estilhaça e atravessa.
- * Bola lenta quica de volta com tremor e rachadura.
+ * Bola lenta quica de volta com tremor e rachadura. Variantes: armadura
+ * (`reinforced`, cor fria, rebites, rachadura discreta) e cofre (`vault`,
+ * símbolo de moeda). Velocidade de rompimento e bônus vêm do `spec`.
  */
 export const createBreakable: ObstacleFactory = (scene, spec) => {
+  const style = makeStyle(spec.variant)
+  const breakSpeed = spec.breakSpeed ?? TUNING.obstacle.breakSpeed
+  const fragmentColors: readonly number[] = [style.base, style.light, style.dark]
+
   const width = spec.width
   const height = spec.height
   const bounds = new Phaser.Geom.Rectangle(
@@ -65,20 +94,44 @@ export const createBreakable: ObstacleFactory = (scene, spec) => {
     const x = -width / 2 + i * (blockWidth + BLOCK_GAP)
     const phase = (spec.variation * 9.13 + i * 0.41) % 1
 
-    bar.fillStyle(PALETTE.breakable, 1)
+    bar.fillStyle(style.base, 1)
     bar.fillRoundedRect(x, top, blockWidth, height, radius)
 
     // Brilho no topo e sombra na base dão volume sem sair da paleta.
-    bar.lineStyle(1, LIGHT_COLOR, 0.6)
+    bar.lineStyle(1, style.light, 0.6)
     bar.lineBetween(x + radius, top + 1, x + blockWidth - radius, top + 1)
     bar.lineStyle(1, 0x000000, 0.22)
     bar.lineBetween(x + radius, top + height - 1, x + blockWidth - radius, top + height - 1)
-    bar.lineStyle(1, DARK_COLOR, 0.75)
+    bar.lineStyle(1, style.dark, 0.75)
     bar.strokeRoundedRect(x + 0.5, top + 0.5, blockWidth - 1, height - 1, radius)
+
+    if (style.armor) {
+      // Faixa escura e rebites: leitura de metal/armadura.
+      bar.fillStyle(shade(style.base, 0.55), 0.9)
+      bar.fillRoundedRect(x + 1, top + height * 0.4, blockWidth - 2, height * 0.22, 1.5)
+      bar.fillStyle(style.light, 0.75)
+      bar.fillCircle(x + 4, top + height / 2, 1.4)
+      bar.fillCircle(x + blockWidth - 4, top + height / 2, 1.4)
+    }
+
+    if (style.vault) {
+      // Cofre/piñata pequeno: moeda estampada e fechadura.
+      const cx = x + blockWidth / 2
+      const cy = top + height / 2
+      const coinRadius = Math.min(4.2, height * 0.3)
+      bar.fillStyle(PALETTE.coin, 0.95)
+      bar.fillCircle(cx, cy, coinRadius)
+      bar.lineStyle(1, style.dark, 0.9)
+      bar.strokeCircle(cx, cy, coinRadius)
+      bar.lineStyle(1.2, style.dark, 0.9)
+      bar.lineBetween(cx, cy - coinRadius * 0.55, cx, cy + coinRadius * 0.55)
+      bar.fillStyle(style.dark, 0.8)
+      bar.fillRect(cx - 2.5, cy + height * 0.32, 5, 2)
+    }
 
     // Rachadura fina permanente: lê como "quebrável" antes do impacto.
     const crackX = x + blockWidth * (0.28 + phase * 0.44)
-    bar.lineStyle(1, CRACK_COLOR, 0.4)
+    bar.lineStyle(1, style.crack, style.crackAlpha)
     bar.beginPath()
     bar.moveTo(crackX - 2, top + height * 0.25)
     bar.lineTo(crackX + 1.5, top + height * 0.5)
@@ -92,14 +145,14 @@ export const createBreakable: ObstacleFactory = (scene, spec) => {
     const phase = (spec.variation * 7.71 + i * 0.53) % 1
     const crackX = x + blockWidth * (0.25 + phase * 0.5)
 
-    crackLayer.lineStyle(1.5, CRACK_COLOR, 0.95)
+    crackLayer.lineStyle(1.5, style.crack, style.revealedAlpha)
     crackLayer.beginPath()
     crackLayer.moveTo(crackX - 4, top + 2)
     crackLayer.lineTo(crackX + 2, top + height * 0.4)
     crackLayer.lineTo(crackX - 2, top + height * 0.62)
     crackLayer.lineTo(crackX + 4, top + height - 2)
     crackLayer.strokePath()
-    crackLayer.lineStyle(1, CRACK_COLOR, 0.8)
+    crackLayer.lineStyle(1, style.crack, style.revealedAlpha * 0.84)
     crackLayer.lineBetween(
       crackX + 2,
       top + height * 0.4,
@@ -147,7 +200,7 @@ export const createBreakable: ObstacleFactory = (scene, spec) => {
 
       const shardWidth = 4 + noise(i + 21) * 6
       const shardHeight = 4 + noise(i + 31) * 7
-      const color = FRAGMENT_COLORS[i % FRAGMENT_COLORS.length] ?? PALETTE.breakable
+      const color = fragmentColors[i % fragmentColors.length] ?? style.base
       const spin = (noise(i + 41) - 0.5) * 10
 
       const fragment = scene.add
@@ -238,10 +291,12 @@ export const createBreakable: ObstacleFactory = (scene, spec) => {
     })
 
     scene.tweens.killTweensOf(crackLayer)
-    crackLayer.setAlpha(Math.min(0.95, 0.72 + strength * 0.25))
+    crackLayer.setAlpha(
+      Math.min(1, 0.72 + strength * 0.25) * style.revealedAlpha,
+    )
     scene.tweens.add({
       targets: crackLayer,
-      alpha: 0.55,
+      alpha: style.revealedAlpha * 0.55,
       delay: 40,
       duration: 180,
       ease: 'Quad.easeOut',
@@ -259,13 +314,18 @@ export const createBreakable: ObstacleFactory = (scene, spec) => {
     lastContactAt = now
 
     const speed = Math.hypot(ball.vx, ball.vy)
-    if (speed >= TUNING.obstacle.breakSpeed) {
+    if (speed >= breakSpeed) {
       spent = true
-      return { result: 'shatter', point: hit.point, strength: 1 }
+      // A cena soma `coins` ao romper (reforçado/cofre vêm no spec).
+      return {
+        result: 'shatter',
+        point: hit.point,
+        coins: spec.bonusCoins,
+        strength: 1,
+      }
     }
 
-    const strength =
-      0.3 + 0.6 * clamp(speed / TUNING.obstacle.breakSpeed, 0, 1)
+    const strength = 0.3 + 0.6 * clamp(speed / breakSpeed, 0, 1)
     return {
       result: 'reflect',
       point: hit.point,

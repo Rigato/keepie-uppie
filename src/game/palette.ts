@@ -38,6 +38,8 @@ export const PALETTE = {
   /** Powerups de proteção e precisão. */
   shield: 0x3f8ec9,
   sweet: 0xc0509a,
+  /** Pena: queda lenta; verde-água claro para diferenciar do escudo. */
+  feather: 0x4fa38a,
   /** Gol: postes claros com rede accent. */
   goal: 0xf8f4e8,
   fever: 0xd9661a,
@@ -55,4 +57,5 @@ export const CSS_PALETTE = {
   fever: '#c25612',
   shield: '#2f6f9e',
   sweet: '#a33279',
+  feather: '#2f7f6b',
 } as const

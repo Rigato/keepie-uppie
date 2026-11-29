@@ -13,6 +13,12 @@ export interface GoalSpawn {
   height: number
   /** Variação visual determinística (0..1). */
   variation: number
+  /** Variante do set piece: vão estreito e bônus maior a partir do C3 (500 m). */
+  variant?: 'normal' | 'narrow'
+  /** Largura do vão entre postes (já refletida em `width`). */
+  gapWidth?: number
+  /** Moedas extras da variante estreita (0 no gol normal). */
+  bonusCoins?: number
 }
 
 export interface GoalSpawnInput {
@@ -33,6 +39,11 @@ const SAFE_X_ATTEMPTS = 3
 const Y_JITTER = 60
 /** Folga interna para o centro da bola contar dentro do vão. */
 const GAP_PADDING = 2
+/**
+ * Altura em que o gol estreito entra (mesmo marco do C3). [TESTE]
+ * Mantido aqui como os limiares de `MIN_METERS` do spawner de interativos.
+ */
+const NARROW_MIN_METERS = 500
 
 /**
  * Spawner de gols por altitude. No máximo um gol por atualização: o gol é um
@@ -80,7 +91,21 @@ export class GoalSpawner {
   }
 
   private make(input: GoalSpawnInput): GoalSpawn {
-    const { gapWidth, gapHeight, postThickness, aboveTop } = TUNING.goal
+    const {
+      gapWidth: defaultGapWidth,
+      gapHeight,
+      postThickness,
+      aboveTop,
+      narrowChance,
+      narrowGapWidth,
+      narrowCoinBonus,
+    } = TUNING.goal
+
+    // Um sorteio por gol: estreito só depois do C3. A ordem dos rng() abaixo
+    // permanece fixa, preservando determinismo e replay.
+    const narrow = input.meters >= NARROW_MIN_METERS && this.rng() < narrowChance
+    const gapWidth = narrow ? narrowGapWidth : defaultGapWidth
+    const bonusCoins = narrow ? narrowCoinBonus : 0
     const width = gapWidth + 2 * postThickness
     const height = gapHeight + postThickness
 
@@ -105,6 +130,9 @@ export class GoalSpawner {
       width,
       height,
       variation,
+      variant: narrow ? 'narrow' : 'normal',
+      gapWidth,
+      bonusCoins,
     }
   }
 }

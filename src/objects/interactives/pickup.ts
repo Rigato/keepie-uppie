@@ -22,6 +22,9 @@ const PARTICLE_MS = 320
 /** Identificador do powerup devolvido no contato. */
 type PickupId = NonNullable<InteractiveContact['pickup']>
 
+/** Ponto simples para as curvas dos ícones (sem depender de Vec2 do gameplay). */
+type Point = { x: number; y: number }
+
 /** Cor e identificador de cada kind de pickup. */
 function resolvePickup(kind: InteractiveKind): { pickup: PickupId; color: number } {
   switch (kind) {
@@ -31,16 +34,18 @@ function resolvePickup(kind: InteractiveKind): { pickup: PickupId; color: number
       return { pickup: 'shield', color: PALETTE.shield }
     case 'pickupSweet':
       return { pickup: 'sweet', color: PALETTE.sweet }
+    case 'pickupFeather':
+      return { pickup: 'feather', color: PALETTE.feather }
     case 'pickupMagnet':
     default:
-      // Fallback seguro: a fábrica só é registrada para os quatro pickups.
+      // Fallback seguro: a fábrica só é registrada para os pickups.
       return { pickup: 'magnet', color: PALETTE.magnet }
   }
 }
 
 /**
- * Pickups de powerup: ímã (Magnet), mira (Aimed Shot), escudo (Shield) e
- * ponto doce (Sweet Spot).
+ * Pickups de powerup: ímã (Magnet), mira (Aimed Shot), escudo (Shield),
+ * ponto doce (Sweet Spot) e pena (Feather).
  * A entidade cuida do desenho, da flutuação e do feedback de coleta;
  * o efeito no gameplay é responsabilidade da cena (F4).
  */
@@ -210,6 +215,100 @@ export const createPickup: InteractiveFactory = (scene, spec) => {
     return icon
   }
 
+  /**
+   * Pena: lâmina curva com nervura central e farpas curtas. O Graphics do
+   * Phaser só desenha segmentos retos, então as curvas são amostradas — a
+   * silhueta orgânica fica legível e distinta do escudo e do sweet.
+   */
+  function makeFeatherIcon(): Phaser.GameObjects.Graphics {
+    const icon = scene.add.graphics()
+    const h = HEX_RADIUS * 0.78
+    const steps = 14
+
+    // Nervura: curva quadrática do pé (à direita) até a ponta (à esquerda).
+    const base: Point = { x: h * 0.28, y: h * 0.9 }
+    const control: Point = { x: -h * 0.26, y: h * 0.18 }
+    const tip: Point = { x: -h * 0.06, y: -h }
+
+    const at = (t: number): Point => {
+      const inv = 1 - t
+      return {
+        x: inv * inv * base.x + 2 * inv * t * control.x + t * t * tip.x,
+        y: inv * inv * base.y + 2 * inv * t * control.y + t * t * tip.y,
+      }
+    }
+    const tangentAt = (t: number): Point => {
+      const inv = 1 - t
+      return {
+        x: 2 * inv * (control.x - base.x) + 2 * t * (tip.x - control.x),
+        y: 2 * inv * (control.y - base.y) + 2 * t * (tip.y - control.y),
+      }
+    }
+    /** Normal unitária à nervura; aponta para o lado "esquerdo" da pena. */
+    const normalAt = (t: number): Point => {
+      const tangent = tangentAt(t)
+      const length = Math.hypot(tangent.x, tangent.y) || 1
+      return { x: -tangent.y / length, y: tangent.x / length }
+    }
+    /** Meia-largura da lâmina: nula nas extremidades, cheia no meio. */
+    const halfWidthAt = (t: number): number => h * 0.34 * Math.sin(Math.PI * t) ** 0.8
+
+    // Lâmina preenchida: sobe pela borda esquerda e desce pela direita.
+    icon.fillStyle(color, 0.55)
+    icon.lineStyle(1.6, PALETTE.ink, 1)
+    icon.beginPath()
+    for (let i = 0; i <= steps; i += 1) {
+      const t = i / steps
+      const center = at(t)
+      const normal = normalAt(t)
+      const width = halfWidthAt(t)
+      if (i === 0) icon.moveTo(center.x + normal.x * width, center.y + normal.y * width)
+      else icon.lineTo(center.x + normal.x * width, center.y + normal.y * width)
+    }
+    for (let i = steps; i >= 0; i -= 1) {
+      const t = i / steps
+      const center = at(t)
+      const normal = normalAt(t)
+      const width = halfWidthAt(t)
+      icon.lineTo(center.x - normal.x * width, center.y - normal.y * width)
+    }
+    icon.closePath()
+    icon.fillPath()
+    icon.strokePath()
+
+    // Nervura central, do pé à ponta.
+    icon.lineStyle(2.2, PALETTE.ink, 1)
+    icon.beginPath()
+    for (let i = 0; i <= steps; i += 1) {
+      const point = at(i / steps)
+      if (i === 0) icon.moveTo(point.x, point.y)
+      else icon.lineTo(point.x, point.y)
+    }
+    icon.strokePath()
+
+    // Farpas: marcas curtas inclinadas que saem da nervura para as duas bordas.
+    icon.lineStyle(1, PALETTE.ink, 0.75)
+    for (const t of [0.3, 0.45, 0.6, 0.75]) {
+      const center = at(t)
+      const normal = normalAt(t)
+      const tangent = tangentAt(t)
+      const tangentLength = Math.hypot(tangent.x, tangent.y) || 1
+      const tx = tangent.x / tangentLength
+      const ty = tangent.y / tangentLength
+      const width = halfWidthAt(t)
+      for (const side of [-1, 1]) {
+        icon.lineBetween(
+          center.x,
+          center.y,
+          center.x + normal.x * width * side * 0.8 + tx * width * 0.25,
+          center.y + normal.y * width * side * 0.8 + ty * width * 0.25,
+        )
+      }
+    }
+
+    return icon
+  }
+
   /** Escolhe o desenho pelo powerup; todos compartilham a mesma base. */
   function makeIcon(id: PickupId): Phaser.GameObjects.Graphics {
     switch (id) {
@@ -219,6 +318,8 @@ export const createPickup: InteractiveFactory = (scene, spec) => {
         return makeShieldIcon()
       case 'sweet':
         return makeSweetIcon()
+      case 'feather':
+        return makeFeatherIcon()
       case 'magnet':
         return makeMagnetIcon()
     }

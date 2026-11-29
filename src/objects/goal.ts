@@ -11,6 +11,8 @@ export interface GoalInstance {
   readonly root: Phaser.GameObjects.Container
   readonly bounds: Phaser.Geom.Rectangle
   readonly scored: boolean
+  /** Bônus extra da variante estreita; a cena soma ao `TUNING.goal.coinBonus`. */
+  readonly bonusCoins: number
   update(dtSeconds: number, timeMs: number): void
   contact(ball: BallLike): ObstacleContact | null
   /** Detecta a passagem pelo vão; retorna true uma única vez. */
@@ -90,7 +92,12 @@ function clipSegment(
 export function createGoal(scene: Phaser.Scene, spec: GoalSpawn): GoalInstance {
   const width = spec.width
   const height = spec.height
-  const post = Math.min(TUNING.goal.postThickness, width / 2, height / 2)
+  // O vão vem do spec: o gol estreito tem a mesma altura, mas menos largura.
+  const gapWidth = spec.gapWidth ?? TUNING.goal.gapWidth
+  const post = Math.max(
+    1,
+    Math.min(TUNING.goal.postThickness, (width - gapWidth) / 2, width / 2, height / 2),
+  )
   const left = -width / 2
   const top = -height / 2
   const right = width / 2
@@ -98,9 +105,9 @@ export function createGoal(scene: Phaser.Scene, spec: GoalSpawn): GoalInstance {
   const innerLeft = left + post
   const innerRight = right - post
   const innerTop = top + post
-  const gapWidth = innerRight - innerLeft
   const gapHeight = bottom - innerTop
   const corner = Math.min(CORNER_RADIUS, post / 2)
+  const isNarrow = spec.variant === 'narrow' || gapWidth < TUNING.goal.gapWidth
 
   // Linha de pontuação: dentro do vão, ~28 u abaixo da face interna do travessão.
   const scoreY = spec.y - spec.height / 2 + TUNING.goal.gapHeight * 0.35
@@ -108,6 +115,31 @@ export function createGoal(scene: Phaser.Scene, spec: GoalSpawn): GoalInstance {
   const scoreGapRight = spec.x + innerRight
 
   const root = scene.add.container(spec.x, spec.y).setDepth(GOAL_DEPTH)
+
+  // Gol estreito: brilho dourado nos postes e no travessão sinaliza "mais
+  // difícil, mais recompensa" sem mudar o contrato de colisão nem a altura.
+  let narrowHalo: Phaser.GameObjects.Graphics | null = null
+  if (isNarrow) {
+    const halo = scene.add.graphics()
+    const grow = 4
+    halo.fillStyle(PALETTE.coinSpecialGlow, 0.22)
+    halo.fillRoundedRect(left - grow, top - grow, post + grow * 2, height + grow * 2, corner + grow)
+    halo.fillRoundedRect(
+      right - post - grow,
+      top - grow,
+      post + grow * 2,
+      height + grow * 2,
+      corner + grow,
+    )
+    halo.fillRoundedRect(left - grow, top - grow, width + grow * 2, post + grow * 2, corner + grow)
+    halo.lineStyle(2, PALETTE.coinSpecialGlow, 0.9)
+    halo.lineBetween(innerLeft, innerTop, innerLeft, bottom)
+    halo.lineBetween(innerRight, innerTop, innerRight, bottom)
+    halo.lineBetween(innerLeft, innerTop, innerRight, innerTop)
+    // Adicionado antes do restante: fica atrás do frame e da rede.
+    root.add(halo)
+    narrowHalo = halo
+  }
 
   // Fundo translúcido: dá profundidade ao vão e faz o creme do frame destacar.
   const panel = scene.add.graphics()
@@ -311,6 +343,7 @@ export function createGoal(scene: Phaser.Scene, spec: GoalSpawn): GoalInstance {
     const wave = (Math.sin(phase) + 1) / 2
     netRoot.setAlpha(NET_BASE_ALPHA + wave * NET_PULSE_ALPHA)
     mouthGlow.setAlpha(0.55 + wave * 0.45)
+    if (narrowHalo) narrowHalo.setAlpha(0.65 + wave * 0.35)
   }
 
   function contact(ball: BallLike): ObstacleContact | null {
@@ -383,6 +416,7 @@ export function createGoal(scene: Phaser.Scene, spec: GoalSpawn): GoalInstance {
   return {
     root,
     bounds,
+    bonusCoins: spec.bonusCoins ?? 0,
     get scored(): boolean {
       return isScored
     },

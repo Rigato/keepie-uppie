@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { normalizeAngle } from '../core/ball-spin'
+import { CHAPTERS } from '../core/chapters'
 import { audio } from '../fx/audio'
 import { BUILD_LABEL } from '../game/build-info'
 import { FONT_MONO, FONT_SANS } from '../game/config'
@@ -104,6 +105,29 @@ export class TitleScene extends Phaser.Scene {
       repeat: -1,
       ease: 'Sine.inOut',
     })
+
+    // Progresso de capítulos (decisão B): o título mostra até onde o jogador
+    // chegou, com a melhor medalha daquele capítulo.
+    const chapters = save.chapters ?? {}
+    let bestChapter = CHAPTERS[0]
+    for (const chapter of CHAPTERS) {
+      const entry = chapters[String(chapter.id)]
+      if (entry && (entry.bestMeters > 0 || entry.medal)) bestChapter = chapter
+    }
+    const bestEntry = bestChapter ? chapters[String(bestChapter.id)] : undefined
+    const medal = bestEntry?.medal
+    const chapterLabel = bestChapter
+      ? `CHAPTER ${bestChapter.id} · ${bestChapter.name}${medal ? ` · ${medal.toUpperCase()}` : ''}`
+      : 'CHAPTER 1 · RUA'
+
+    this.add
+      .text(width / 2, height * 0.78, chapterLabel, {
+        fontFamily: FONT_SANS,
+        fontSize: '12px',
+        color: CSS_PALETTE.accent,
+      })
+      .setOrigin(0.5)
+      .setLetterSpacing(3)
 
     this.add
       .text(width / 2, height * 0.805, `BEST ${formatMeters(save.bestMeters)}`, {

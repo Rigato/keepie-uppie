@@ -14,6 +14,8 @@ export interface AimReadout {
   launchDirY: number
   /** 0..1 da barra de força. */
   ratio: number
+  /** O jogador já começou a arrastar? O timer só corre depois disso. */
+  started: boolean
   remainingMs: number
   windowMs: number
   maxDrag: number
@@ -69,19 +71,25 @@ export class AimUi {
   private readonly title: Phaser.GameObjects.Text
   private readonly timerText: Phaser.GameObjects.Text
   private readonly hint: Phaser.GameObjects.Text
+  private readonly fireText: Phaser.GameObjects.Text
+  private readonly fireRect: Phaser.Geom.Rectangle
   private readonly container: Phaser.GameObjects.Container
 
   constructor(scene: Phaser.Scene) {
     this.gfx = scene.add.graphics().setScrollFactor(0)
+
+    const textBg = 'rgba(245,248,252,0.82)'
 
     this.title = scene.add
       .text(0, 0, 'AIMED SHOT', {
         fontFamily: FONT_SANS,
         fontSize: '12px',
         color: CSS_PALETTE.accent,
+        backgroundColor: textBg,
       })
       .setOrigin(0.5)
       .setLetterSpacing(3)
+      .setPadding(5, 2, 5, 2)
       .setScrollFactor(0)
 
     this.timerText = scene.add
@@ -89,29 +97,57 @@ export class AimUi {
         fontFamily: FONT_MONO,
         fontSize: '12px',
         color: CSS_PALETTE.inkDim,
+        backgroundColor: textBg,
       })
       .setOrigin(0.5)
+      .setPadding(5, 2, 5, 2)
       .setScrollFactor(0)
 
     this.hint = scene.add
-      .text(0, 0, 'PULL BACK · RELEASE', {
+      .text(0, 0, 'DRAG TO AIM · TAP FIRE', {
         fontFamily: FONT_SANS,
         fontSize: '11px',
         color: CSS_PALETTE.inkDim,
+        backgroundColor: textBg,
       })
       .setOrigin(0.5)
+      .setPadding(5, 2, 5, 2)
       .setScrollFactor(0)
 
+    this.fireText = scene.add
+      .text(0, 0, 'FIRE', {
+        fontFamily: FONT_SANS,
+        fontSize: '18px',
+        color: CSS_PALETTE.ink,
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setLetterSpacing(3)
+      .setScrollFactor(0)
+
+    this.fireRect = new Phaser.Geom.Rectangle(
+      TUNING.world.width / 2 - 85,
+      TUNING.world.height - 118,
+      170,
+      52,
+    )
+
     this.container = scene.add
-      .container(0, 0, [this.gfx, this.title, this.timerText, this.hint])
+      .container(0, 0, [this.gfx, this.title, this.timerText, this.hint, this.fireText])
       .setDepth(DEPTH)
       .setScrollFactor(0)
       .setVisible(false)
   }
 
+  /** A cena chama no pointerdown para saber se o toque foi no botão FIRE. */
+  containsFire(screenX: number, screenY: number): boolean {
+    return Phaser.Geom.Rectangle.Contains(this.fireRect, screenX, screenY)
+  }
+
   show(ballX: number, ballY: number): void {
     this.gfx.clear()
-    this.timerText.setText('')
+    this.timerText.setText('READY')
+    this.drawFireButton(false)
     this.placeTexts(ballX, ballY, this.offsetsFor(ballY))
     this.container.setVisible(true)
   }
@@ -123,15 +159,36 @@ export class AimUi {
     this.drawTimer(ballX, ballY, readout)
     this.drawAimLine(ballX, ballY, readout)
     this.drawForceBar(ballX, ballY, readout.ratio, offsets.bar)
+    this.drawFireButton(readout.started)
 
-    const seconds = Math.max(0, readout.remainingMs) / 1000
-    this.timerText.setText(`${seconds.toFixed(1)}s`)
+    if (readout.started) {
+      const seconds = Math.max(0, readout.remainingMs) / 1000
+      this.timerText.setText(`${seconds.toFixed(1)}s`)
+    } else {
+      this.timerText.setText('READY')
+    }
     this.placeTexts(ballX, ballY, offsets)
   }
 
   hide(): void {
     this.container.setVisible(false)
     this.gfx.clear()
+  }
+
+  /** Botão grande e sempre no mesmo lugar; o primeiro toque não dispara. */
+  private drawFireButton(started: boolean): void {
+    const { x, y, width, height } = this.fireRect
+    const g = this.gfx
+    const pulse = started ? 0.55 + 0.25 * Math.sin(performance.now() / 120) : 0.55
+
+    g.fillStyle(PALETTE.bg, 0.92)
+    g.fillRoundedRect(x, y, width, height, 12)
+    g.lineStyle(2, PALETTE.aimed, pulse)
+    g.strokeRoundedRect(x, y, width, height, 12)
+    g.fillStyle(PALETTE.aimed, 0.12)
+    g.fillRoundedRect(x + 3, y + 3, width - 6, height - 6, 10)
+
+    this.fireText.setPosition(x + width / 2, y + height / 2)
   }
 
   /** Escolhe o bloco de layout que não encosta nas bordas. */
@@ -168,11 +225,16 @@ export class AimUi {
     // Salvaguarda: o anel também nunca pode cruzar as bordas.
     const cx = clamp(ballX, RING_RADIUS + 1, width - RING_RADIUS - 1)
     const cy = clamp(ballY, RING_RADIUS + 1, height - RING_RADIUS - 1)
-    const remaining =
-      readout.windowMs > 0 ? clamp(readout.remainingMs / readout.windowMs, 0, 1) : 0
+    const remaining = readout.started
+      ? readout.windowMs > 0
+        ? clamp(readout.remainingMs / readout.windowMs, 0, 1)
+        : 0
+      : 1
 
-    g.lineStyle(RING_THICKNESS, PALETTE.inkDim, 0.25)
+    g.lineStyle(RING_THICKNESS, PALETTE.inkDim, readout.started ? 0.25 : 0.14)
     g.strokeCircle(cx, cy, RING_RADIUS)
+
+    if (!readout.started) return
 
     if (remaining >= 1) {
       // Arco cheio: evita o caso degenerado de 2π no traçado por arcos.
