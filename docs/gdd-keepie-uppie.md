@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Versão** | 1.9 — consolidado em 18/11/2026 · atualizado em 28/11/2026 (Ciclo 0.11.1 aprovado) |
+| **Versão** | 1.10 — consolidado em 18/11/2026 · atualizado em 29/11/2026 (playtest 0.11.1 respondido; progressão em aberto) |
 | **Fontes** | `ideia-semente.md` (rounds 1–6) · `referencias-comparativas.md` · `propostas-gameplay.md` (curadas) |
-| **Status** | GDD do MVP1 com os ciclos 0.3–0.11.1. O zoom de conteúdo da 0.11.1 foi aprovado no teste no celular em 28/11/2026. Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
+| **Status** | GDD do MVP1 com os ciclos 0.3–0.11.1. O zoom de conteúdo da 0.11.1 foi aprovado no teste no celular em 28/11/2026. O playtest formal foi respondido em 29/11/2026: o core foi aprovado, mas a progressão de longo prazo e a densidade de conteúdo estão em aberto (§7). Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
 | **Regra central** | Todo número citado como "valor de TESTE" é ponto de partida de calibração, não decisão. |
 
 ---
@@ -301,3 +301,45 @@ Save-AD · Time-Warp · biomas · multiball (se provar valor) · online (se mere
 | Docs | `docs/release/fix22-zoom-no-centro-da-tela.md` |
 
 **Gate de validação:** o playtest do MVP1 decide tudo que vem depois — diversão se valida no jogável, não no documento.
+
+---
+
+## 7. Playtest 0.11.1 — resultado e questões abertas (29/11/2026)
+
+As respostas completas estão em `docs/playtest-mvp01.md`. Escala 1–5:
+
+| Pergunta | Nota |
+|---|---:|
+| Kick | 4 |
+| Perturbar > matar | 3 |
+| Rota com propósito | 2 |
+| Streak puxa "mais uma run" | 4 |
+| Aimed Shot é poder | 4 |
+| Magnet dá suco | 4 |
+
+**O que o teste confirmou:** o core de chute/queda/chutão é divertido (4/5); streak, Aimed e ímã funcionam; barreira, breakable, bumper, ramp e gol foram compreendidos.
+
+**O que o teste expôs:**
+
+1. **Direcionamento lateral (2/5):** acertar conscientemente o lado da bola é difícil; o jogador depende de sorte/treino. Precisa de melhoria de leitura e execução, sem criar preview de mira (pilar 1).
+2. **Densidade (3/5 + "pior momento"):** há trechos com a área visível vazia; a densidade e a variedade de obstáculos ainda não sustentam o ritmo.
+3. **Retenção (provocação):** o jogo é um protótipo jogável e polido, mas não tem um gancho de longo prazo. O recorde de altitude e a loja não bastam. O usuário propõe fases com meta de altura e mixes diferentes.
+4. **Argolas:** o usuário as considera sem sentido depois do gol; propõe removê-las.
+5. **Aimed Shot:** o primeiro contato dispara ao soltar o dedo; o usuário propõe dois estágios, 3 s de janela e +10% no teto de força.
+6. **Magnet:** perde moedas com a bola rápida; o comportamento desejado é coleta confiável.
+
+### 7.1 Decisões abertas (não fechar sem o usuário)
+
+- `[A DEFINIR]` **Progressão de longo prazo:** campanha de fases + endless (A), capítulos dentro da run (B) ou meta-progressão sem fases (C). Proposta e recomendação em `docs/proposta-progressao.md`. **É a decisão que destrava a próxima fase.**
+- `[CONFIRMAR]` **Argolas:** remover do mix, manter só na campanha ou manter no endless.
+- `[CONFIRMAR]` **Aimed Shot em dois estágios:** primeiro toque arma/congela, soltar não dispara, segundo toque no controle dispara; janela de 3 s; quando o contador começa (arrasto, abertura ou disparo).
+- `[CONFIRMAR]` **Teto +10%:** aplicar no Aimed (3000→3300), no Chutão (2750→3025) ou nos dois. O Chutão passaria a superar a mola (2850); decidir se é aceitável.
+- `[A DEFINIR]` **Ímã com bola rápida:** coleta garantida por captura/lead vs. puxão físico mais forte. Recomendação: coleta confiável (o ímã é para dar suco, não para frustrar).
+- `[CONFIRMAR]` **Assist de direção:** raio de ângulo 60→75, zona morta de ~8 u, ângulo mínimo de ~12° fora da zona morta e seta de direção pós-chute por ~150 ms. É tuning/feedback, não preview.
+- `[A DEFINIR]` **Densidade mínima:** garantir 2–3 elementos ativos na faixa visível (ou um preenchimento de rota) em todas as fases; definir o número por fase.
+- `[A DEFINIR]` **Novos obstáculos/variações:** lista candidata e quantos entram na próxima versão (barreira 2/3/5, breakable reforçado, bando, bumper móvel, ramp dupla, vento etc.).
+- `[CONFIRMAR]` **Visual do streak:** medidor persistente com rótulo e progresso para o próximo marco; pop mais forte no tier-up. É apresentação, não regra.
+
+### 7.2 Leitura de produto
+
+O jogo tem um core aprovado e um problema de **estrutura**, não de conteúdo bruto. Adicionar obstáculos sem uma estrutura de progressão aumenta a variedade, mas não necessariamente o "quero mais uma". A recomendação do agente é a **campanha curta de fases + modo endless**: as fases dão o próximo passo concreto, ensinam o jogo uma mecânica por vez e deixam o endless para o recorde. Detalhes, riscos e escopo em `docs/proposta-progressao.md`.

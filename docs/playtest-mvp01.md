@@ -115,8 +115,39 @@ O que você adicionaria:
 Bug bloqueante? ( ) não ( ) sim — descrição:
 ```
 
+## Resultado — rodada 1 (29/11/2026)
+
+**Build:** `0.11.1-mvp1` · F7 · **Aparelho/navegador:** não registrado; o usuário testou no celular ao longo das rodadas 0.1–0.11.1 · **Runs:** diversas, acumuladas durante o desenvolvimento das features e correções.
+
+| # | Pergunta | Nota | Resposta |
+|---|---|---:|---|
+| 1 | O kick é gostoso? | **4/5** | "Está muito bom. É divertido chutar a bola e as diferentes forças conforme a altura da bola." |
+| 2 | Perturbar > matar? | **3/5** | "Obstáculos estão legais. Tem espaço para melhorar (acertar densidade e criar novos)." |
+| 3 | Rota com propósito? | **2/5** | "Isso está muito difícil de conseguir fazer. Exige bastante treino. Não sei se conseguimos melhorar isso de alguma maneira. É bastante difícil conscientemente acertar o toque no 'lado' da bola para tentar direcionar ela." |
+| 4 | Streak puxa "mais uma run"? | **4/5** | "O sistema em si está bem legal. Mas visualmente está muito simples e acredito que jogadores novos não irão entender tão rápido." |
+| 5 | Aimed Shot é poder, não freio? | **4/5** | "A pausa é boa. O problema é a primeira vez que o jogador pega. Provavelmente não vai saber que precisa segurar o dedo e vai soltar como se fosse um toque normal e perder o bônus. Então acho que temos que alterar para 2 momentos: toque na tela para tudo e liga o modo aimed, e mesmo se o jogador soltar o dedo não dispara. Aí o jogador precisa tocar novamente no controlador do aimed para dar o seu chutão e aí o counter do tempo começa. E podemos aumentar para 3 segundos. E eu aumentaria um pouco o teto de força do chutão, tipo 10%." |
+| 6 | Magnet dá suco? | **4/5** | "É sim, mas se a bola está voando muito rápido deixa de pegar algumas moedas. Não entendi ainda se esse é o comportamento desejado." |
+
+*Na resposta 6 o usuário escreveu "4/6"; a escala do formulário é 1–5, então o registro usa 4/5.*
+
+**Melhor momento:** "o chutão com certeza. Muito divertido ver a bola voar forte."
+**Pior momento:** "quando a área de jogo visível fica sem nenhum outro elemento. Fica claro que a densidade de obstáculos do jogo está meio errada."
+**O que tiraria:** "as argolas. Elas estão meio sem sentido depois de termos inventado o gol."
+**O que adicionaria:** "mais elementos e obstáculos. Talvez inclusive ver se é possível, em termos de game design, incluir variações dos elementos atuais."
+**Bug bloqueante:** não.
+
+### Leitura do teste
+
+- O **core** (chute, forças, quedas, chutão) está aprovado: 4/5 e "muito bom".
+- **Perturbar** está no caminho (3/5), mas a densidade e a variedade ainda não sustentam a tela.
+- O **direcionamento lateral** é o ponto mais fraco (2/5): o jogador não consegue acertar o lado da bola de forma consciente com frequência. É um problema de leitura/execução, não de falta de vontade.
+- **Streak** funciona (4/5), mas a apresentação não ensina o sistema sozinha.
+- **Aimed Shot** agrada (4/5), mas o primeiro contato é uma armadilha: soltar o dedo dispara. O usuário propõe dois estágios, 3 s e +10% no teto.
+- **Magnet** agrada (4/5), mas perde moedas quando a bola está rápida. O comportamento desejado é coletar de forma confiável.
+- **Retenção:** o jogo é um protótipo jogável e polido, mas não tem um gancho de longo prazo. O usuário propõe fases com meta de altura e combinações de elementos. A decisão está aberta; a proposta do agente está em `docs/proposta-progressao.md` e as questões no GDD §7.
+
 ## O que este teste NÃO cobre
 
-- Retenção de longo prazo, monetização e performance em hardware fraco.
+- Retenção medida (D1/D7) — o teste capturou só a percepção qualitativa —, monetização e performance em hardware fraco.
 - Publicação nos portais (Bridge/Playgama/CrazyGames), que entra depois do playtest.
 - Tema/arte/áudio finais — a direção visual e sonora ainda está em aberto no GDD.
