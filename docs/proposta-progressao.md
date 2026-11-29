@@ -5,7 +5,7 @@
 | **Documento** | Proposta de design (não é decisão) |
 | **Data** | 29/11/2026 |
 | **Base** | Playtest 0.11.1 (`docs/playtest-mvp01.md`) · GDD v1.10 |
-| **Status** | Proposta do agente; a decisão é do usuário |
+| **Status** | Proposta do agente; **decisão do usuário em 29/11/2026: B — capítulos dentro da run, endless preservado.** A campanha A fica como alternativa futura. |
 
 ## 1. A pergunta
 
@@ -44,6 +44,8 @@ O "pior momento" do teste foi a **tela visível vazia**. Isso é sintoma de duas
 | **C. Meta-progressão sem fases** | Medalhas, desafios, skins e daily no endless atual | Menor esforço; não mexe no core | Não resolve a novidade nem o "próximo passo" | Baixo |
 
 ## 5. Recomendação: A — campanha curta + endless
+
+> **Atualização (29/11/2026):** o usuário escolheu **B — capítulos dentro da run**, para validar o endless antes de separar fases. A recomendação abaixo fica registrada como alternativa futura; o plano ativo está em `docs/conteudo-capitulos.md`.
 
 A campanha dá ao jogador um **próximo passo concreto** ("faltam 80 m para a fase 3"), **novidade** ("o que tem na fase 4?") e **progresso persistente** ("eu desbloqueei a fase 3"). O endless continua sendo o modo de score-chasing, com o mix completo e o recorde de altitude.
 

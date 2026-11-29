@@ -77,7 +77,7 @@ Altitude em **metros** (contador de altura) + moedas coletadas. Best pessoal **l
 **Sobreposição de spawn (0.5.0):** obstáculos, interativos e gols não nascem mais em cima uns dos outros. O resolvedor puro (`src/core/spawn-layout.ts`) permite o mesmo nível (mesmo y) quando há espaço lateral; se houver sobreposição, move lateralmente; sem espaço, recua para cima (mais longe da câmera); em último caso, pula o spawn. A trilha/padrão de moedas se move como grupo rígido, sem deformar o desenho. Folga padrão de 12 u. `[TESTE]`
 
 ### 3.6 Interativos (0.4.0; padrões na 0.5.0)
-- **Rings (argolas):** a bola atravessa = burst de moedas. Dá propósito positivo ao ângulo.
+- **Rings (argolas):** **removidas em 29/11/2026** — com o Goal, perderam a função de "atravessar para ganhar"; o gol cobre o papel com mais leitura. O código pode ficar até a limpeza da 0.12.0, mas não spawna.
 - **Springs (molas):** lançam a bola alto **sem consumir chute** — rota planejada, atalho ousado (não elevador: posicionamento ganha o valor).
 - **Coins (moedas):** coleta por contato; posicionadas em rota ousada. **Sink desde a 0.3.0:** a loja de consumíveis (ver 3.11).
   - **Padrões (0.5.0):** o conjunto de moedas pode nascer em **trilha vertical, linha horizontal, quadrado (contorno 3×3), losango, estrela (5 pontas, 10 moedas) ou zigue-zague**. O conjunto é posicionado como grupo rígido, então o desenho nunca se deforma; os pesos são `[TESTE]` (trilha 34, horizontal 18, quadrado 16, zigue-zague 16, losango 9, estrela 7).
@@ -87,14 +87,15 @@ Altitude em **metros** (contador de altura) + moedas coletadas. Best pessoal **l
 ### 3.7 Powerups (pickups na fase)
 **Aimed Shot** (rounds 3–5):
 - Pickup **arma o próximo toque na bola** — sem prazo (padrão aplicado no round 6; alternativa "expira em X s" fica como variante de tuning).
-- No próximo toque (bola em queda), abre a **pausa de mira**: o arrasto é um **estilingue** — o dedo puxa para trás e a bola sai no sentido **oposto** ao puxão; o comprimento do puxão vira força (limites próprios, fora da faixa normal).
-- **Janela: 2s (valor de TESTE).** Solta antes = dispara. Expira = dispara com a mira/força atuais; **se a força estiver muito baixa, aplica força média default** (a bola não pode só cair do timeout).
-- UI da mira: banda do puxão até o dedo + flecha indicando o lançamento oposto; o tempo visível (legibilidade).
+- **Fluxo em dois estágios (aprovado em 29/11/2026):** no próximo toque (bola em queda), o jogo **congela** e abre o modo de mira; **soltar o dedo não dispara**. O jogador arrasta para puxar o estilingue (o dedo puxa para trás; a bola sai no sentido **oposto** ao puxão; o comprimento vira força, com limites próprios) e solta para fixar a mira — soltar também não dispara. Um segundo toque no controle **FIRE** dispara. A janela de **3 s** começa quando o jogador **começa a arrastar**; antes disso o tempo fica parado. Se a janela expirar, dispara com a mira/força atuais; **se a força estiver muito baixa, aplica força média default** (a bola não pode só cair do timeout).
+- UI da mira: banda do puxão até o dedo + flecha indicando o lançamento oposto; o tempo visível (legibilidade) e o botão FIRE.
+- **Teto de força +10% (aprovado em 29/11/2026):** a faixa do Aimed passa de 1200–3000 para **1200–3300 u/s**. `[TESTE]`
 
 **Magnet** (round 5; durações separadas na 0.5.0):
 - O **pickup do mundo** puxa moedas próximas por **15 s** (valor de TESTE); re-pegar **reinicia** pra 15 s (não soma).
 - O **consumível da barra** dura **45 s** (valor de TESTE, pedido do usuário em 25/11/2026); raio e puxão são os mesmos do pickup.
-- Puxa **apenas moedas** (incluindo a especial) — argolas exigem trajetória da bola, não sucção. `[raio de puxão: teste]`
+- Puxa **apenas moedas** (incluindo a especial); as argolas foram removidas. `[raio de puxão: teste]`
+- **Coleta confiável (29/11/2026):** com a bola rápida, a moeda não pode ficar para trás. O alvo é a moeda entrar no raio e ser coletada (lead/captura), mantendo o visual de sucção. `[TESTE]`
 
 **Shield** (0.4.0):
 - Uma carga, janela de **12 s**: o próximo contato com obstáculo vira um quique amigável para cima, ignorando dreno/estilhaço/desvio. Bolha na bola; **não** salva de queda (isso é da Safety Net).
@@ -126,7 +127,7 @@ Nenhuma interação silenciosa: chute (som + squash proporcionais à força — 
 - Bola lenta no Breakable → desvia; `[velocidade mínima de rompimento: teste]`.
 - Safety Net só dispara depois de a run começar; se o jogador nunca tocou na bola, o consumível não é gasto.
 - Chutão com Aimed Shot armado → o Aimed tem prioridade; o Chutão armado espera o próximo chute normal.
-- Chutão ativado não dispara em whiff nem em toque antes do ápice; o próximo chute válido usa 2750 u/s. A unidade é gasta na ativação, não no chute.
+- Chutão ativado não dispara em whiff nem em toque antes do ápice; o próximo chute válido usa 3025 u/s. A unidade é gasta na ativação, não no chute.
 - Magnet agora é ativável: o ícone gasta a unidade no toque e liga 45 s na hora (o pickup do mundo continua 15 s); não existe mais o "Magnet Start" automático no primeiro toque. Um pickup de 15 s **não encurta** um Magnet de 45 s já ativo; o consumível pode estender o pickup.
 - Moeda especial: a partir de 400 m, todo conjunto tem exatamente uma; o ímã a atrai e a febre multiplica o valor de 5 para 10.
 - Streak Saver ativado protege o próximo whiff; se o streak estiver em 0, o whiff não gasta a proteção (não há o que salvar).
@@ -142,7 +143,7 @@ Modelo: **3 slots, sem duplicatas, com devolução ao pool**. Comprar adiciona a
 |---|---|---:|
 | **Safety Net** / Rede de Proteção | Passiva. Na morte, depois de a run ter começado, a bola reaparece 180 u acima da linha de morte com 1500 u/s para cima. Uma carga; a run continua e conta como normal. | 125 |
 | **Magnet** / Ímã | Ativável. Toque no ícone = Magnet por **45 s** (0.5.0; o pickup do mundo continua 15 s), com o mesmo raio/puxão do pickup. | 75 |
-| **Power Kick** / Chutão | Ativável. Toque no ícone arma; o próximo chute válido sai a **2750 u/s**, mantendo o ângulo do ponto de toque; o Perfect soma +60 (2810, abaixo da mola em 2850). Whiff não dispara. | 100 |
+| **Power Kick** / Chutão | Ativável. Toque no ícone arma; o próximo chute válido sai a **3025 u/s** (2750 +10%, aprovado em 29/11/2026), mantendo o ângulo do ponto de toque; o Perfect soma +60 (3085, **acima** da mola em 2850 — `[TESTE]` de balanceamento). Whiff não dispara. | 100 |
 | **Streak Saver** / Salva-Streak | Ativável. Toque no ícone arma; o próximo whiff não quebra o streak. Não protege contra morte nem contra obstáculo. | 60 |
 
 **Decidido pelo usuário (25/11/2026):** a barra fica no canto inferior esquerdo e funciona no celular; a carga é gasta **na ativação** (não quando o efeito dispara); o Chutão é ativado e depois chutado. `[CONFIRMAR]` preços 125/75/100/60 (2,5× a tabela anterior, pedido do usuário em 25/11/2026), a regra de **uma carga por tipo por run** e a força da rede (1500 u/s / 180 u). A Safety Net foi decidida nos rounds 3–4; Magnet, Power Kick e Streak Saver entraram no Ciclo 0.4. O detalhamento de design e as alternativas estão em `docs/proposta-conteudo-0.3.md`.
@@ -196,7 +197,7 @@ Modelo: **3 slots, sem duplicatas, com devolução ao pool**. Comprar adiciona a
 
 ## 6. Escopo e Roadmap (MVP vs. Pós-MVP)
 
-**Ritmo de referência:** ~7h/semana em sessões curtas. O MVP1 foi o foco único até o playtest; o **Ciclo 0.3** abriu identidade (bola/damping) e economia (loja); o **Ciclo 0.4** adicionou os seis itens do tier "Próximo" da proposta (Bumper, Ramp, Shield, Sweet Spot, Streak Saver e Goal) e transformou Magnet/Chutão em ativáveis. Ainda falta o playtest formal antes da publicação.
+**Ritmo de referência:** ~7h/semana em sessões curtas. O MVP1 foi o foco único até o playtest; o **Ciclo 0.3** abriu identidade (bola/damping) e economia (loja); o **Ciclo 0.4** adicionou os seis itens do tier "Próximo" da proposta (Bumper, Ramp, Shield, Sweet Spot, Streak Saver e Goal) e transformou Magnet/Chutão em ativáveis. O playtest formal foi respondido em 29/11/2026; a progressão B e o conteúdo novo estão em aberto.
 
 ### MVP1 (base entregue na F7 — validado em rounds 5–6)
 | Bloco | Conteúdo |
@@ -204,8 +205,8 @@ Modelo: **3 slots, sem duplicatas, com devolução ao pool**. Comprar adiciona a
 | Core | controle A, força pela queda desde o ápice + piso curto, whiff neutro, início de run, câmera-catraca, paredes, morte por queda |
 | Placar | altitude em metros + moedas; best local |
 | Obstáculos | Birds (+bando), Hard, Soft, Breakable |
-| Interativos | Rings, Springs, Coins, pickups |
-| Powerups | Aimed Shot (2s, piso no timeout, armado sem prazo) · Magnet (15s, reset) |
+| Interativos | Springs, Coins, pickups (rings removidas em 29/11/2026) |
+| Powerups | Aimed Shot (3s, dois estágios, piso no timeout, armado sem prazo) · Magnet (15s, reset) |
 | Skill | Perfect Touch · Streak com rótulos + febre |
 
 *O **Hard** e o **Soft** listados acima são históricos da F7: o Hard foi removido no Ciclo 0.5 e o Soft virou a barreira de jogadores no Ciclo 0.8 (ver abaixo).*
@@ -328,18 +329,21 @@ As respostas completas estão em `docs/playtest-mvp01.md`. Escala 1–5:
 5. **Aimed Shot:** o primeiro contato dispara ao soltar o dedo; o usuário propõe dois estágios, 3 s de janela e +10% no teto de força.
 6. **Magnet:** perde moedas com a bola rápida; o comportamento desejado é coleta confiável.
 
-### 7.1 Decisões abertas (não fechar sem o usuário)
+### 7.1 Decisões (29/11/2026)
 
-- `[A DEFINIR]` **Progressão de longo prazo:** campanha de fases + endless (A), capítulos dentro da run (B) ou meta-progressão sem fases (C). Proposta e recomendação em `docs/proposta-progressao.md`. **É a decisão que destrava a próxima fase.**
-- `[CONFIRMAR]` **Argolas:** remover do mix, manter só na campanha ou manter no endless.
-- `[CONFIRMAR]` **Aimed Shot em dois estágios:** primeiro toque arma/congela, soltar não dispara, segundo toque no controle dispara; janela de 3 s; quando o contador começa (arrasto, abertura ou disparo).
-- `[CONFIRMAR]` **Teto +10%:** aplicar no Aimed (3000→3300), no Chutão (2750→3025) ou nos dois. O Chutão passaria a superar a mola (2850); decidir se é aceitável.
-- `[A DEFINIR]` **Ímã com bola rápida:** coleta garantida por captura/lead vs. puxão físico mais forte. Recomendação: coleta confiável (o ímã é para dar suco, não para frustrar).
-- `[CONFIRMAR]` **Assist de direção:** raio de ângulo 60→75, zona morta de ~8 u, ângulo mínimo de ~12° fora da zona morta e seta de direção pós-chute por ~150 ms. É tuning/feedback, não preview.
-- `[A DEFINIR]` **Densidade mínima:** garantir 2–3 elementos ativos na faixa visível (ou um preenchimento de rota) em todas as fases; definir o número por fase.
-- `[A DEFINIR]` **Novos obstáculos/variações:** lista candidata e quantos entram na próxima versão (barreira 2/3/5, breakable reforçado, bando, bumper móvel, ramp dupla, vento etc.).
-- `[CONFIRMAR]` **Visual do streak:** medidor persistente com rótulo e progresso para o próximo marco; pop mais forte no tier-up. É apresentação, não regra.
+- **Progressão — decidido: B.** O endless continua; capítulos são faixas de altitude com nome, meta e celebração; a run não para no fim de um capítulo. A campanha A fica como alternativa futura. Mapa completo em `docs/conteudo-capitulos.md`.
+- **Argolas — decidido: remover do jogo.** Com o Goal, perderam a função de "atravessar para ganhar"; o gol cobre o papel com mais leitura.
+- **Aimed Shot — decidido: dois estágios.** 1º toque arma/congela; soltar não dispara; arrastar inicia a janela de 3 s; 2º toque no FIRE dispara; timeout auto-dispara.
+- **Teto +10% — decidido: os dois.** Aimed 3000→3300 e Chutão 2750→3025. O Chutão passa a superar a mola (2850); `[TESTE]` de balanceamento.
+- **Ímã — recomendação: coleta confiável.** Com a bola rápida, a moeda não pode ficar para trás; implementar na 0.12.0 como `[TESTE]`.
+- **Assist de direção — `[TESTE]`:** raio 60→75, zona morta de ~8 u, ângulo mínimo de ~12° fora da zona morta e seta de direção pós-chute por ~150 ms. É tuning/feedback, não preview.
+- **Densidade — `[TESTE]`:** piso de pelo menos 1 obstáculo/interativo na faixa visível. O passo atual de obstáculos (200→110 m) é esparso demais: a tela tem 54 m, então 200 m = 3,7 telas sem obstáculo. Alvo inicial 100→50 m por capítulo.
+- **Visual do streak — `[TESTE]`:** medidor persistente com rótulo e progresso para o próximo marco; pop mais forte no tier-up. É apresentação, não regra.
 
-### 7.2 Leitura de produto
+### 7.2 Conteúdo novo — aguardando aprovação
 
-O jogo tem um core aprovado e um problema de **estrutura**, não de conteúdo bruto. Adicionar obstáculos sem uma estrutura de progressão aumenta a variedade, mas não necessariamente o "quero mais uma". A recomendação do agente é a **campanha curta de fases + modo endless**: as fases dão o próximo passo concreto, ensinam o jogo uma mecânica por vez e deixam o endless para o recorde. Detalhes, riscos e escopo em `docs/proposta-progressao.md`.
+A lista completa de elementos atuais, propostas novas e distribuição por capítulo está em `docs/conteudo-capitulos.md`. Nenhum item novo entra sem o "aprovo" do usuário; a lista de aprovação está no documento.
+
+### 7.3 Leitura de produto
+
+O jogo tem um core aprovado e um problema de **estrutura**, não de conteúdo bruto. A decisão B mantém o endless e adiciona capítulos como marcos, com metas e medalhas. O conteúdo novo popula a jornada; a densidade precisa subir para a tela nunca ficar vazia. Detalhes no doc de conteúdo.
