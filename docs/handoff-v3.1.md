@@ -4,26 +4,27 @@
 |---|---|
 | **Documento** | Handoff de sessão (estado + próximos passos) |
 | **Data** | 09/12/2026 |
-| **Build** | `0.13.0-exp` · F9 · código `1195779` |
+| **Build** | `0.13.1-exp` · F9 + fix24 · código `8685b72` |
 | **Jogar** | https://rigato.github.io/keepie-uppie/ |
-| **Pacote** | `release/keepie-uppie-v0.13.0-exp.zip` · 3 arquivos · 377,4 KiB zipado · 1.357,5 KiB descompactado · SHA-256 `efd3444892833fdb8fdcae284f7c3f5ecd7b6568e5b2dc57f194c060a566408e` |
-| **Status** | **0.13.0-exp publicada; aguardando teste no celular.** O experimento de controle por linha está default no build; o modo toque é o fallback. A rodada de ajustes da 0.12.0 está **pausada** por este experimento. |
-| **Fonte de design** | `docs/gdd-keepie-uppie.md` v1.12 · experimento: `docs/plano-controle-linha.md` · nota: `docs/release/f9-controle-linha.md` |
+| **Pacote** | `release/keepie-uppie-v0.13.1-exp.zip` · 3 arquivos · 377,4 KiB zipado · 1.357,5 KiB descompactado · SHA-256 `e7392810cdbf44a6676e422d5560d63cafa983fa1446ec2de413588277597eed` |
+| **Status** | **0.13.1-exp publicada; aguardando teste no celular.** O experimento de controle por linha está default no build; o modo toque é o fallback. A rodada de ajustes da 0.12.0 está **pausada** por este experimento. |
+| **Fonte de design** | `docs/gdd-keepie-uppie.md` v1.13 · experimento: `docs/plano-controle-linha.md` · notas: `docs/release/f9-controle-linha.md` e `docs/release/fix24-linha-espessura-e-comprimento.md` |
 
 Este handoff é autossuficiente para uma nova sessão continuar sem o histórico da conversa. Leia também `AGENTS.md`. O handoff anterior (v3.0, estado da 0.12.0) está em `docs/old/handoff-v3.0.md` e serve só como histórico.
 
-> **Sobre o rótulo:** o rodapé mostra o SHA do **último commit** (inclusive docs). O código da F9 é `1195779`; se o rodapé mostrar outro SHA, provavelmente é o commit de docs desta entrega. O código publicado é o mesmo.
+> **Sobre o rótulo:** o rodapé mostra o SHA do **último commit** (inclusive docs). O código da F9 + fix24 é `8685b72`; se o rodapé mostrar outro SHA, provavelmente é o commit de docs desta entrega. O código publicado é o mesmo.
 
 ---
 
 ## 0. TL;DR
 
-- **0.13.0-exp (F9) está no ar** com o experimento de **controle por linha**: o jogador arrasta para desenhar uma linha e a bola é chutada ao cair contra ela. O build abre em **LINHA**; o toggle no título/pausa volta para **TOQUE**.
+- **0.13.1-exp (F9 + fix24) está no ar** com o experimento de **controle por linha**: o jogador arrasta para desenhar uma linha e a bola é chutada ao cair contra ela. O build abre em **LINHA**; o toggle no título/pausa volta para **TOQUE**.
+- O **fix24** reduziu a linha para **3,5 u de espessura** (−65%) e **121 u de comprimento máximo** (−45%); o centro continua em 22% da metade (~13,3 u). O contorno escuro permanece para legibilidade.
 - O modo toque **não foi refatorado**: é o jogo aprovado da 0.12.0 e o fallback. `?control=tap` força a sessão sem alterar o save.
 - O experimento é **reversível**: `SaveV1.controlScheme` é aditivo, o parâmetro de URL existe, e o código da linha pode ficar dormente. **Sem tag e sem GitHub Release.**
 - **293 testes em 20 arquivos**, build ok, **smoke 18/18** (14 toque + 4 linha, zero erro de console), pacote validado.
-- **Próximo passo:** o usuário testa a linha no celular. Depois: F10 calibra o experimento (comprimento, curva, cone, centro, Sweet/Saver/Aimed) e só então a rodada de ajustes da 0.12.0 é retomada.
-- **Não feche decisões de design:** ouro por centro, Sweet fora, Saver filtrado e limpar a linha no Aimed são defaults `[CONFIRMAR]`; a aprovação da linha e o pilar 1 são `[A DEFINIR]`.
+- **Próximo passo:** o usuário testa a linha ajustada no celular. Depois: F10 calibra o experimento (comprimento, espessura/contorno, curva, cone, centro, Sweet/Saver/Aimed) e só então a rodada de ajustes da 0.12.0 é retomada.
+- **Não feche decisões de design:** ouro por centro, Sweet fora, Saver filtrado e limpar a linha no Aimed são defaults `[CONFIRMAR]`; a leitura final de 3,5 u + contorno, a aprovação da linha e o pilar 1 são `[A DEFINIR]`.
 
 ---
 
@@ -50,7 +51,7 @@ Este handoff é autossuficiente para uma nova sessão continuar sem o histórico
 
 ---
 
-## 2. O que a 0.13.0-exp entregou (F9)
+## 2. O que a 0.13.1-exp entregou (F9 + fix24)
 
 ### 2.1 O experimento e as decisões do usuário (09/12/2026)
 
@@ -73,8 +74,16 @@ O experimento **pausa a rodada de ajustes da 0.12.0**. A 0.12.0 continua publica
 - **UI:** `src/ui/line-input.ts` desenha a linha sem assets (contorno, núcleo que esquenta com a altura, diamante central, anel de limite, pulso) em `scrollFactor 0`, depth 8.5 — atrás da bola/`contentFront`, à frente do conteúdo de fundo, abaixo do HUD/pausa.
 - **PlayScene:** `checkLineHit` (só em queda, não durante pausa/Aimed/morte/exaustão), `applyKick` devolve se aplicou, consome a linha e o Chutão no acerto, incrementa o centro/medalha, limpa em morte/retry/troca de modo/Aimed, e mantém o caminho `tap` intacto.
 - **Sistemas:** sem Perfect; centro conta só para `chapterStats.perfects`; Sweet não spawna no modo linha; Streak Saver filtrado do loadout da run; Aimed por toque limpa a linha; estamina bloqueia sem consumir a linha; streak a cada acerto aplicado.
-- **Modo/save:** `SaveV1.controlScheme` aditivo; `?control=line|tap` (sessão, sem alterar o save); toggle no título e na pausa; rótulo `F9 · 0.13.0-exp · <sha> · LINHA|TOQUE`; hint `DRAW A LINE UNDER THE BALL` / `TAP THE BALL`.
+- **Modo/save:** `SaveV1.controlScheme` aditivo; `?control=line|tap` (sessão, sem alterar o save); toggle no título e na pausa; rótulo `F9 · 0.13.1-exp · <sha> · LINHA|TOQUE`; hint `DRAW A LINE UNDER THE BALL` / `TAP THE BALL`.
 - **Debug/smoke:** `DEBUG_STATE` com `controlScheme`, `lineActive`, `lineLength`, `lineAngle`, `linePower`; `scripts/smoke.mjs` com dois fluxos (toque 14 + linha 4).
+
+### 2.2.1 fix24 — linha mais fina e curta (0.13.1-exp)
+
+- `TUNING.line.thickness` **10 → 3,5 u** (−65%) e `maxLength` **220 → 121 u** (−45%). O valor de espessura é o núcleo visual **e** a cápsula de colisão (`raio + thickness/2`); o contorno escuro de `OUTLINE_PAD = 3` por lado permanece.
+- `centerWindow` continua 0,22; como é fração da metade do comprimento, o alvo do centro cai de ~24,2 u para **~13,3 u**. `[TESTE]` no celular; nenhum teste indicou quebra de leitura.
+- Smoke do fluxo linha passou de ~200 u (`half = 100`) para **~100 u** (`half = 50`), centrado na bola; o passo reporta `linha desenhada ~100 u`.
+- Teste ajustado: o caso de dono do `LineInputState` movia 150 u a partir da âncora e passou a saturar em 121 u; o ponto virou 110 u (bx 210), mantendo o teste de dono. O comentário de raio efetivo em `line-kick.test.ts` foi atualizado.
+- Nota: `docs/release/fix24-linha-espessura-e-comprimento.md`.
 
 ### 2.3 O que continua da 0.12.0
 
@@ -86,15 +95,15 @@ Capítulos B, identidades visuais com transição de 60 m, densidade 80→35 m +
 
 - **293 testes em 20 arquivos** (`npm test`), typecheck limpo (`npm run typecheck`).
 - **Build de produção ok** (`npm run build`); aviso de chunk > 500 kB é pré-existente e aceito.
-- **Smoke E2E 18/18** em 390×844: 14 passos do fluxo toque + 4 do fluxo linha, zero erro de console. O fluxo linha desenha ~200 u abaixo da bola, confirma `started`, `vy < 0`, linha consumida e console limpo.
-- **Verificação visual** em 390×844 com a linha desenhada: linha atrás da bola, contraste legível, bola/obstáculos legíveis, sem erro de console.
-- **Pacote local:** 3 arquivos (`index.html`, CSS, JS), 1.357,5 KiB descompactado, 377,4 KiB zipado (386.410 bytes), maior path 25, SHA-256 `efd3444…408e`. `release/` é gitignored.
-- **CI/Pages:** `.github/workflows/deploy.yml` roda typecheck + test + build + smoke e publica `dist/`; **verde no commit de código `1195779`**. O Pages está em GitHub Actions (`build_type: workflow`).
+- **Smoke E2E 18/18** em 390×844: 14 passos do fluxo toque + 4 do fluxo linha, zero erro de console. O fluxo linha desenha **~100 u** abaixo/centrado na bola, confirma `started`, `vy < 0`, linha consumida e console limpo.
+- **Verificação visual** em 390×844 com a linha de 3,5 u desenhada: atrás da bola, núcleo fino com contorno escuro legível, endpoint/diamante visíveis, bola/obstáculos legíveis, sem erro de console.
+- **Pacote local:** 3 arquivos (`index.html`, CSS, JS), 1.357,5 KiB descompactado, 377,4 KiB zipado (386.413 bytes), maior path 25, SHA-256 `e7392810…7eed`. `release/` é gitignored.
+- **CI/Pages:** `.github/workflows/deploy.yml` roda typecheck + test + build + smoke e publica `dist/`; **verde no commit de código `8685b72`**. O Pages está em GitHub Actions (`build_type: workflow`).
 
 ## 4. O que está pendente
 
-- **Teste da linha no celular** pelo usuário: desenho, comprimento, cone, força, dedo cobrindo a bola, Aimed, centro/medalha, Sweet/Saver, toggle e modo toque.
-- **F10 — calibração pós-teste:** comprimento/espessura/curva/bônus de entrada/cone/centro; decidir ouro no modo linha, Sweet, Saver, Aimed e cópia do HUD; onboarding/arte.
+- **Teste da linha ajustada no celular** pelo usuário: espessura 3,5/contorno, comprimento 121, centro ~13,3, cone, força, dedo cobrindo a bola, Aimed, centro/medalha, Sweet/Saver, toggle e modo toque.
+- **F10 — calibração pós-teste:** comprimento/espessura/contorno/curva/bônus de entrada/cone/centro; decidir ouro no modo linha, Sweet, Saver, Aimed e cópia do HUD; onboarding/arte.
 - **Retomar a rodada de ajustes da 0.12.0** depois do veredito da linha (transição, densidade, elementos, Aimed, ímã, streak, capítulos).
 - **N15/N16** (desafio diário e skins) só se o teste mantiver a aprovação.
 - **Publicação nos portais** (itch.io → GameFlare → Playgama com Bridge recente → CrazyGames Basic) — só depois do teste e da aprovação humana; tag/release depois.
@@ -103,11 +112,12 @@ Capítulos B, identidades visuais com transição de 60 m, densidade 80→35 m +
 ## 5. Dívidas técnicas / pontos de atenção
 
 - **A linha é experimento:** arte/UI final, cópia do HUD (“CENTER” vs “PERFECT”), onboarding e a decisão de substituir/opcionalizar o toque ficam `[A DEFINIR]`.
+- **Espessura/contorno (fix24):** o núcleo é 3,5 u e o contorno escuro soma 3 u por lado; o traço total (~9,5 u) é o que garante leitura. Se o teste achar pesado ou fino demais, a F10 decide se mexe na espessura ou no `OUTLINE_PAD`.
 - **Pilar 1:** a linha tensiona “o dedo é o pé”; o GDD registra a tensão e não reescreve o pilar até decisão do usuário.
 - **Coordenadas:** a linha é tela; a bola é mundo + `contentAnchor`/zoom. O smoke e o teste visual cobrem o caminho, mas o dedo real no celular é o gate.
-- **Dedo na tela:** a linha fica sob o dedo durante o arrasto; observar se cobre a bola ou atrapalha a leitura.
+- **Dedo na tela:** a linha de 100–121 u fica sob o dedo durante o arrasto; observar se cobre a bola ou atrapalha a leitura.
 - **Consumo no primeiro acerto:** é o que evita o loop de quique; não remover sem uma regra de durabilidade/expiração.
-- **Defaults do protótipo:** centro/ouro, Sweet fora, Saver filtrado e limpar linha no Aimed são `[CONFIRMAR]`; o teste decide.
+- **Defaults do protótipo:** centro/ouro, Sweet fora, Saver filtrado, limpar linha no Aimed e a leitura final de 3,5 u + contorno são `[CONFIRMAR]`; o teste decide.
 - **Toggle:** o título troca o modo no toque e persiste; a pausa aplica ao vivo ao voltar. O modo `?control=` vale só na sessão e não altera o save.
 - **Rótulo:** mostra o SHA do último commit (docs incluídos); um commit de docs muda o SHA sem mudar o jogo.
 - **ZIP local:** mostra `dev` no rótulo; no CI/Pages mostra o SHA. Regenerar com `npm run package` antes de enviar a portal; o SHA muda a cada build por causa dos timestamps.
@@ -118,7 +128,7 @@ Capítulos B, identidades visuais com transição de 60 m, densidade 80→35 m +
 
 ## 6. Primeiros 30 minutos (checklist da nova sessão)
 
-1. Leia, nesta ordem: `AGENTS.md` → este handoff → `docs/gdd-keepie-uppie.md` (v1.12) → `docs/plano-controle-linha.md` → `docs/release/f9-controle-linha.md` → `docs/release/fix23-capitulos-visuais-e-densidade.md`.
+1. Leia, nesta ordem: `AGENTS.md` → este handoff → `docs/gdd-keepie-uppie.md` (v1.13) → `docs/plano-controle-linha.md` → `docs/release/fix24-linha-espessura-e-comprimento.md` → `docs/release/f9-controle-linha.md` → `docs/release/fix23-capitulos-visuais-e-densidade.md`.
 2. Confira o estado:
    ```bash
    git log --oneline -5
@@ -128,9 +138,9 @@ Capítulos B, identidades visuais com transição de 60 m, densidade 80→35 m +
    npm test          # 293 testes / 20 arquivos
    npm run build
    ```
-3. Abra https://rigato.github.io/keepie-uppie/ e confirme o label `F9 · 0.13.0-exp · <sha> · LINHA`. Se o celular mostrar versão antiga, recarregue forçado.
-4. **Pergunte ao usuário pelo teste da linha no celular** (manter/ajustar/eliminar). Não reabra as decisões já registradas sem pedido.
-5. Se for implementar: siga a convenção **Fase / Lote / Bloco** e o contrato de entrega do `AGENTS.md`; commit + push ao concluir; atualize `docs/release/` e o GDD; suba a versão (`0.13.1-dev` / `0.14.0-dev`).
+3. Abra https://rigato.github.io/keepie-uppie/ e confirme o label `F9 · 0.13.1-exp · <sha> · LINHA`. Se o celular mostrar versão antiga, recarregue forçado.
+4. **Pergunte ao usuário pelo teste da linha ajustada no celular** (manter/ajustar/eliminar). Não reabra as decisões já registradas sem pedido.
+5. Se for implementar: siga a convenção **Fase / Lote / Bloco** e o contrato de entrega do `AGENTS.md`; commit + push ao concluir; atualize `docs/release/` e o GDD; suba a versão (`0.13.2-dev` / `0.14.0-dev`).
 6. Não crie tag nem GitHub Release antes de teste humano e aprovação.
 
 ## 7. Como rodar, testar, empacotar e publicar
@@ -158,14 +168,14 @@ Capítulos B, identidades visuais com transição de 60 m, densidade 80→35 m +
 
 ### Pacote para portais
 
-- `npm run package` gera `release/keepie-uppie-v0.13.0-exp.zip` (conteúdo de `dist/` na raiz) + `release/manifest.json`.
+- `npm run package` gera `release/keepie-uppie-v0.13.1-exp.zip` (conteúdo de `dist/` na raiz) + `release/manifest.json`.
 - `release/` é **gitignored**; o ZIP fica só local. Regenerar antes de enviar a um portal.
 - Para o SHA correto no pacote: `GITHUB_SHA=<commit> npm run package`.
 - Publicação futura: itch.io → GameFlare → Playgama → CrazyGames Basic. Na Playgama, vendorizar a Bridge mais recente e registrar versão + hash.
 
 ---
 
-## 8. Mapa do repositório (delta 0.13.0-exp)
+## 8. Mapa do repositório (delta 0.13.1-exp)
 
 ```text
 src/
@@ -176,7 +186,7 @@ src/
     interactive-spawner.ts # allowSweet=false no modo linha
     kick.ts                # inalterado (modo toque)
   game/
-    build-info.ts          # F9 / 0.13.0-exp; buildLabel(scheme)
+    build-info.ts          # F9 / 0.13.1-exp; buildLabel(scheme)
     tuning.ts              # bloco TUNING.line (aditivo, [TESTE])
     debug-state.ts         # controlScheme/line*
     events.ts              # evento 'control-scheme'
@@ -197,9 +207,10 @@ scripts/
 tests/                     # 20 arquivos / 293 testes (3 novos de linha/controle)
 docs/
   handoff-v3.1.md          # ESTE
-  gdd-keepie-uppie.md      # v1.12 (experimento em §3.13/§7.5)
+  gdd-keepie-uppie.md      # v1.13 (experimento em §3.13/§7.5)
   plano-controle-linha.md  # plano/fonte do experimento (status F9 implementada)
-  release/f9-controle-linha.md
+  release/f9-controle-linha.md                  # histórico 0.13.0
+  release/fix24-linha-espessura-e-comprimento.md # 0.13.1
   old/handoff-v3.0.md      # histórico (0.12.0)
 ```
 
@@ -231,7 +242,7 @@ docs/
 | Física | gravidade 1300 · queda máx. 900, +75 a cada 500 m até 1200 |
 | Chute (toque) | 500–2200 · full drop 850 · fundo 626→872 +400 (curva 1,3) · lateral 0,75 · Perfect +60 |
 | Toque/ângulo | alvo 75 · ângulo 75 · zona morta 6 · curva 0,8 · ápice 120 · buffer 160 ms · perfect 22% |
-| Linha (F9) | 20–220 u · espessura 10 · centro 22% · cone 20° · 500→2200 (curva 0,7) · fundo 80% +400 (1,3) · entrada 1200/+12% · cap 3000 |
+| Linha (F9 + fix24) | 20–121 u · espessura 3,5 · centro 22% (~13,3 u) · cone 20° · 500→2200 (curva 0,7) · fundo 80% +400 (1,3) · entrada 1200/+12% · cap 3000 · contorno +3 u/lado |
 | Câmera | catraca 0,22 · follow 6 · topo 14% · zoom: gatilho 50%, máx. 12%, abre 8/s, fecha 4,5/s |
 | Capítulos | C1 80/70 · C2 72/62 · C3 62/54 · C4 48/44 · C5 35/36 · Lenda 35/34 (obstáculo/interativo) |
 | Medalhas | C1 15/3 · C2 40/6 · C3 80/10 · C4 120/15 · C5 200/20 (moedas/perfects) |
@@ -260,7 +271,8 @@ docs/
 | `docs/handoff-v3.1.md` | **Este documento** — estado, mapa e próximos passos |
 | `docs/gdd-keepie-uppie.md` | **Design.** Regras, pilares, escopo, experimento em §3.13/§7.5, `[A DEFINIR]` |
 | `docs/plano-controle-linha.md` | **Fonte do experimento** — decisões, defaults, arquitetura, F10 |
-| `docs/release/f9-controle-linha.md` | Nota da 0.13.0-exp (gates, teste, rollback) |
+| `docs/release/fix24-linha-espessura-e-comprimento.md` | Nota da 0.13.1-exp (3,5 u/121 u, gates, teste) |
+| `docs/release/f9-controle-linha.md` | Nota histórica da 0.13.0-exp |
 | `docs/conteudo-capitulos.md` | Inventário, propostas N1–N16, plano por capítulo |
 | `docs/release/fix23-capitulos-visuais-e-densidade.md` | Nota da 0.12.0 |
 | `docs/playtest-mvp01.md` | Roteiro/resultado do playtest original |
@@ -274,15 +286,15 @@ docs/
 
 ## 11. Aberto: decisões e dívidas
 
-### 11.1 Teste da 0.13.0-exp (gate imediato)
+### 11.1 Teste da 0.13.1-exp (gate imediato)
 
-O usuário vai testar a linha no celular e devolver o que **manter, ajustar ou eliminar**. Observar:
+O usuário vai testar a linha ajustada no celular e devolver o que **manter, ajustar ou eliminar**. Observar:
 
-1. **Desenho:** a linha lê no claro/escuro? O dedo cobre a bola? O comprimento 220 u é confortável?
+1. **Desenho:** a linha de 3,5 u + contorno de 3 u por lado lê no claro/escuro? O dedo cobre a bola? Os 121 u são confortáveis?
 2. **Direção:** o espelho sai como esperado? O cone de 20° incomoda?
 3. **Força:** a altura é previsível? O fundo continua sendo o grande golpe? O bônus de entrada parece justo?
 4. **Ritmo:** desenhar a cada chute é ritmo ou trabalho? O consumo no primeiro acerto resolve o quique?
-5. **Centro/medalha:** o contador de perfects no modo linha faz sentido? O ouro por centro é justo?
+5. **Centro/medalha:** o contador de perfects no modo linha faz sentido? O centro de ~13,3 u é alcançável? O ouro por centro é justo?
 6. **Sistemas:** Sweet fora, Saver filtrado, Aimed por toque e linha limpa ao abrir — o que fica?
 7. **Modo:** o toggle no título/pause é descoberto? O modo toque continua intacto?
 8. **Capítulos/medalha:** o progresso e as medalhas continuam legíveis no modo linha?
@@ -295,7 +307,7 @@ O usuário vai testar a linha no celular e devolver o que **manter, ajustar ou e
 - `[CONFIRMAR]` Streak Saver no modo linha: filtrar (default) ou redesenhar o efeito?
 - `[CONFIRMAR]` Sweet Spot no modo linha: não spawnar (default) ou adaptar para o centro da medalha?
 - `[CONFIRMAR]` Limpar a linha ao abrir o Aimed (default) ou mantê-la durante a mira?
-- `[CONFIRMAR]` Comprimento 220, espessura 10, cone 20°, bônus de entrada 12%, centro 22%.
+- `[CONFIRMAR]` Comprimento 121, espessura 3,5 (com contorno de 3 u/lado), cone 20°, bônus de entrada 12%, centro 22% (~13,3 u).
 - `[TESTE]` A linha fixa na tela + consumo resolve o feel? O jogador quer o comprimento maior/menor?
 - `[A DEFINIR]` Tema/mundo e direção de arte final; áudio/música final; layout desktop.
 - `[A DEFINIR]` N15 desafio diário e N16 skins — só depois do teste.
@@ -347,15 +359,15 @@ O usuário vai testar a linha no celular e devolver o que **manter, ajustar ou e
 ```text
 Você é o agente de implementação do Keepie-Uppie, um arcade HTML5 vertical em Phaser 3 + TypeScript + Vite, no diretório /mnt/SSD-Secundario/Nextcloud/5-GameProjects/5-keepie-uppie.
 
-A build atual é a 0.13.0-exp (F9, código 1195779), publicada em https://rigato.github.io/keepie-uppie/. A F9 entrega o experimento de controle por linha: o jogador desenha uma linha na tela e a bola é chutada ao cair contra ela; o build abre em LINHA e o toggle no título/pausa volta para TOQUE. O modo toque é o jogo aprovado da 0.12.0 e o fallback. A rodada de ajustes da 0.12.0 está pausada por este experimento. Está aguardando o teste do usuário no celular.
+A build atual é a 0.13.1-exp (F9 + fix24, código 8685b72), publicada em https://rigato.github.io/keepie-uppie/. A F9 entrega o experimento de controle por linha: o jogador desenha uma linha na tela e a bola é chutada ao cair contra ela; o build abre em LINHA e o toggle no título/pausa volta para TOQUE. O fix24 deixou a linha com 3,5 u de espessura e 121 u de comprimento máximo. O modo toque é o jogo aprovado da 0.12.0 e o fallback. A rodada de ajustes da 0.12.0 está pausada por este experimento. Está aguardando o teste do usuário no celular.
 
 Antes de qualquer coisa:
-1. Leia AGENTS.md, docs/handoff-v3.1.md, docs/gdd-keepie-uppie.md (v1.12), docs/plano-controle-linha.md e docs/release/f9-controle-linha.md.
-2. Rode git log --oneline -5, git status, npm ci, npm run typecheck e npm test (293 testes / 20 arquivos). Confira o rótulo F9 · 0.13.0-exp · <sha> · LINHA.
+1. Leia AGENTS.md, docs/handoff-v3.1.md, docs/gdd-keepie-uppie.md (v1.13), docs/plano-controle-linha.md, docs/release/fix24-linha-espessura-e-comprimento.md e docs/release/f9-controle-linha.md.
+2. Rode git log --oneline -5, git status, npm ci, npm run typecheck e npm test (293 testes / 20 arquivos). Confira o rótulo F9 · 0.13.1-exp · <sha> · LINHA.
 3. Não refaça as decisões aprovadas do toque (capítulos B, argolas removidas, Aimed dois estágios/3 s, teto 3300, Chutão 3025). Não feche decisão de design: registre [CONFIRMAR]/[A DEFINIR].
 4. Siga a convenção Fase/Lote/Bloco e o contrato de entrega do AGENTS.md (commit + push ao concluir; main sempre jogável).
 5. Subagentes: use o modelo definido no AGENTS.md salvo instrução explícita do usuário em contrário.
-6. O primeiro passo é perguntar ao usuário pelo teste da linha no celular (manter/ajustar/eliminar) e transformar em F10; não comece features novas antes do feedback.
+6. O primeiro passo é perguntar ao usuário pelo teste da linha ajustada no celular (manter/ajustar/eliminar) e transformar em F10; não comece features novas antes do feedback.
 
 Quando for implementar, mantenha os números de gameplay em src/game/tuning.ts (linha em TUNING.line), a lógica pura em src/core/ com testes, e documente cada correção em docs/release/ com versão e SHA. Não crie tag nem GitHub Release antes de teste humano e aprovação.
 ```
@@ -365,6 +377,8 @@ Quando for implementar, mantenha os números de gameplay em src/game/tuning.ts (
 ## 15. Histórico recente (referência)
 
 ```text
+8685b72 fix(0.13.1-exp): linha mais fina e curta (fix24)
+c669c59 docs(0.13.0-exp): nota da F9, GDD v1.12 e handoff v3.1
 1195779 feat(0.13.0-exp): controle por linha (experimento F9)
 4deca9b docs(handoff): estado da 0.12.0 e proximos passos
 23993e1 feat(0.12.0): capitulos, identidade visual, densidade e elementos novos
