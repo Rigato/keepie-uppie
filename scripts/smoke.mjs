@@ -58,10 +58,12 @@ let halted = false
 let page
 let browser
 
-function buildUrl() {
+function buildUrl(control) {
   const url = new URL(BASE_URL)
   url.searchParams.set('debug', '1')
   url.searchParams.set('resetSave', '1')
+  // O build experimental abre em linha; o fluxo de toque força o fallback.
+  url.searchParams.set('control', control)
   return url.toString()
 }
 
@@ -115,16 +117,26 @@ function readPlayState() {
     const canvas = document.querySelector('#game-root canvas')
     const rect = canvas?.getBoundingClientRect()
     const ball = scene.ball
+    const lineInput = scene.lineInput
+    const segment = lineInput?.getSegment?.() ?? null
 
     return {
       active: scene.scene?.isActive?.() === true,
       started: scene.started === true,
       dead: scene.dead === true,
       retryReady: scene.retryReady === true,
+      controlScheme: scene.controlScheme ?? null,
       ball:
         ball && Number.isFinite(ball.x) && Number.isFinite(ball.y)
           ? { x: ball.x, y: ball.y, vx: ball.vx, vy: ball.vy, r: ball.r }
           : null,
+      line: {
+        hasLine: lineInput?.hasLine?.() === true,
+        active: lineInput?.isActive?.() === true,
+        drawing: lineInput?.isDrawing?.() === true,
+        segment: segment ? { ...segment } : null,
+        length: segment ? Math.hypot(segment.bx - segment.ax, segment.by - segment.ay) : 0,
+      },
       cameraY: Number.isFinite(scene.cameraY) ? scene.cameraY : 0,
       meters: Number.isFinite(scene.meters) ? scene.meters : 0,
       canvas:
@@ -139,9 +151,10 @@ function consoleErrorsHeader(count) {
   return count === 0 ? 'Erros de console (0)' : `Erros de console (${count})`
 }
 
-async function printSummary(url, consoleErrors) {
+async function printSummary(urls, consoleErrors) {
+  const list = Array.isArray(urls) ? urls : [urls]
   console.log('')
-  console.log(`Keepie-Uppie smoke · ${url}`)
+  console.log(`Keepie-Uppie smoke · ${list.join('  ·  ')}`)
   console.log(`Chromium: ${CHROME_PATH} · viewport ${VIEWPORT.width}x${VIEWPORT.height} @${DEVICE_SCALE_FACTOR}x`)
   console.log('')
 
@@ -166,7 +179,9 @@ async function printSummary(url, consoleErrors) {
 }
 
 async function main() {
-  const url = buildUrl()
+  const tapUrl = buildUrl('tap')
+  const lineUrl = buildUrl('line')
+  let url = tapUrl
   const consoleErrors = []
 
   if (!existsSync(CHROME_PATH)) {
@@ -190,14 +205,18 @@ async function main() {
       viewport: VIEWPORT,
       deviceScaleFactor: DEVICE_SCALE_FACTOR,
     })
+    // Cada fluxo usa uma página própria: o build abre em linha, então o
+    // cenário de toque precisa do override ?control=tap.
+    const attach = (target) => {
+      target.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(`console: ${message.text()}`)
+      })
+      target.on('pageerror', (error) => {
+        consoleErrors.push(`pageerror: ${error.stack || error.message}`)
+      })
+    }
     page = await context.newPage()
-
-    page.on('console', (message) => {
-      if (message.type() === 'error') consoleErrors.push(`console: ${message.text()}`)
-    })
-    page.on('pageerror', (error) => {
-      consoleErrors.push(`pageerror: ${error.stack || error.message}`)
-    })
+    attach(page)
 
     let playState
 
@@ -289,7 +308,8 @@ async function main() {
 
     await runStep('Título: primeiro toque', async () => {
       const x = Math.round(VIEWPORT.width / 2)
-      const y = Math.round(VIEWPORT.height * 0.7)
+      // 0.74 fica abaixo da zona do toggle de controle (661–771 em y de mundo).
+      const y = Math.round(VIEWPORT.height * 0.74)
       await page.mouse.click(x, y)
       await sleep(TIMEOUT.titleTap)
       return `toque em (${x}, ${y}) · aguardado ${TIMEOUT.titleTap} ms`
@@ -1001,7 +1021,112 @@ async function main() {
       return 'nenhum pageerror ou console.error'
     })
 
-    const ok = await printSummary(url, consoleErrors)
+    // ------------------------------------------------------------------
+    // Fluxo linha (F9): página nova, build experimental. Só prova o caminho
+    // desenho → colisão → chute → consumo; loja/estamina já estão no toque.
+    // ------------------------------------------------------------------
+    const errorsBeforeLine = consoleErrors.length
+    await page.close()
+    page = await context.newPage()
+    attach(page)
+    halted = false
+    url = lineUrl
+    playState = undefined
+
+    await runStep('Linha: boot no modo experimental', async () => {
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: TIMEOUT.boot })
+      await page.waitForSelector('#game-root canvas', { state: 'visible', timeout: TIMEOUT.boot })
+      await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            const title = game?.scene?.getScene('Title')
+            return title?.scene?.isActive?.() === true &&
+              game?.registry?.get('controlScheme') === 'line'
+              ? true
+              : null
+          }),
+        { timeout: TIMEOUT.boot, label: 'Title ativo com controlScheme=line' },
+      )
+      return 'Title ativo · registry controlScheme=line'
+    })
+
+    await runStep('Linha: título inicia a Play', async () => {
+      // O título bloqueia input por 320 ms ao nascer; sem isso o clique cai
+      // no lock e a run nunca abre.
+      await sleep(400)
+      const x = Math.round(VIEWPORT.width / 2)
+      const y = Math.round(VIEWPORT.height * 0.74)
+      await page.mouse.click(x, y)
+      playState = await poll(
+        async () => {
+          const state = await readPlayState()
+          return state?.active && state.ball && state.controlScheme === 'line' ? state : null
+        },
+        { timeout: TIMEOUT.play, interval: 40, label: 'Play ativa no modo linha' },
+      )
+      return `Play ativa · bola em (${playState.ball.x.toFixed(0)}, ${playState.ball.y.toFixed(0)})`
+    })
+
+    await runStep('Linha: desenho, colisão e chute', async () => {
+      const falling = await poll(
+        async () => {
+          const state = await readPlayState()
+          if (!state?.active || !state.ball || state.dead || state.started) return null
+          return state.ball.vy > 0 ? state : null
+        },
+        { timeout: TIMEOUT.falling, interval: 25, label: 'bola em queda no modo linha' },
+      )
+      const canvas = falling.canvas
+      if (!canvas) throw new Error('canvas sem tamanho para desenhar a linha')
+
+      // A linha vive em coordenadas de tela: converte mundo → CSS pelo canvas.
+      const toCss = (sx, sy) => ({
+        x: canvas.left + (sx / WORLD_WIDTH) * canvas.width,
+        y: canvas.top + (sy / WORLD_HEIGHT) * canvas.height,
+      })
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+      const ballScreenX = falling.ball.x
+      const ballScreenY = falling.ball.y - falling.cameraY
+      const half = 100 // ~200 u de comprimento, centrada na bola
+      const lineY = clamp(ballScreenY + 100, 12, WORLD_HEIGHT - 12)
+      const from = toCss(clamp(ballScreenX - half, 12, WORLD_WIDTH - 12), lineY)
+      const to = toCss(clamp(ballScreenX + half, 12, WORLD_WIDTH - 12), lineY)
+
+      // Arrasto real: pointerdown → moves → pointerup. A linha fica ativa
+      // ainda durante o arrasto, então a bola pode acertar antes do release.
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
+      await page.mouse.move(to.x, to.y, { steps: 10 })
+      await page.mouse.up()
+
+      const kicked = await poll(
+        async () => {
+          const state = await readPlayState()
+          return state?.started && state.ball && state.ball.vy < 0 ? state : null
+        },
+        { timeout: 2_500, interval: 25, label: 'chute de linha (started + vy < 0)' },
+      )
+      if (kicked.line.hasLine) throw new Error('a linha não foi consumida no acerto')
+      if (kicked.controlScheme !== 'line') throw new Error('esquema mudou durante a run')
+
+      return (
+        `linha desenhada ~${half * 2} u · ` +
+        `vy ${falling.ball.vy.toFixed(0)} → ${kicked.ball.vy.toFixed(0)} u/s · ` +
+        `hasLine=${kicked.line.hasLine}`
+      )
+    })
+
+    await runStep('Linha: console sem erros', async () => {
+      await sleep(TIMEOUT.settle)
+      const errors = consoleErrors.slice(errorsBeforeLine)
+      if (errors.length > 0) {
+        throw new Error(`${errors.length} erro(s) de console/pageerror no fluxo linha`)
+      }
+      return 'nenhum pageerror ou console.error no fluxo linha'
+    })
+
+    const ok = await printSummary([tapUrl, lineUrl], consoleErrors)
 
     if (!ok) {
       try {

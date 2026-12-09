@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyInventory } from '../src/core/consumables'
+import { DEFAULT_CONTROL_SCHEME } from '../src/core/control-scheme'
 import type { PlatformStorage } from '../src/platform/types'
 import {
   DEFAULT_SAVE,
@@ -44,6 +45,12 @@ describe('SaveStore', () => {
     }
     await store.save({ ...save, loadout: [...save.loadout] })
     expect(await store.load()).toEqual({ ...save, loadout: [...save.loadout] })
+  })
+
+  it('faz roundtrip da preferência de controle', async () => {
+    const store = new SaveStore(new MemoryStorage())
+    await store.save({ ...createDefaultSave(), controlScheme: 'tap' })
+    expect((await store.load()).controlScheme).toBe('tap')
   })
 
   it('ignora save corrompido e começa do zero', async () => {
@@ -122,6 +129,41 @@ describe('sanitizeSave', () => {
     // chutao tem posse e entra; net foi clampado para 0 e sai; magnet entra;
     // 'unknown'/'hacked' e a repetição de chutao são descartados.
     expect(save.loadout).toEqual(['chutao', 'magnet'])
+  })
+
+  it('save antigo sem controlScheme ganha o default sem perder progresso', () => {
+    const save = sanitizeSave({
+      version: 1,
+      bestMeters: 640,
+      totalCoins: 77,
+      muted: true,
+      inventory: { net: 2, magnet: 1, chutao: 0, streak: 1 },
+      loadout: ['net', 'magnet'],
+      chapters: { '2': { bestMeters: 310, medal: 'silver' } },
+    })
+    expect(save.controlScheme).toBe(DEFAULT_CONTROL_SCHEME)
+    expect(save.bestMeters).toBe(640)
+    expect(save.totalCoins).toBe(77)
+    expect(save.muted).toBe(true)
+    expect(save.inventory).toEqual({ net: 2, magnet: 1, chutao: 0, streak: 1 })
+    expect(save.loadout).toEqual(['net', 'magnet'])
+    expect(save.chapters).toEqual({ '2': { bestMeters: 310, medal: 'silver' } })
+  })
+
+  it('preserva tap/line explícitos e troca valores inválidos pelo default', () => {
+    expect(sanitizeSave({ controlScheme: 'tap' }).controlScheme).toBe('tap')
+    expect(sanitizeSave({ controlScheme: 'line' }).controlScheme).toBe('line')
+    expect(sanitizeSave({ controlScheme: 'LINE' }).controlScheme).toBe(
+      DEFAULT_CONTROL_SCHEME,
+    )
+    expect(sanitizeSave({ controlScheme: 7 }).controlScheme).toBe(
+      DEFAULT_CONTROL_SCHEME,
+    )
+  })
+
+  it('save novo e reset usam o default do experimento', () => {
+    expect(createDefaultSave().controlScheme).toBe(DEFAULT_CONTROL_SCHEME)
+    expect(DEFAULT_SAVE.controlScheme).toBe(DEFAULT_CONTROL_SCHEME)
   })
 
   it('não compartilha o inventário do DEFAULT_SAVE entre saves', () => {

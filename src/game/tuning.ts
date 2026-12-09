@@ -156,6 +156,43 @@ export const TUNING = {
     ringRadius: 75,
   },
 
+  /**
+   * Controle por linha (experimento 0.13.0-exp). A linha vive em coordenadas de
+   * tela e é desenhada com o dedo/mouse; a bola colide com ela pela posição
+   * visual. Todos os números são `[TESTE]`: ponto de partida do protótipo,
+   * sujeitos à calibração depois do teste no celular.
+   */
+  line: {
+    /** Comprimento máximo do arrasto, em u. [TESTE] */
+    maxLength: 220,
+    /** Abaixo disto a linha não é ativa (não colide). [TESTE] */
+    minLength: 20,
+    /** Espessura da linha, somada ao raio visual da bola na colisão. [TESTE] */
+    thickness: 10,
+    /** Janela do acerto central, como fração da metade do comprimento. [TESTE] */
+    centerWindow: 0.22,
+    /** Cone mínimo da saída acima da horizontal, em graus. [TESTE] */
+    upwardMinDeg: 20,
+    /** Piso da curva de altura, em u/s. [TESTE] */
+    minSpeed: 500,
+    /** Teto da curva-base (satura em `deepStartFrac`), em u/s. [TESTE] */
+    maxSpeed: 2200,
+    /** Expoente da curva-base (<1). [TESTE] */
+    powerCurve: 0.7,
+    /** Fração da altura da tela onde começa o boost profundo. [TESTE] */
+    deepStartFrac: 0.8,
+    /** Velocidade extra no fundo da tela, em u/s. [TESTE] */
+    deepBonus: 400,
+    /** Expoente do boost profundo (>1): ganho marginal crescente. [TESTE] */
+    deepPowerCurve: 1.3,
+    /** Velocidade de entrada que satura o bônus, em u/s. [TESTE] */
+    incomingRefSpeed: 1200,
+    /** Bônus máximo pela velocidade de entrada (fração). [TESTE] */
+    incomingBonus: 0.12,
+    /** Teto final da velocidade de saída, em u/s. [TESTE] */
+    maxSpeedCap: 3000,
+  },
+
   camera: {
     /**
      * Linha de espera da catraca: a bola pode subir visivelmente até esta

@@ -1,3 +1,5 @@
+import { DEFAULT_CONTROL_SCHEME, type ControlScheme } from '../core/control-scheme'
+
 /**
  * Estado mutável lido pelo overlay de debug. Atualizado em lugar (sem alocação por frame).
  * Só existe quando `?debug=1`; o gameplay pode escrever sem custo perceptível.
@@ -21,6 +23,15 @@ export interface DebugState {
   stamina: number
   staminaExhausted: boolean
   kickBoost: number
+  /** Esquema vigente e estado da linha (experimento F9). */
+  controlScheme: ControlScheme
+  lineActive: boolean
+  /** Comprimento da linha desenhada, em u de tela. */
+  lineLength: number
+  /** Ângulo da linha em graus (0 = horizontal, sentido de A para B). */
+  lineAngle: number
+  /** Força do último chute de linha, em % (0 quando ainda não houve). */
+  linePower: number
   extra: string
 }
 
@@ -41,5 +52,10 @@ export const DEBUG_STATE: DebugState = {
   stamina: 100,
   staminaExhausted: false,
   kickBoost: 0,
+  controlScheme: DEFAULT_CONTROL_SCHEME,
+  lineActive: false,
+  lineLength: 0,
+  lineAngle: 0,
+  linePower: 0,
   extra: '',
 }

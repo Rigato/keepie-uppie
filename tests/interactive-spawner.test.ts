@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { buildCoinOffsets, type CoinPatternId } from '../src/core/coin-patterns'
 import { sampleAnchors, smoothstep } from '../src/core/math'
-import { InteractiveSpawner, interactiveRect } from '../src/core/interactive-spawner'
+import {
+  InteractiveSpawner,
+  interactiveRect,
+  type InteractiveSpawnOptions,
+} from '../src/core/interactive-spawner'
 import { overlaps } from '../src/core/spawn-layout'
 import { TUNING } from '../src/game/tuning'
 import type { InteractiveKind, InteractiveSpawn } from '../src/game/contracts'
@@ -32,6 +36,25 @@ function runTracked(spawner: InteractiveSpawner, upToMeters: number): Tracked[] 
     for (const spec of spawner.update({ cameraTop, meters })) {
       out.push({ spec, meters, cameraTop })
     }
+  }
+  return out
+}
+
+/** Mesma varredura de `run`, mas passando opções por run (modo linha). */
+function runWithOptions(
+  spawner: InteractiveSpawner,
+  upToMeters: number,
+  options: InteractiveSpawnOptions,
+): InteractiveSpawn[] {
+  const out: InteractiveSpawn[] = []
+  for (let meters = 0; meters <= upToMeters; meters += 4) {
+    out.push(
+      ...spawner.update(
+        { cameraTop: -meters * TUNING.physics.pxPerMeter, meters },
+        [],
+        options,
+      ),
+    )
   }
   return out
 }
@@ -268,6 +291,38 @@ describe('InteractiveSpawner', () => {
     expect(count('coin')).toBeGreaterThan(count('pickupFeather'))
     expect(count('spring')).toBeGreaterThan(count('pickupFeather'))
     expect(count('pickupMagnet')).toBeGreaterThanOrEqual(count('pickupFeather'))
+  })
+
+  it('modo linha não spawna Sweet Spot e renormaliza os demais pesos', () => {
+    let sweetNoModoToque = 0
+    let totalToque = 0
+    let totalLinha = 0
+    const pickupsLinha = new Set<InteractiveKind>()
+
+    for (const seed of [1, 2, 3, 17, 63, 64, 1234]) {
+      const toque = runWithOptions(new InteractiveSpawner(seed), 3000, {})
+      const linha = runWithOptions(new InteractiveSpawner(seed), 3000, { allowSweet: false })
+      sweetNoModoToque += toque.filter((spec) => spec.kind === 'pickupSweet').length
+      totalToque += toque.length
+      totalLinha += linha.length
+      for (const spec of linha) {
+        expect(spec.kind, `pickupSweet vazou com allowSweet:false (seed ${seed})`).not.toBe(
+          'pickupSweet',
+        )
+        pickupsLinha.add(spec.kind)
+      }
+    }
+
+    // O teste só prova alguma coisa se o Sweet aparecer no modo toque.
+    expect(sweetNoModoToque).toBeGreaterThan(0)
+    expect(totalLinha).toBeGreaterThan(0)
+    // Renormalizar não esvazia a fila nem a multiplica: os outros itens seguem
+    // nascendo na mesma ordem de grandeza.
+    expect(totalLinha).toBeGreaterThanOrEqual(totalToque * 0.7)
+    expect(totalLinha).toBeLessThanOrEqual(totalToque * 1.3)
+    expect(pickupsLinha.has('coin')).toBe(true)
+    expect(pickupsLinha.has('spring')).toBe(true)
+    expect(pickupsLinha.has('pickupMagnet')).toBe(true)
   })
 
   it('passo dos interativos é suave (0/500/1000/2000 m)', () => {

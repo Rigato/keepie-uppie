@@ -31,6 +31,15 @@ export interface InteractiveSpawnInput {
   meters: number
 }
 
+/**
+ * Ajustes por run. `allowSweet=false` remove o Ponto Doce do sorteio (modo
+ * linha): o peso vai a zero e o total é renormalizado; `MIN_METERS` dos demais
+ * powerups continua valendo.
+ */
+export interface InteractiveSpawnOptions {
+  allowSweet?: boolean
+}
+
 /** Alguns powerups só entram depois que o jogador aprendeu o básico. */
 const MIN_METERS: Partial<Record<InteractiveKind, number>> = {
   pickupAimed: 300,
@@ -105,13 +114,22 @@ export class InteractiveSpawner {
     this.nextSetId = 1
   }
 
-  /** `occupied` inclui os vivos e os já aceitos no frame; lotes não se sobrepõem. */
-  update(input: InteractiveSpawnInput, occupied: readonly SpawnRect[] = []): InteractiveSpawn[] {
+  /**
+   * `occupied` inclui os vivos e os já aceitos no frame; lotes não se sobrepõem.
+   * `options.allowSweet=false` é usado no modo linha, onde o Ponto Doce não
+   * faz sentido (não há Perfect de toque).
+   */
+  update(
+    input: InteractiveSpawnInput,
+    occupied: readonly SpawnRect[] = [],
+    options: InteractiveSpawnOptions = {},
+  ): InteractiveSpawn[] {
     const out: InteractiveSpawn[] = []
     const local = [...occupied]
+    const allowSweet = options.allowSweet !== false
     let guard = 0
     while (input.meters >= this.nextAt && guard < TUNING.interactive.maxPerUpdate) {
-      const specs = this.make(input, local)
+      const specs = this.make(input, local, allowSweet)
       for (const spec of specs) {
         out.push(spec)
         local.push(interactiveRect(spec))
@@ -128,18 +146,25 @@ export class InteractiveSpawner {
     return lerp(TUNING.interactive.startStepMeters, TUNING.interactive.minStepMeters, t)
   }
 
-  /** Moeda tem peso variável; os demais são fixos e o total é normalizado. */
-  private pickKind(meters: number): InteractiveKind {
-    const weights = [
-      sampleAnchors(COIN_SERIES, meters),
-      ...TUNING.interactive.weights,
-    ]
+  /**
+   * Moeda tem peso variável; os demais são fixos e o total é renormalizado.
+   * Com `allowSweet=false` o peso do Ponto Doce vira zero — a faixa some do
+   * sorteio sem mudar os limites de altitude dos outros powerups.
+   */
+  private pickKind(meters: number, allowSweet = true): InteractiveKind {
+    const weights = KIND_ORDER.map((kind, index) => {
+      if (index === 0) return sampleAnchors(COIN_SERIES, meters)
+      const weight = TUNING.interactive.weights[index - 1] ?? 0
+      return kind === 'pickupSweet' && !allowSweet ? 0 : weight
+    })
     const total = weights.reduce<number>((sum, weight) => sum + weight, 0)
     // Repete algumas vezes para não sortear um item bloqueado por altitude.
     for (let attempt = 0; attempt < 4; attempt += 1) {
       let roll = this.rng() * total
       for (let i = 0; i < KIND_ORDER.length; i += 1) {
-        roll -= weights[i] ?? 0
+        const weight = weights[i] ?? 0
+        if (weight <= 0) continue
+        roll -= weight
         if (roll <= 0) {
           const kind = KIND_ORDER[i] ?? 'coin'
           if (meters >= minMetersFor(kind)) return kind
@@ -180,8 +205,12 @@ export class InteractiveSpawner {
     }
   }
 
-  private make(input: InteractiveSpawnInput, occupied: readonly SpawnRect[]): InteractiveSpawn[] {
-    const kind = this.pickKind(input.meters)
+  private make(
+    input: InteractiveSpawnInput,
+    occupied: readonly SpawnRect[],
+    allowSweet: boolean,
+  ): InteractiveSpawn[] {
+    const kind = this.pickKind(input.meters, allowSweet)
     const variation = this.rng()
     const layout = { ...this.placement(), occupied }
 

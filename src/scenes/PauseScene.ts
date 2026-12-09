@@ -1,6 +1,13 @@
 import Phaser from 'phaser'
+import {
+  controlLabel,
+  DEFAULT_CONTROL_SCHEME,
+  resolveControlScheme,
+  type ControlScheme,
+} from '../core/control-scheme'
 import { audio } from '../fx/audio'
 import { FONT_SANS } from '../game/config'
+import { gameEvents } from '../game/events'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 import { DEFAULT_SAVE, type SaveStore, type SaveV1 } from '../platform/storage'
@@ -19,6 +26,8 @@ class PauseButton {
   private readonly bg: Phaser.GameObjects.Graphics
   private readonly label: Phaser.GameObjects.Text
   private readonly border: number
+  /** Botões com rótulo longo (toggle de controle) podem alargar/encolher a fonte. */
+  private readonly width: number
   private hovered = false
 
   constructor(
@@ -28,14 +37,16 @@ class PauseButton {
     text: string,
     border: number,
     onClick: () => void,
+    options: { width?: number; fontSize?: number } = {},
   ) {
     this.border = border
+    this.width = options.width ?? BUTTON_WIDTH
     this.root = scene.add.container(x, y)
     this.bg = scene.add.graphics()
     this.label = scene.add
       .text(0, 0, text, {
         fontFamily: FONT_SANS,
-        fontSize: '18px',
+        fontSize: `${options.fontSize ?? 18}px`,
         color: CSS_PALETTE.ink,
         fontStyle: 'bold',
       })
@@ -43,7 +54,7 @@ class PauseButton {
       .setLetterSpacing(3)
 
     const hit = scene.add
-      .zone(0, 0, BUTTON_WIDTH, BUTTON_HEIGHT)
+      .zone(0, 0, this.width, BUTTON_HEIGHT)
       .setOrigin(0.5)
       .setInteractive({ useHandCursor: true })
 
@@ -79,18 +90,18 @@ class PauseButton {
 
   private draw(): void {
     const g = this.bg
-    const left = -BUTTON_WIDTH / 2
+    const left = -this.width / 2
     const top = -BUTTON_HEIGHT / 2
     g.clear()
 
     g.fillStyle(PALETTE.bgSoft, this.hovered ? 1 : 0.9)
-    g.fillRoundedRect(left, top, BUTTON_WIDTH, BUTTON_HEIGHT, BUTTON_RADIUS)
+    g.fillRoundedRect(left, top, this.width, BUTTON_HEIGHT, BUTTON_RADIUS)
 
     const border = this.hovered
       ? Phaser.Display.Color.IntegerToColor(this.border).brighten(28).color
       : this.border
     g.lineStyle(2, border, this.hovered ? 1 : 0.85)
-    g.strokeRoundedRect(left, top, BUTTON_WIDTH, BUTTON_HEIGHT, BUTTON_RADIUS)
+    g.strokeRoundedRect(left, top, this.width, BUTTON_HEIGHT, BUTTON_RADIUS)
   }
 }
 
@@ -101,6 +112,8 @@ class PauseButton {
  */
 export class PauseScene extends Phaser.Scene {
   private muteButton?: PauseButton
+  private controlButton?: PauseButton
+  private controlScheme: ControlScheme = DEFAULT_CONTROL_SCHEME
   private closing = false
 
   constructor() {
@@ -135,8 +148,20 @@ export class PauseScene extends Phaser.Scene {
     )
     new PauseButton(this, width / 2, 672, 'RESTART', PALETTE.danger, () => this.restartGame())
 
+    const save = (this.registry.get('save') as SaveV1 | undefined) ?? DEFAULT_SAVE
+    this.controlScheme = resolveControlScheme(save.controlScheme)
+    this.controlButton = new PauseButton(
+      this,
+      width / 2,
+      758,
+      this.controlButtonText(this.controlScheme),
+      PALETTE.aimed,
+      () => this.toggleControl(),
+      { width: 360, fontSize: 14 },
+    )
+
     this.add
-      .text(width / 2, 770, 'ESC / P TO RESUME', {
+      .text(width / 2, 836, 'ESC / P TO RESUME', {
         fontFamily: FONT_SANS,
         fontSize: '12px',
         color: CSS_PALETTE.inkDim,
@@ -194,5 +219,36 @@ export class PauseScene extends Phaser.Scene {
 
   private syncMuteLabel(): void {
     this.muteButton?.setLabel(audio.isMuted() ? 'UNMUTE' : 'MUTE')
+  }
+
+  /** Rótulo do toggle: modo atual e aviso de que a linha é experimental. */
+  private controlButtonText(scheme: ControlScheme): string {
+    const experiment = scheme === 'line' ? ' · EXPERIMENTO' : ''
+    return `CONTROLE: ${controlLabel(scheme)}${experiment}`
+  }
+
+  /**
+   * Troca o esquema e persiste. O PlayScene aplica ao vivo ao retornar da
+   * pausa — o listener do evento entra no L4, este lote só emite o fato.
+   */
+  private toggleControl(): void {
+    try {
+      audio.play('ui')
+      const next: ControlScheme = this.controlScheme === 'line' ? 'tap' : 'line'
+      this.controlScheme = next
+
+      const save = (this.registry.get('save') as SaveV1 | undefined) ?? DEFAULT_SAVE
+      const updated: SaveV1 = { ...save, controlScheme: next }
+      this.registry.set('save', updated)
+      this.registry.set('controlScheme', next)
+      const store = this.registry.get('saveStore') as SaveStore | undefined
+      if (store) void store.save(updated)
+
+      this.controlButton?.setLabel(this.controlButtonText(next))
+      // O listener do PlayScene entra no L4; aqui só publicamos o fato.
+      gameEvents.emit('control-scheme', { scheme: next })
+    } catch {
+      // Áudio/save são acessórios: a pausa nunca quebra por causa do toggle.
+    }
   }
 }
