@@ -157,19 +157,25 @@ export const TUNING = {
   },
 
   /**
-   * Controle por linha (experimento 0.13.0-exp). A linha vive em coordenadas de
+   * Controle por linha (experimento 0.13.1-exp). A linha vive em coordenadas de
    * tela e é desenhada com o dedo/mouse; a bola colide com ela pela posição
    * visual. Todos os números são `[TESTE]`: ponto de partida do protótipo,
    * sujeitos à calibração depois do teste no celular.
    */
   line: {
-    /** Comprimento máximo do arrasto, em u. [TESTE] */
-    maxLength: 220,
+    /** Comprimento máximo do arrasto, em u (fix24: 220 → 121, −45%). [TESTE] */
+    maxLength: 121,
     /** Abaixo disto a linha não é ativa (não colide). [TESTE] */
     minLength: 20,
-    /** Espessura da linha, somada ao raio visual da bola na colisão. [TESTE] */
-    thickness: 10,
-    /** Janela do acerto central, como fração da metade do comprimento. [TESTE] */
+    /**
+     * Espessura do núcleo visual e da colisão, em u (fix24: 10 → 3,5, −65%).
+     * O contorno escuro do `LineInput` soma 3 u de cada lado para legibilidade.
+     */
+    thickness: 3.5,
+    /**
+     * Janela do acerto central, como fração da metade do comprimento. Com o
+     * máximo de 121 u, o alvo do centro fica em ~13,3 u. [TESTE]
+     */
     centerWindow: 0.22,
     /** Cone mínimo da saída acima da horizontal, em graus. [TESTE] */
     upwardMinDeg: 20,
