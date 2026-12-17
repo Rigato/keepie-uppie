@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Versão** | 1.11 — consolidado em 18/11/2026 · atualizado em 29/11/2026 (playtest respondido; capítulos B e 0.12.0 implementados) |
+| **Versão** | 1.14 — consolidado em 18/11/2026 · atualizado em 29/11/2026 (playtest respondido; capítulos B e 0.12.0 implementados) · atualizado em 17/12/2026 (rollback do experimento F9; 0.12.0/toque vigente) |
 | **Fontes** | `ideia-semente.md` (rounds 1–6) · `referencias-comparativas.md` · `propostas-gameplay.md` (curadas) |
-| **Status** | GDD do MVP1 com os ciclos 0.3–0.11.1. O zoom de conteúdo da 0.11.1 foi aprovado no teste no celular em 28/11/2026. O playtest formal foi respondido em 29/11/2026: o core foi aprovado; a progressão foi decidida (B — capítulos dentro da run) e a 0.12.0 implementou capítulos, identidades visuais, densidade e os elementos aprovados. **Aguardando teste no celular.** Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
+| **Status** | GDD do MVP1 com os ciclos 0.3–0.11.1. O zoom de conteúdo da 0.11.1 foi aprovado no teste no celular em 28/11/2026. O playtest formal foi respondido em 29/11/2026: o core foi aprovado; a progressão foi decidida (B — capítulos dentro da run) e a 0.12.0 implementou capítulos, identidades visuais, densidade e os elementos aprovados. O experimento F9 de controle por linha (0.13.0-exp/0.13.1-exp) foi testado e rejeitado pelo usuário em 17/12/2026; a build voltou à 0.12.0 (toque) e o experimento ficou arquivado no branch `experiment/controle-linha`. **Aguardando teste/ajustes da 0.12.0 no celular.** Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
 | **Regra central** | Todo número citado como "valor de TESTE" é ponto de partida de calibração, não decisão. |
 
 ---
@@ -358,3 +358,10 @@ O jogo tem um core aprovado e um problema de **estrutura**, não de conteúdo br
 - **Save:** capítulos com melhor altitude e melhor medalha; a tela de morte e o título mostram o progresso.
 - **Fora desta build:** desafio diário, skins, tema/arte final, música.
 - **Gate:** teste no celular; o usuário ajusta/elimina elementos antes da publicação.
+
+### 7.5 Histórico — experimento F9 de controle por linha (rejeitado em 17/12/2026)
+
+- **O que foi testado:** entre 09/12/2026 e 17/12/2026, as builds `0.13.0-exp` e `0.13.1-exp` trocaram o gesto de chute por uma linha desenhada na tela (direção espelhada em torno da linha, força por altura + entrada, sem Perfect, uma linha por chute; depois fix24 com espessura 3,5 u e comprimento máximo 121 u). O experimento está preservado no branch `experiment/controle-linha` (`4cbe7bc`) e em `docs/old/`.
+- **Veredito do usuário (17/12/2026):** voltar atrás para o **toque**. A linha tem suas vantagens (ex.: preparar uma superfície para bolas rápidas/laterais), mas é **mais contra-intuitiva**. O toque permanece o controle do jogo; futuras mecânicas devem **complementar o toque**, não substituí-lo.
+- **Consequência no design:** nenhuma mudança no controle base (3.1), nos pilares ou no design aprovado da 0.12.0. A `main` foi revertida para a árvore `4deca9b` (código `23993e1`, build `0.12.0-mvp1`); o GDD da F9 (v1.13) está em `docs/old/gdd-keepie-uppie-v1.13-linha.md` e as notas históricas em `docs/release/f9-controle-linha.md` e `docs/release/fix24-linha-espessura-e-comprimento.md`.
+- `[A DEFINIR]` Quais mecânicas futuras podem complementar o toque (a direção é complementar, não substituir). Nenhuma foi proposta/aprovada ainda.
