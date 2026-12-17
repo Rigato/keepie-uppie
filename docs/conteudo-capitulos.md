@@ -5,7 +5,7 @@
 | **Status** | Proposta de conteúdo; os itens novos aguardam aprovação do usuário |
 | **Data** | 29/11/2026 |
 | **Decisão de progressão** | **B — capítulos dentro da run**, endless preservado (29/11/2026) |
-| **Base** | GDD v1.10 · playtest 0.11.1 (`docs/playtest-mvp01.md`) |
+| **Base** | GDD v1.10 · playtest 0.11.1 (`docs/old/playtest-mvp01.md`) |
 
 ## 1. Decisões que este documento assume
 

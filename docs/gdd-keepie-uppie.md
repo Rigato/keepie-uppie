@@ -146,7 +146,7 @@ Modelo: **3 slots, sem duplicatas, com devolução ao pool**. Comprar adiciona a
 | **Power Kick** / Chutão | Ativável. Toque no ícone arma; o próximo chute válido sai a **3025 u/s** (2750 +10%, aprovado em 29/11/2026), mantendo o ângulo do ponto de toque; o Perfect soma +60 (3085, **acima** da mola em 2850 — `[TESTE]` de balanceamento). Whiff não dispara. | 100 |
 | **Streak Saver** / Salva-Streak | Ativável. Toque no ícone arma; o próximo whiff não quebra o streak. Não protege contra morte nem contra obstáculo. | 60 |
 
-**Decidido pelo usuário (25/11/2026):** a barra fica no canto inferior esquerdo e funciona no celular; a carga é gasta **na ativação** (não quando o efeito dispara); o Chutão é ativado e depois chutado. `[CONFIRMAR]` preços 125/75/100/60 (2,5× a tabela anterior, pedido do usuário em 25/11/2026), a regra de **uma carga por tipo por run** e a força da rede (1500 u/s / 180 u). A Safety Net foi decidida nos rounds 3–4; Magnet, Power Kick e Streak Saver entraram no Ciclo 0.4. O detalhamento de design e as alternativas estão em `docs/proposta-conteudo-0.3.md`.
+**Decidido pelo usuário (25/11/2026):** a barra fica no canto inferior esquerdo e funciona no celular; a carga é gasta **na ativação** (não quando o efeito dispara); o Chutão é ativado e depois chutado. `[CONFIRMAR]` preços 125/75/100/60 (2,5× a tabela anterior, pedido do usuário em 25/11/2026), a regra de **uma carga por tipo por run** e a força da rede (1500 u/s / 180 u). A Safety Net foi decidida nos rounds 3–4; Magnet, Power Kick e Streak Saver entraram no Ciclo 0.4. O detalhamento de design e as alternativas estão em `docs/old/proposta-conteudo-0.3.md`.
 
 ### 3.12 Estamina do jogador (0.6.0)
 **Problema:** tocar a bola assim que ela começa a cair, no topo da tela, dá um chute mínimo (500 u/s) que volta em ~0,77 s. Cada toque conta streak, então o jogador consegue encadear ~1,3 toques/s no topo, subindo o combo sem ganhar altitude. É um farm de streak/moedas, não uma rota.
@@ -221,7 +221,7 @@ Time-Warp · multiball · zero-G · câmera-creep (vira knob de tuning só no pl
 | Feel | damping lateral: `wallRestitution` 0.8 (quiques encadeados perdem 20% por parede) |
 | Economia | loja de consumíveis, inventário e loadout de 3 slots no save; compra no título e na tela de morte |
 | Consumíveis | Safety Net (rede), Magnet Start (ímã no primeiro toque), Power Kick/Chutão (primeiro chute a 2750) |
-| Docs | `docs/release/fix11-bola-damping-e-loja.md` · `docs/proposta-conteudo-0.3.md` |
+| Docs | `docs/release/fix11-bola-damping-e-loja.md` · `docs/old/proposta-conteudo-0.3.md` |
 
 ### Pós-MVP (decidido, aguardando o playtest)
 Save-AD · Time-Warp · biomas · multiball (se provar valor) · online (se merecer) · os itens do tier "Depois" da proposta 0.3 (Crosswind, Shutter, Midas, Volley, Biome, Daily Modifier), aprovados pelo usuário antes de entrar.
@@ -234,7 +234,7 @@ Save-AD · Time-Warp · biomas · multiball (se provar valor) · online (se mere
 | Powerups | Shield (12 s, 1 carga contra obstáculo) · Sweet Spot (10 s, Perfect ×1,8 e +90) |
 | Consumíveis | Magnet (15 s), Power Kick (próximo chute 2750), Streak Saver (próximo whiff), Safety Net (passiva) |
 | Loja | 4 cards compactos; BACK corrigido (sem reabrir a loja no release) |
-| Docs | `docs/release/fix12-ativaveis-e-conteudo.md` · `docs/proposta-conteudo-0.3.md` |
+| Docs | `docs/release/fix12-ativaveis-e-conteudo.md` · `docs/old/proposta-conteudo-0.3.md` |
 
 ### Ciclo 0.4.1 — rotação livre da bola (implementado)
 | Bloco | Conteúdo |
@@ -307,7 +307,7 @@ Save-AD · Time-Warp · biomas · multiball (se provar valor) · online (se mere
 
 ## 7. Playtest 0.11.1 — resultado e questões abertas (29/11/2026)
 
-As respostas completas estão em `docs/playtest-mvp01.md`. Escala 1–5:
+As respostas completas estão em `docs/old/playtest-mvp01.md`. Escala 1–5:
 
 | Pergunta | Nota |
 |---|---:|
