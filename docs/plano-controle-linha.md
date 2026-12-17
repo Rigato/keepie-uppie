@@ -1,14 +1,14 @@
-# Plano — Controle por linha (experimento 0.13.1-exp)
+# Plano — Controle por linha (experimento 0.13.0-exp)
 
 | | |
 |---|---|
 | **Documento** | Plano de implementação do controle alternativo por linha |
 | **Data** | 09/12/2026 |
 | **Base** | 0.12.0-mvp1 (código `23993e1`; docs `4deca9b`) |
-| **Status** | **F9 implementada e publicada (0.13.1-exp, com o ajuste fix24); aguardando teste no celular.** F10 calibra depois do teste. |
-| **Versão alvo** | `0.13.1-exp` (F9 + fix24) |
+| **Status** | **F9 implementada e publicada; aguardando teste no celular.** F10 calibra depois do teste. |
+| **Versão alvo** | `0.13.0-exp` (F9) |
 | **Rollback** | Flag `controlScheme`; modo toque intocado; sem tag/GitHub Release |
-| **Fonte de design** | `docs/gdd-keepie-uppie.md` v1.13 + este experimento |
+| **Fonte de design** | `docs/gdd-keepie-uppie.md` v1.12 + este experimento |
 
 Este documento é a fonte de verdade do experimento. Ele **não substitui** o GDD: registra a hipótese, as decisões do usuário, os defaults técnicos `[CONFIRMAR]`/`[TESTE]` e o plano de implementação. O modo toque continua sendo o jogo aprovado; o modo linha é um experimento que pode ser revertido.
 
@@ -93,7 +93,7 @@ Fórmula inicial `[TESTE]` (ver §5.4): a altura define a curva; a velocidade de
 
 ### 3.7 Outros defaults
 
-- Linha **reta**, ancorada no toque; comprimento mínimo 20 u, máximo 121 u `[TESTE]` (fix24: 220 → 121); espessura 3,5 u (fix24: 10 → 3,5; o contorno escuro soma 3 u por lado).
+- Linha **reta**, ancorada no toque; comprimento mínimo 20 u, máximo 220 u `[TESTE]`; espessura 10 u.
 - Só interage com **bola em queda** (`vy >= -apexTolerance`); bola subindo atravessa.
 - Só a bola interage; obstáculos, moedas, gols e pickups ignoram a linha.
 - Um ponteiro por vez; toques no pause/consumíveis/HUD não desenham; a linha anterior some no `pointerdown` de área de jogo.
@@ -191,7 +191,7 @@ src/game/tuning.ts           # bloco TUNING.line (aditivo; não alterar valores 
 src/platform/storage.ts      # SaveV1.controlScheme aditivo + sanitize
 src/main.ts                  # URL ?control= + registry
 src/game/features.ts         # override de controle (se necessário)
-src/game/build-info.ts       # F9 / 0.13.1-exp
+src/game/build-info.ts       # F9 / 0.13.0-exp
 src/scenes/PlayScene.ts      # integração do modo linha; tap path intocado
 src/scenes/TitleScene.ts     # instrução + toggle
 src/scenes/PauseScene.ts     # toggle
@@ -240,10 +240,10 @@ export interface LineKickResult extends KickResult {
 
 ```ts
 line: {
-  maxLength: 121,        // u (fix24: 220 → 121)
+  maxLength: 220,        // u
   minLength: 20,         // u
-  thickness: 3.5,        // u (fix24: 10 → 3,5; núcleo + colisão)
-  centerWindow: 0.22,    // fração da metade do comprimento (~13,3 u com 121)
+  thickness: 10,         // u
+  centerWindow: 0.22,    // fração da metade do comprimento
   upwardMinDeg: 20,      // cone mínimo acima da horizontal
   minSpeed: 500,         // u/s
   maxSpeed: 2200,        // u/s (curva-base satura no deepStartFrac)
@@ -257,7 +257,7 @@ line: {
 }
 ```
 
-Todos os números são `[TESTE]`; o tuning é a fonte única. O contorno visual do `LineInput` (`OUTLINE_PAD = 3`) não é tuning de colisão: fica para legibilidade.
+Todos os números são `[TESTE]`; o tuning é a fonte única.
 
 ### 5.5 Integração no `PlayScene`
 
@@ -300,14 +300,6 @@ Todos os números são `[TESTE]`; o tuning é a fonte única. O contorno visual 
 - Pacote: `keepie-uppie-v0.13.0-exp.zip` (3 arquivos, 1.357,5 KiB descompactado, 377,4 KiB zipado, maior path 25; SHA-256 na nota da F9). `release/` gitignored.
 - Ficou no protótipo e vai para a F10: calibração de comprimento/espessura/cone/bônus de entrada/centro; decisão sobre ouro no modo linha, Sweet Spot, Streak Saver, Aimed adaptado e cópia do HUD (“CENTER”); onboarding da linha; arte final.
 
-### 6.2 Ajuste fix24 — linha mais fina e curta (09/12/2026)
-
-- `TUNING.line.thickness` **10 → 3,5 u** (−65%) e `maxLength` **220 → 121 u** (−45%); `centerWindow` segue 0,22, com alvo central de ~13,3 u. O contorno escuro de 3 u por lado permanece.
-- Smoke do fluxo linha passou a desenhar **~100 u** (`half = 50`), centrado na bola; o passo reporta `linha desenhada ~100 u`.
-- `npm run typecheck` limpo; **293 testes em 20 arquivos**; build ok; smoke **18/18** (14 toque + 4 linha), zero console; verificação visual em 390×844 com a linha de 3,5 u legível; pacote `keepie-uppie-v0.13.1-exp.zip` (3 arquivos, 1.357,5 KiB descompactado, 377,4 KiB zipado, SHA-256 na nota fix24).
-- Efeito no centro: a janela de 0,22 passa de ~24,2 u (com 220) para ~13,3 u (com 121). Nenhum teste indicou quebra; fica `[TESTE]` no celular. `[CONFIRMAR]` se a espessura de 3,5 u + contorno é a leitura final ou se o contorno reduz junto na F10.
-- Nota: `docs/release/fix24-linha-espessura-e-comprimento.md`. A nota da F9 (`f9-controle-linha.md`) permanece histórica da 0.13.0.
-
 
 ### F10 — calibração pós-teste
 
@@ -326,7 +318,7 @@ Todos os números são `[TESTE]`; o tuning é a fonte única. O contorno visual 
   - um commit força `tap` como default/resolução (a preferência salva `line` é ignorada), ou reverte o merge;
   - o código da linha pode ficar dormente atrás da flag;
   - nenhum save/progresso é perdido; nenhuma tag/release foi criada.
-- Build label: `F9 · 0.13.1-exp · <sha> · LINHA` (ou `TOQUE`).
+- Build label: `F9 · 0.13.0-exp · <sha> · LINHA` (ou `TOQUE`).
 - Não criar tag nem GitHub Release antes da aprovação humana.
 
 ---
@@ -351,7 +343,7 @@ Todos os números são `[TESTE]`; o tuning é a fonte única. O contorno visual 
 7. **Sem Perfect**: ouro via centro é um default; se o teste mostrar que confunde, decidir na F10.
 8. **Streak Saver/Sweet Spot**: itens da loja sem efeito no modo linha; a UI precisa deixar isso claro ou filtrar.
 9. **Input**: pausa/consumíveis/HUD; multi-touch; Aimed no toque da bola; limpar a linha ao abrir o Aimed.
-10. **Legibilidade**: a linha de 3,5 u depende do contorno escuro de 3 u por lado; conferir no celular se lê no claro/escuro sem cobrir a bola/obstáculos. Arte final `[A DEFINIR]`.
+10. **Legibilidade**: a linha precisa ler no claro e no escuro, sem cobrir a bola/obstáculos; arte final `[A DEFINIR]`.
 11. **E2E**: `scripts/smoke.mjs` depende de `?debug=1` e dos campos; o cenário line precisa ser robusto à posição da bola.
 12. **Docs-only**: commits de docs mudam o SHA do rótulo; o código do protótipo é o commit do L4/L5.
 
@@ -359,7 +351,7 @@ Todos os números são `[TESTE]`; o tuning é a fonte única. O contorno visual 
 
 ## 10. Critérios de aceite (blocos)
 
-- **B1 — Modo e rollback:** `controlScheme` salvo/consultado; `?control=` funciona; toggle título/pause; tap mode com 293 testes e smoke 14/14; sem regressão no toque.
+- **B1 — Modo e rollback:** `controlScheme` salvo/consultado; `?control=` funciona; toggle título/pause; tap mode com 237+ testes e smoke 14/14; sem regressão no toque.
 - **B2 — Linha:** uma por vez; comprimento; ativa durante o arrasto; persiste após soltar; nova apaga a anterior; consome no acerto; limpa na morte/retry; HUD não desenha.
 - **B3 — Chute:** colisão swept; só bola em queda; espelho; cone mínimo; força por altura + entrada; deep zone; sem Perfect; centro/medalha; Chutão/estamina.
 - **B4 — Sistemas:** Aimed por toque; Sweet Spot fora do modo linha; Streak Saver filtrado; streak a cada acerto; capítulos/medalhas sem quebrar; debug.
@@ -373,7 +365,7 @@ Todos os números são `[TESTE]`; o tuning é a fonte única. O contorno visual 
 - `[CONFIRMAR]` Streak Saver no modo linha: filtrar do loadout (default) ou redesenhar o efeito?
 - `[CONFIRMAR]` Sweet Spot no modo linha: não spawnar (default) ou adaptar para ampliar o centro da medalha?
 - `[CONFIRMAR]` Limpar a linha ao abrir o Aimed (default) ou mantê-la durante a mira?
-- `[TESTE]` Comprimento 121 (fix24: 220 → 121), espessura 3,5 (fix24: 10 → 3,5), cone 20°, bônus de entrada 12%, centro 22% (~13,3 u com o novo máximo).
+- `[TESTE]` Comprimento 220, espessura 10, cone 20°, bônus de entrada 12%, centro 22%.
 - `[TESTE]` A linha fixa na tela + consumo resolve o feel? O jogador quer o comprimento maior/menor?
 - `[A DEFINIR]` Se a linha for aprovada: substitui o toque ou vira opção permanente? Atualização do pilar 1 do GDD.
 - `[A DEFINIR]` Arte/UI final da linha e cópia do HUD (“CENTER” vs “PERFECT”).

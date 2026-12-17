@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Versão** | 1.13 — consolidado em 18/11/2026 · atualizado em 09/12/2026 (experimento F9 de controle por linha na 0.13.1-exp; fix24 na espessura/comprimento; aguardando teste no celular) |
+| **Versão** | 1.12 — consolidado em 18/11/2026 · atualizado em 09/12/2026 (experimento F9 de controle por linha na 0.13.0-exp; aguardando teste no celular) |
 | **Fontes** | `ideia-semente.md` (rounds 1–6) · `referencias-comparativas.md` · `propostas-gameplay.md` (curadas) |
-| **Status** | GDD do MVP1 com os ciclos 0.3–0.11.1. O zoom de conteúdo da 0.11.1 foi aprovado no teste no celular em 28/11/2026. O playtest formal foi respondido em 29/11/2026: o core foi aprovado; a progressão foi decidida (B — capítulos dentro da run) e a 0.12.0 implementou capítulos, identidades visuais, densidade e os elementos aprovados. A 0.13.1-exp (F9 + fix24) adiciona um **experimento de controle por linha**, default do build experimental e reversível; o modo toque continua a regra consolidada até decisão do usuário. **Aguardando teste no celular.** Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
+| **Status** | GDD do MVP1 com os ciclos 0.3–0.11.1. O zoom de conteúdo da 0.11.1 foi aprovado no teste no celular em 28/11/2026. O playtest formal foi respondido em 29/11/2026: o core foi aprovado; a progressão foi decidida (B — capítulos dentro da run) e a 0.12.0 implementou capítulos, identidades visuais, densidade e os elementos aprovados. A 0.13.0-exp (F9) adiciona um **experimento de controle por linha**, default do build experimental e reversível; o modo toque continua a regra consolidada até decisão do usuário. **Aguardando teste no celular.** Seções não validadas na conversa estão marcadas `[A Definir]` — sem invenção. |
 | **Regra central** | Todo número citado como "valor de TESTE" é ponto de partida de calibração, não decisão. |
 
 ---
@@ -22,7 +22,7 @@
 **Engine/Stack-alvo:** `[A Definir — decisão do usuário/orquestrador]`. Critérios: 2D com física simples (círculo + parábola + quiques refletidos), deploy fácil web/mobile/desktop, input de ponteiro único nativo.
 
 **Pilares de design** (testáveis contra qualquer decisão futura):
-1. **O dedo é o pé.** Todo chute nasce do toque direto na bola; a posição do toque no corpo da bola define o ângulo (oposto, como chutar uma bola de verdade). *Teste:* qualquer mecânica que peça mira/aim-UI no jogo base é rejeitada — mira existe só como powerup raro. *Em teste na 0.13.1-exp: o modo linha (§3.13) troca o toque direto por uma superfície desenhada; é experimento e não substitui este pilar até decisão do usuário.*
+1. **O dedo é o pé.** Todo chute nasce do toque direto na bola; a posição do toque no corpo da bola define o ângulo (oposto, como chutar uma bola de verdade). *Teste:* qualquer mecânica que peça mira/aim-UI no jogo base é rejeitada — mira existe só como powerup raro. *Em teste na 0.13.0-exp: o modo linha (§3.13) troca o toque direto por uma superfície desenhada; é experimento e não substitui este pilar até decisão do usuário.*
 2. **Ritmo de embaixadinha.** Só se chuta bola em queda; o toque no ápice rende uma embaixadinha curta (~0.8s de arco) e a queda cheia chega a ~4.0s — a altura é a recompensa por esperar a bola descer, e o fundo da tela é o grande golpe da run. De 80% da tela para baixo o ganho por trecho cresce: cada unidade caída vale mais que a anterior. *Teste:* qualquer pausa no tempo real precisa ser item-powerup consciente e raro (Aimed Shot é a única).
 3. **Perturbar, nunca matar.** Obstáculos desviam, quicam ou estilhaçam — nenhum mata no contato. A única morte é a queda. *Teste:* cada obstáculo novo responde "isso cria recuperação ou encerra o show?". Encerrar = rejeitado.
 4. **Legibilidade radical.** Todo evento tem tempo de leitura — animação/feedback antes de o jogo exigir ação de volta (round 4, do usuário). *Teste:* o jogador nunca pergunta "o que acabou de acontecer?".
@@ -167,29 +167,29 @@ Modelo: **3 slots, sem duplicatas, com devolução ao pool**. Comprar adiciona a
 - A estamina **não** altera física, hitbox, câmera ou a curva de força; ela só decide se um chute normal pode acontecer.
 - `[CONFIRMAR]` os quatro números (capacidade, custo, recarga, bloqueio) e a leitura visual; o teste no celular decide se a barra pesa demais no início.
 
-### 3.13 Experimento F9 — controle por linha (0.13.1-exp, em teste)
+### 3.13 Experimento F9 — controle por linha (0.13.0-exp, em teste)
 
-> **Status:** implementado como experimento jogável, default do build `0.13.1-exp`, **aguardando teste no celular**. Não é decisão final e não reescreve o controle base (3.1) nem o pilar 1. Fonte detalhada: `docs/plano-controle-linha.md`.
+> **Status:** implementado como experimento jogável, default do build `0.13.0-exp`, **aguardando teste no celular**. Não é decisão final e não reescreve o controle base (3.1) nem o pilar 1. Fonte detalhada: `docs/plano-controle-linha.md`.
 
 **Tensão com o pilar 1.** A linha troca o toque direto na bola por uma superfície desenhada no dedo. Ela preserva a ausência de preview de mira (o jogador não vê a trajetória antes do chute) e mantém o fundo da tela como grande golpe, mas o chute deixa de nascer do ponto tocado no corpo da bola. Se o experimento for aprovado, o pilar 1 precisa de uma decisão explícita do usuário; até lá, o modo toque continua sendo o jogo aprovado e o fallback.
 
 **Como funciona (protótipo):**
 
 - O jogador **arrasta** o dedo/mouse para desenhar uma linha reta; a linha vive em coordenadas de **tela** (acompanha a câmera), não no mundo.
-- **Uma linha por vez**, comprimento 20–121 u e espessura 3,5 u `[TESTE]`; o fix24 (0.13.1-exp) reduziu o máximo de 220 para 121 u (−45%) e a espessura de 10 para 3,5 u (−65%). O contorno escuro de 3 u por lado permanece para legibilidade. Ela fica ativa a partir do mínimo, inclusive durante o arrasto, e persiste ao soltar.
+- **Uma linha por vez**, comprimento 20–220 u e espessura 10 u `[TESTE]`; ela fica ativa a partir do mínimo, inclusive durante o arrasto, e persiste ao soltar.
 - **Some no primeiro acerto**; um novo `pointerdown` de jogo apaga a anterior e começa outra. Limpa na morte, retry, pausa, troca de modo e ao abrir o Aimed.
 - A **direção** é o espelho da velocidade de entrada em torno da linha, com a normal escolhida para o lado da bola; a saída é presa a um cone mínimo de **20° acima da horizontal** `[TESTE]`.
 - A **força** vem da altura da tela no impacto: curva 500→2200 u/s até 80% da tela, mais +400 u/s no fundo (ganho crescente), com bônus de até +12% pela velocidade de entrada e teto de 3000 u/s `[TESTE]`. O segundo estágio do fundo da tela continua valendo.
 - Só a **bola em queda** interage; colisão contínua (swept) com a bola visual, inclusive no zoom de conteúdo.
 - **Sem Perfect:** `perfect=false` sempre, sem +60, sem `PERFECT`, sem hit-stop. **Todo acerto aplicado é limpo** para o streak (não existe whiff de toque).
-- **Centro/medalha:** impacto perto do centro da linha (22% da metade; com 121 u, o alvo é ~13,3 u) incrementa `chapterStats.perfects` **apenas para o cálculo da medalha**, sem bônus nem feedback de Perfect. Default `[CONFIRMAR]`: ouro no modo linha é decisão em aberto.
+- **Centro/medalha:** impacto perto do centro da linha (22% da metade) incrementa `chapterStats.perfects` **apenas para o cálculo da medalha**, sem bônus nem feedback de Perfect. Default `[CONFIRMAR]`: ouro no modo linha é decisão em aberto.
 - **Chutão:** próximo acerto aplicado usa 3025 u/s mantendo o ângulo da linha; **estamina** gasta por acerto aplicado; em exaustão o chute é bloqueado e a linha **não é consumida**.
 - **Sweet Spot** não spawna no modo linha (peso zero, renormalizado); se estiver ativo ao trocar de modo, é limpo. `[CONFIRMAR]`
 - **Streak Saver** é filtrado do loadout da run no modo linha e não é consumido; o item continua no save/loja para o modo toque. `[CONFIRMAR]`
 - **Aimed Shot** mantém o toque na bola em dois estágios (3 s, FIRE, teto 3300) e limpa a linha ao abrir. `[CONFIRMAR]` manter a linha durante a mira em vez de limpá-la.
 - **Modo e rollback:** o build experimental abre em linha; toggle no título/pausa; `SaveV1.controlScheme` aditivo; `?control=line|tap` força a sessão sem alterar o save. O rótulo mostra `LINHA`/`TOQUE`. Voltar para toque é um toque; o código da linha pode ser revertido ou ficar dormente sem perder save/progresso. `[A DEFINIR]` se, aprovada, a linha substitui o toque ou vira opção permanente.
 
-**O que observar no teste:** a linha reduz a frustração sem tirar o risco? O dedo cobre a bola? A espessura de 3,5 u + o contorno de 3 u por lado é legível no claro e no escuro? Os 121 u de comprimento são suficientes para o gesto? O centro de ~13,3 u é alcançável? O cone/força são previsíveis? Desenhar a cada chute é ritmo ou trabalho? O centro como medalha confunde? O toggle é descoberto? O modo toque continua intacto?
+**O que observar no teste:** a linha reduz a frustração sem tirar o risco? O dedo cobre a bola? O comprimento/cone/força são legíveis? Desenhar a cada chute é ritmo ou trabalho? O centro como medalha confunde? O toggle é descoberto? O modo toque continua intacto?
 
 ---
 
@@ -383,12 +383,11 @@ O jogo tem um core aprovado e um problema de **estrutura**, não de conteúdo br
 - **Fora desta build:** desafio diário, skins, tema/arte final, música.
 - **Gate:** teste no celular; o usuário ajusta/elimina elementos antes da publicação.
 
-### 7.5 Experimento 0.13.1-exp (F9 + fix24) — controle por linha, em teste
+### 7.5 Experimento 0.13.0-exp (F9) — controle por linha, em teste
 
-- A 0.13.1-exp **pausa a rodada de ajustes da 0.12.0** para testar um controle alternativo: o jogador desenha uma linha na tela e a bola é chutada ao cair contra ela (detalhes em §3.13 e `docs/plano-controle-linha.md`).
+- A 0.13.0-exp **pausa a rodada de ajustes da 0.12.0** para testar um controle alternativo: o jogador desenha uma linha na tela e a bola é chutada ao cair contra ela (detalhes em §3.13 e `docs/plano-controle-linha.md`).
 - O build experimental abre em **linha**, com toggle para **toque** no título/pausa e `?control=line|tap` para forçar a sessão. O save guarda a escolha; o modo toque segue intacto como fallback.
 - Decisões do usuário em 09/12/2026: espelho + força pela altura; linha some no primeiro acerto; linha fixa na tela; força = altura + velocidade de entrada; **sem Perfect**; todo acerto é limpo; Aimed continua por toque; linha default no protótipo.
-- O **fix24 (0.13.1-exp)** atende ao teste: espessura 10 → **3,5 u** (−65%) e comprimento máximo 220 → **121 u** (−45%). O centro continua 0,22 da metade (~13,3 u). O contorno escuro permanece para legibilidade. `[TESTE]`
-- Defaults do protótipo `[CONFIRMAR]`: centro conta só para a medalha (ouro do modo linha), Sweet Spot não spawna, Streak Saver filtrado, linha limpa ao abrir o Aimed; e se a espessura/contorno de 3,5 u é a leitura final.
+- Defaults do protótipo `[CONFIRMAR]`: centro conta só para a medalha (ouro do modo linha), Sweet Spot não spawna, Streak Saver filtrado, linha limpa ao abrir o Aimed.
 - A linha é um **experimento**, não a decisão final: o pilar 1 (“o dedo é o pé”) não muda até o veredito do teste. Se aprovada, decidir se substitui o toque ou vira opção permanente `[A DEFINIR]`; a arte/UI final da linha e a cópia do HUD (“CENTER” vs “PERFECT”) também ficam `[A DEFINIR]`.
 - **Gate:** teste no celular; F10 calibra comprimento, curva, cone, entrada, centro e sistemas filtrados antes de qualquer fechamento. Números da linha em `TUNING.line` são `[TESTE]`.
