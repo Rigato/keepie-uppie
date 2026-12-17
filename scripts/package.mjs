@@ -21,10 +21,7 @@ const MAX_FILE_BYTES = 200 * 1024 * 1024
 const MAX_PATH = 240
 
 const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'))
-const rawVersion = String(pkg.version ?? '0.0.0')
-// builds de teste (`-dev`) viram `-mvp1`; experimentos (`-exp`) mantêm o sufixo.
-const version = rawVersion.replace(/-dev$/, '-mvp1')
-const build = version.endsWith('-exp') ? 'exp' : 'mvp1'
+const version = String(pkg.version ?? '0.0.0').replace(/-dev$/, '-mvp1')
 
 const failures = []
 
@@ -131,7 +128,7 @@ await writeFile(zipPath, buffer)
 const manifest = {
   name: 'keepie-uppie',
   version,
-  build,
+  build: 'mvp1',
   date: new Date().toISOString(),
   file: zipName,
   sizeBytes: buffer.length,

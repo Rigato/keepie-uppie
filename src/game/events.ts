@@ -1,4 +1,3 @@
-import type { ControlScheme } from '../core/control-scheme'
 import type { EntityKind } from './contracts'
 
 /**
@@ -30,8 +29,6 @@ export type GameEventMap = {
   feverEnd: Record<string, never>
   death: { meters: number; coins: number }
   retry: Record<string, never>
-  /** Troca de esquema de controle (toggle no título/pause); o Play aplica ao retorno. */
-  'control-scheme': { scheme: ControlScheme }
 }
 
 type Listener<T> = (payload: T) => void

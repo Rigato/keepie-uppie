@@ -1,6 +1,5 @@
 import Phaser from 'phaser'
-import { DEFAULT_CONTROL_SCHEME } from '../core/control-scheme'
-import { buildLabel } from '../game/build-info'
+import { BUILD_LABEL } from '../game/build-info'
 import { FONT_MONO } from '../game/config'
 import { DEBUG_STATE } from '../game/debug-state'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
@@ -29,13 +28,11 @@ export class DebugOverlay extends Phaser.Scene {
   private panel!: Phaser.GameObjects.Graphics
   private resetButton!: Phaser.GameObjects.Text
 
-  private buildRow!: DebugRow
   private fpsRow!: DebugRow
   private ballRow!: DebugRow
   private runRow!: DebugRow
   private kickRow!: DebugRow
   private staRow!: DebugRow
-  private lineRow!: DebugRow
   private paceRow!: DebugRow
   private saveRow!: DebugRow
   private extraRow!: DebugRow
@@ -58,13 +55,12 @@ export class DebugOverlay extends Phaser.Scene {
 
     this.panel = this.add.graphics().setDepth(0)
 
-    this.buildRow = this.addRow('BUILD', buildLabel(DEFAULT_CONTROL_SCHEME), CSS_PALETTE.accent)
+    this.addRow('BUILD', BUILD_LABEL, CSS_PALETTE.accent)
     this.fpsRow = this.addRow('FPS', '0', CSS_PALETTE.ink)
     this.ballRow = this.addRow('BALL', '—', CSS_PALETTE.ink)
     this.runRow = this.addRow('RUN', '—', CSS_PALETTE.ink)
     this.kickRow = this.addRow('KICK', '—', CSS_PALETTE.ink)
     this.staRow = this.addRow('STA', '—', CSS_PALETTE.ink)
-    this.lineRow = this.addRow('LINE', '—', CSS_PALETTE.ink)
     this.paceRow = this.addRow('PACE', '—', CSS_PALETTE.ink)
     this.saveRow = this.addRow('SAVE', '—', CSS_PALETTE.ink)
     this.extraRow = this.addRow('EXTRA', '', CSS_PALETTE.ink)
@@ -121,7 +117,6 @@ export class DebugOverlay extends Phaser.Scene {
   private refresh(): void {
     // Registry pode estar incompleto (ex.: cena aberta manualmente): nunca quebra.
     const save = this.registry.get('save') as SaveV1 | undefined
-    this.buildRow.value.setText(buildLabel(save?.controlScheme ?? DEFAULT_CONTROL_SCHEME))
     const best = save ? formatMeters(save.bestMeters) : '—'
     const total = save ? String(Math.round(save.totalCoins)) : '—'
     const mute = save ? (save.muted ? 'mute on' : 'mute off') : 'mute ?'
@@ -143,11 +138,6 @@ export class DebugOverlay extends Phaser.Scene {
     this.staRow.value.setText(
       `${Math.round(DEBUG_STATE.stamina)}%${DEBUG_STATE.staminaExhausted ? ' EXHAUSTED' : ''}` +
         ` · boost ${DEBUG_STATE.kickBoost.toFixed(1)}%`,
-    )
-    this.lineRow.value.setText(
-      `${DEBUG_STATE.controlScheme} · ${DEBUG_STATE.lineActive ? 'ativa' : '—'}` +
-        ` · len ${Math.round(DEBUG_STATE.lineLength)} · ang ${Math.round(DEBUG_STATE.lineAngle)}°` +
-        ` · power ${Math.round(DEBUG_STATE.linePower)}`,
     )
     this.paceRow.value.setText(
       `stage ${DEBUG_STATE.difficultyStage} · limite ${Math.round(DEBUG_STATE.fallSpeedLimit)} u/s`,

@@ -5,7 +5,7 @@ import {
 } from '../core/consumables'
 import { buy, canBuy, canEquip, isEquipped, toggleEquip } from '../core/shop'
 import { audio } from '../fx/audio'
-import { buildLabel } from '../game/build-info'
+import { BUILD_LABEL } from '../game/build-info'
 import { FONT_MONO, FONT_SANS } from '../game/config'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
@@ -133,7 +133,7 @@ export class ShopScene extends Phaser.Scene {
     })
 
     this.add
-      .text(width / 2, BUILD_Y, buildLabel(this.currentSave().controlScheme), {
+      .text(width / 2, BUILD_Y, BUILD_LABEL, {
         fontFamily: FONT_SANS,
         fontSize: '11px',
         color: CSS_PALETTE.inkDim,

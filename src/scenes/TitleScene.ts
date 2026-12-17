@@ -1,31 +1,15 @@
 import Phaser from 'phaser'
 import { normalizeAngle } from '../core/ball-spin'
 import { CHAPTERS } from '../core/chapters'
-import {
-  controlLabel,
-  DEFAULT_CONTROL_SCHEME,
-  resolveControlScheme,
-  type ControlScheme,
-} from '../core/control-scheme'
 import { audio } from '../fx/audio'
-import { buildLabel } from '../game/build-info'
+import { BUILD_LABEL } from '../game/build-info'
 import { FONT_MONO, FONT_SANS } from '../game/config'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 import type { PlatformService } from '../platform/types'
-import {
-  DEFAULT_SAVE,
-  formatMeters,
-  type SaveStore,
-  type SaveV1,
-} from '../platform/storage'
+import { formatMeters, type SaveV1 } from '../platform/storage'
 import { createBallView, type BallView } from '../ui/ball'
 import { Parallax } from '../ui/parallax'
-
-/** Botão do toggle de controle (experimento F9). */
-const CONTROL_TOGGLE_WIDTH = 340
-const CONTROL_TOGGLE_HEIGHT = 60
-const CONTROL_TOGGLE_Y_FRAC = 0.645
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -52,12 +36,6 @@ export class TitleScene extends Phaser.Scene {
    * que fica na mesma coordenada — o lock evita a reabertura acidental.
    */
   private inputLockUntil = 0
-  /** Modo vigente no título; a run lê o save persistido ao iniciar. */
-  private controlScheme: ControlScheme = DEFAULT_CONTROL_SCHEME
-  private controlBg?: Phaser.GameObjects.Graphics
-  private controlLabelText?: Phaser.GameObjects.Text
-  private instructionText?: Phaser.GameObjects.Text
-  private buildText?: Phaser.GameObjects.Text
 
   constructor() {
     super('Title')
@@ -66,7 +44,6 @@ export class TitleScene extends Phaser.Scene {
   create(): void {
     const { width, height } = TUNING.world
     const save = this.registry.get('save') as SaveV1
-    this.controlScheme = resolveControlScheme(save.controlScheme)
     this.starting = false
     this.inputLockUntil = this.time.now + 320
 
@@ -110,35 +87,8 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setLetterSpacing(5)
 
-    // Toggle do experimento F9: o modo atual fica explícito e a troca é um toque.
-    const controlY = height * CONTROL_TOGGLE_Y_FRAC
-    this.controlBg = this.add.graphics()
-    this.controlLabelText = this.add
-      .text(width / 2, controlY, '', {
-        fontFamily: FONT_SANS,
-        fontSize: '16px',
-        color: CSS_PALETTE.ink,
-        fontStyle: 'bold',
-      })
-      .setOrigin(0.5)
-      .setLetterSpacing(2)
-    // A zona cobre também a dica abaixo do botão, para o toque não iniciar a run.
-    const controlZone = this.add
-      .zone(width / 2, controlY + 20, CONTROL_TOGGLE_WIDTH, CONTROL_TOGGLE_HEIGHT + 50)
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true })
-    controlZone.on('pointerup', () => this.toggleControl())
-    this.add
-      .text(width / 2, controlY + CONTROL_TOGGLE_HEIGHT / 2 + 12, 'TAP TO SWITCH', {
-        fontFamily: FONT_SANS,
-        fontSize: '10px',
-        color: CSS_PALETTE.inkDim,
-      })
-      .setOrigin(0.5)
-      .setLetterSpacing(3)
-
-    this.instructionText = this.add
-      .text(width / 2, height * 0.74, '', {
+    const tap = this.add
+      .text(width / 2, height * 0.74, 'TAP TO PLAY', {
         fontFamily: FONT_SANS,
         fontSize: '22px',
         color: CSS_PALETTE.ink,
@@ -148,7 +98,7 @@ export class TitleScene extends Phaser.Scene {
       .setLetterSpacing(3)
 
     this.tweens.add({
-      targets: this.instructionText,
+      targets: tap,
       alpha: { from: 1, to: 0.5 },
       duration: 900,
       yoyo: true,
@@ -234,16 +184,14 @@ export class TitleScene extends Phaser.Scene {
       .setInteractive({ useHandCursor: true })
     shopZone.on('pointerdown', () => this.openShop())
 
-    this.buildText = this.add
-      .text(width / 2, 26, buildLabel(this.controlScheme), {
+    this.add
+      .text(width / 2, 26, BUILD_LABEL, {
         fontFamily: FONT_SANS,
         fontSize: '11px',
         color: CSS_PALETTE.inkDim,
       })
       .setOrigin(0.5)
       .setAlpha(0.5)
-
-    this.syncControlUi()
 
     const platform = this.registry.get('platform') as PlatformService
     platform.markGameReady()
@@ -267,47 +215,6 @@ export class TitleScene extends Phaser.Scene {
         normalizeAngle(this.ballArt.pattern.rotation + TUNING.ball.titleSpin * dt),
       )
     }
-  }
-
-  /** Redesenha botão, instrução e rótulo de build para o modo vigente. */
-  private syncControlUi(): void {
-    const bg = this.controlBg
-    if (!bg) return
-    const { width, height } = TUNING.world
-    const y = height * CONTROL_TOGGLE_Y_FRAC
-    const left = width / 2 - CONTROL_TOGGLE_WIDTH / 2
-    const top = y - CONTROL_TOGGLE_HEIGHT / 2
-    const isLine = this.controlScheme === 'line'
-
-    bg.clear()
-    bg.fillStyle(PALETTE.bgSoft, 0.92)
-    bg.fillRoundedRect(left, top, CONTROL_TOGGLE_WIDTH, CONTROL_TOGGLE_HEIGHT, 10)
-    bg.lineStyle(2, isLine ? PALETTE.accent : PALETTE.aimed, 0.9)
-    bg.strokeRoundedRect(left, top, CONTROL_TOGGLE_WIDTH, CONTROL_TOGGLE_HEIGHT, 10)
-
-    const experiment = isLine ? ' · EXPERIMENTO' : ''
-    this.controlLabelText?.setText(
-      `CONTROLE: ${controlLabel(this.controlScheme)}${experiment}`,
-    )
-    this.instructionText?.setText(isLine ? 'DRAW A LINE TO PLAY' : 'TAP THE BALL TO PLAY')
-    this.buildText?.setText(buildLabel(this.controlScheme))
-  }
-
-  /** Alterna o modo, persiste no save e atualiza a UI; a próxima run já lê o save. */
-  private toggleControl(): void {
-    if (this.time.now < this.inputLockUntil) return
-    audio.play('ui')
-    const next: ControlScheme = this.controlScheme === 'line' ? 'tap' : 'line'
-    this.controlScheme = next
-
-    const save = (this.registry.get('save') as SaveV1 | undefined) ?? DEFAULT_SAVE
-    const updated: SaveV1 = { ...save, controlScheme: next }
-    this.registry.set('save', updated)
-    this.registry.set('controlScheme', next)
-    const store = this.registry.get('saveStore') as SaveStore | undefined
-    if (store) void store.save(updated)
-
-    this.syncControlUi()
   }
 
   private startRun(): void {

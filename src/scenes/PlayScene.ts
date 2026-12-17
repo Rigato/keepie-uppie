@@ -31,12 +31,6 @@ import {
 import { difficultyStageAt, fallSpeedLimitAt } from '../core/difficulty'
 import { InteractiveSpawner, interactiveRect } from '../core/interactive-spawner'
 import { computeKick, isInsideBall, type KickResult } from '../core/kick'
-import { computeLineKick, type LineKickResult } from '../core/line-kick'
-import {
-  DEFAULT_CONTROL_SCHEME,
-  isControlScheme,
-  type ControlScheme,
-} from '../core/control-scheme'
 import { rectFromBounds, type SpawnRect } from '../core/spawn-layout'
 import { ObstacleSpawner, obstacleRect } from '../core/spawner'
 import { StaminaMeter } from '../core/stamina'
@@ -50,17 +44,16 @@ import {
 } from '../core/consumables'
 import { GoalSpawner } from '../core/goal'
 import { audio } from '../fx/audio'
-import { buildLabel } from '../game/build-info'
+import { BUILD_LABEL } from '../game/build-info'
 import { FONT_MONO, FONT_SANS } from '../game/config'
 import { DEBUG_STATE } from '../game/debug-state'
 import { FEATURES } from '../game/features'
 import { gameEvents } from '../game/events'
-import type { BallLike, Vec2 } from '../game/contracts'
+import type { BallLike } from '../game/contracts'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 import { createBallView, type BallView } from '../ui/ball'
 import { ConsumableBar } from '../ui/consumable-bar'
-import { LineInput } from '../ui/line-input'
 import { createGoal, type GoalInstance } from '../objects/goal'
 import { createObstacle, type ObstacleContact, type ObstacleInstance } from '../objects/obstacles'
 import {
@@ -98,22 +91,6 @@ export class PlayScene extends Phaser.Scene {
   private parallax!: Parallax
   private chapterHud!: ChapterHud
   private hint?: Phaser.GameObjects.Text
-
-  /** Esquema vigente da run (linha é o experimento F9; toque é o fallback). */
-  private controlScheme: ControlScheme = DEFAULT_CONTROL_SCHEME
-  /** Estado + desenho da linha; vive em coordenadas de tela, fora do contentFront. */
-  private lineInput?: LineInput
-  /** Último unsubscribe do evento de troca de controle (restart não duplica listener). */
-  private controlUnsub?: () => void
-  /** Pause da cena: bloqueia input e colisão da linha. */
-  private paused = false
-  /** Rótulo de build no rodapé, atualizado quando o esquema muda. */
-  private buildText?: Phaser.GameObjects.Text
-  /** Posição visual da bola no frame anterior (com zoom de conteúdo). */
-  private prevBallVisual: Vec2 = { x: 0, y: 0 }
-  private hasPrevBallVisual = false
-  /** Último valor enviado a `lineInput.setExhausted` (evita redraw por frame). */
-  private lastLineExhausted = false
 
   private started = false
   private dead = false
@@ -223,28 +200,6 @@ export class PlayScene extends Phaser.Scene {
     const { width } = TUNING.world
     const save = this.registry.get('save') as SaveV1
 
-    // Prioridade: registry (já resolvido no boot com ?control= > save) > save
-    // > default do build. Resolver antes do loadout evita montar a barra com
-    // itens que não valem neste esquema.
-    const registered = this.registry.get('controlScheme') as unknown
-    const saved = save?.controlScheme
-    this.controlScheme = isControlScheme(registered)
-      ? registered
-      : isControlScheme(saved)
-        ? saved
-        : DEFAULT_CONTROL_SCHEME
-    this.paused = false
-    this.lineInput = new LineInput(this)
-    this.lineInput.setEnabled(this.controlScheme === 'line')
-    this.lineInput.setExhausted(false)
-    this.lineInput.clear()
-    this.lastLineExhausted = false
-    DEBUG_STATE.controlScheme = this.controlScheme
-    DEBUG_STATE.lineActive = false
-    DEBUG_STATE.lineLength = 0
-    DEBUG_STATE.lineAngle = 0
-    DEBUG_STATE.linePower = 0
-
     this.ball = { x: width / 2, y: TUNING.run.spawnY, vx: 0, vy: 0, r: TUNING.ball.radius }
     this.started = false
     this.dead = false
@@ -288,11 +243,7 @@ export class PlayScene extends Phaser.Scene {
     this.fillerAt = 0
     this.bufferedTap = null
     const equipped = equippedIds(save)
-    // Streak Saver protege um whiff de toque, que não existe no modo linha: o
-    // item continua no save/loja, mas não entra na carga desta run (plano §3.2).
-    const runEquipped =
-      this.controlScheme === 'line' ? equipped.filter((id) => id !== 'streak') : equipped
-    this.runItems = new Set(runEquipped)
+    this.runItems = new Set(equipped)
     this.chutaoArmed = false
     this.streakSaverArmed = false
     this.netReady = this.runItems.has('net')
@@ -510,7 +461,7 @@ export class PlayScene extends Phaser.Scene {
     })
 
     this.hint = this.add
-      .text(width / 2, 560, this.controlScheme === 'line' ? 'DRAW A LINE UNDER THE BALL' : 'TAP THE BALL', {
+      .text(width / 2, 560, 'TAP THE BALL', {
         fontFamily: FONT_SANS,
         fontSize: '14px',
         color: CSS_PALETTE.inkDim,
@@ -520,10 +471,9 @@ export class PlayScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(20)
 
-    // Rodapé: o topo agora é do HUD de capítulo/streak. O rótulo ganha o modo
-    // vigente para o jogador saber qual build/teste está usando.
-    this.buildText = this.add
-      .text(width / 2, TUNING.world.height - 16, buildLabel(this.controlScheme), {
+    // Rodapé: o topo agora é do HUD de capítulo/streak.
+    this.add
+      .text(width / 2, TUNING.world.height - 16, BUILD_LABEL, {
         fontFamily: FONT_SANS,
         fontSize: '11px',
         color: CSS_PALETTE.inkDim,
@@ -536,18 +486,9 @@ export class PlayScene extends Phaser.Scene {
       .setDepth(100)
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      this.handlePointerDown(pointer.worldX, pointer.worldY, pointer.id)
+      this.handlePointerDown(pointer.worldX, pointer.worldY)
     })
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
-      // Modo linha: só o dono do arrasto move o endpoint em coordenadas de
-      // tela. Outros dedos caem no fluxo de mira (que usa mundo), se houver.
-      if (this.controlScheme === 'line' && this.lineInput?.isOwner(pointer.id)) {
-        this.lineInput.move(pointer.id, {
-          x: pointer.worldX,
-          y: pointer.worldY - this.cameraY,
-        })
-        return
-      }
       if (!this.aiming) return
       this.aimPointer.x = pointer.worldX
       this.aimPointer.y = pointer.worldY
@@ -563,50 +504,17 @@ export class PlayScene extends Phaser.Scene {
         }
       }
     })
-    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
-      if (this.controlScheme === 'line' && this.lineInput?.isOwner(pointer.id)) {
-        this.lineInput.end(pointer.id)
-      }
-      // Soltar não dispara a mira. O disparo é o toque no FIRE (ou timeout).
+    this.input.on('pointerup', () => {
+      // Soltar não dispara. O disparo é o toque no FIRE (ou timeout).
     })
     this.input.keyboard?.on('keydown-SPACE', () => {
-      // No modo linha a run é de mouse/toque; espaço não chuta a bola.
-      if (this.controlScheme === 'line') return
       if (this.aiming) this.fireAim(false)
       else if (this.aimedArmed) this.beginAim(this.ball.x, this.ball.y - 180)
       else this.handleTap(this.ball.x, this.ball.y)
     })
 
-    // Pausa esconde/preserva a linha; o toggle da PauseScene publica a troca.
-    const onPause = (): void => {
-      this.paused = true
-      this.lineInput?.setEnabled(false)
-    }
-    const onResume = (): void => {
-      this.paused = false
-      this.lineInput?.setEnabled(this.controlScheme === 'line')
-    }
-    this.events.on(Phaser.Scenes.Events.PAUSE, onPause)
-    this.events.on(Phaser.Scenes.Events.RESUME, onResume)
-    this.controlUnsub = gameEvents.on('control-scheme', ({ scheme }) => {
-      this.setControlScheme(scheme)
-    })
-    // Restart recria a cena: listener global e Graphics da linha não podem
-    // acumular entre runs.
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.controlUnsub?.()
-      this.controlUnsub = undefined
-      this.events.off(Phaser.Scenes.Events.PAUSE, onPause)
-      this.events.off(Phaser.Scenes.Events.RESUME, onResume)
-      this.lineInput?.destroy()
-      this.lineInput = undefined
-    })
-
     // Create/retry começam com o conteúdo em escala 1 e posição 0.
     this.applyContentZoom()
-    // A colisão swept precisa da posição visual do frame renderizado anterior.
-    this.prevBallVisual = this.ballVisual()
-    this.hasPrevBallVisual = true
     gameEvents.emit('runStart', {})
   }
 
@@ -620,8 +528,6 @@ export class PlayScene extends Phaser.Scene {
     // jogador precisa ver a recarga ao mirar, sem depender da física da bola.
     this.stamina.update(dt)
     this.updateStaminaUi()
-    // A linha fica cinza só na transição de exaustão, não a cada frame.
-    this.syncLineExhaustion()
 
     if (this.aiming) {
       this.updateAim()
@@ -637,9 +543,6 @@ export class PlayScene extends Phaser.Scene {
     this.stepPhysics(dt)
     this.resolveBufferedTap()
     this.updateCamera(dt)
-    // O input do jogador tem prioridade: linha antes de obstáculos/interativos.
-    // `stepPhysics` pode ter matado a bola; `checkLineHit` respeita `dead`.
-    this.checkLineHit()
     const theme = themeAt(this.meters)
     if (theme !== this.lastTheme) {
       this.lastTheme = theme
@@ -739,128 +642,6 @@ export class PlayScene extends Phaser.Scene {
     const anchor = contentAnchor(this.cameraY, s)
     this.contentBack.setScale(s).setPosition(anchor.x, anchor.y)
     this.contentFront.setScale(s).setPosition(anchor.x, anchor.y)
-  }
-
-  /**
-   * Posição visual da bola em coordenadas de tela. Como só o conteúdo escala,
-   * o mundo passa por `contentAnchor` antes do scroll — é isso que faz a linha
-   * (fixa na tela) acertar mesmo com o zoom de voo aberto.
-   */
-  private ballVisual(): Vec2 {
-    const a = contentAnchor(this.cameraY, this.zoom)
-    return {
-      x: a.x + this.zoom * this.ball.x,
-      y: a.y + this.zoom * this.ball.y - this.cameraY,
-    }
-  }
-
-  /** Colisão swept da bola em queda com a linha desenhada (modo linha). */
-  private checkLineHit(): void {
-    const line = this.lineInput
-    if (
-      this.controlScheme !== 'line' ||
-      !line ||
-      this.paused ||
-      this.dead ||
-      this.aiming ||
-      this.stamina.exhausted ||
-      !line.isActive()
-    ) {
-      return
-    }
-    const segment = line.getSegment()
-    if (!segment) return
-
-    const prev = this.hasPrevBallVisual ? this.prevBallVisual : this.ballVisual()
-    const curr = this.ballVisual()
-    const result: LineKickResult | null = computeLineKick(segment, {
-      prev,
-      curr,
-      radius: TUNING.ball.radius * this.zoom,
-      incoming: { x: this.ball.vx, y: this.ball.vy },
-      screenHeight: TUNING.world.height,
-      zoom: this.zoom,
-      overrideSpeed: this.chutaoArmed ? TUNING.consumable.chutaoSpeed : undefined,
-      // Streak ANTES do chute atual; o Chutão ignora o multiplicador.
-      speedMultiplier: 1 + kickBoostFor(this.streak.count),
-    })
-    if (!result) return
-    // Exaustão bloqueia o gasto e não consome a linha: `applyKick` devolve
-    // false e a bola atravessa.
-    if (!this.applyKick(result)) return
-
-    line.clear()
-    DEBUG_STATE.lineActive = false
-    DEBUG_STATE.lineLength = 0
-    DEBUG_STATE.lineAngle = 0
-    if (this.chutaoArmed) this.consumeChutao()
-
-    // Centro da linha conta só para a medalha: sem bônus, sem PERFECT,
-    // sem hit-stop. `applyKick` já registrou o chute limpo no streak.
-    if (result.centerHit) this.chapterStats.perfects += 1
-    DEBUG_STATE.linePower = result.power * 100
-    this.burst(this.ball.x, this.ball.y, PALETTE.accent, 8)
-  }
-
-  /** Só redesenha a linha quando a exaustão muda de estado. */
-  private syncLineExhaustion(): void {
-    if (!this.lineInput || this.lastLineExhausted === this.stamina.exhausted) return
-    this.lastLineExhausted = this.stamina.exhausted
-    this.lineInput.setExhausted(this.stamina.exhausted)
-  }
-
-  /** Aplica ao vivo a troca de esquema publicada pela PauseScene. */
-  private setControlScheme(scheme: ControlScheme): void {
-    if (scheme === this.controlScheme) return
-    this.controlScheme = scheme
-    this.lineInput?.setEnabled(scheme === 'line' && !this.paused)
-
-    if (scheme === 'tap') {
-      this.lineInput?.clear()
-      this.bufferedTap = null
-      // Decisão técnica: não devolvemos itens ao meio da run. O Streak Saver
-      // volta no loadout da próxima run se ainda estiver no save.
-    } else {
-      // Sem whiff no modo linha, o Saver não protege nada; e o Sweet Spot só
-      // ampliaria um Perfect que não existe aqui.
-      if (this.runItems.delete('streak')) this.consumableBar.refresh(this.barItems())
-      this.streakSaverArmed = false
-      this.consumableBar.setArmed('streak', false)
-      if (this.sweetUntil > 0) {
-        this.sweetUntil = 0
-        this.sweetHudAt = 0
-        this.sweetMarker.setVisible(false)
-        this.powerupHud.setSweet(false, 0, TUNING.powerup.sweetDurationMs)
-      }
-    }
-
-    if (!this.started && this.hint) {
-      this.hint.setText(scheme === 'line' ? 'DRAW A LINE UNDER THE BALL' : 'TAP THE BALL')
-    }
-    // A PauseScene já persiste o save; aqui só sincronizamos a fonte da cena.
-    this.registry.set('controlScheme', scheme)
-    this.buildText?.setText(buildLabel(scheme))
-    DEBUG_STATE.controlScheme = scheme
-    DEBUG_STATE.lineActive = false
-    DEBUG_STATE.lineLength = 0
-    DEBUG_STATE.lineAngle = 0
-  }
-
-  /** Espelha o segmento desenhado no debug, sem custo por frame. */
-  private syncLineDebug(): void {
-    DEBUG_STATE.controlScheme = this.controlScheme
-    const segment = this.lineInput?.getSegment() ?? null
-    if (!segment) {
-      DEBUG_STATE.lineActive = false
-      DEBUG_STATE.lineLength = 0
-      DEBUG_STATE.lineAngle = 0
-      return
-    }
-    const dx = segment.bx - segment.ax
-    const dy = segment.by - segment.ay
-    DEBUG_STATE.lineLength = Math.hypot(dx, dy)
-    DEBUG_STATE.lineAngle = (Math.atan2(dy, dx) * 180) / Math.PI
-    DEBUG_STATE.lineActive = this.lineInput?.isActive() === true
   }
 
   private updateAltitude(): void {
@@ -1095,8 +876,6 @@ export class PlayScene extends Phaser.Scene {
         meters: this.meters,
       },
       occupied,
-      // Sem Perfect no modo linha, o Ponto Doce não entra na run.
-      { allowSweet: this.controlScheme !== 'line' },
     )
 
     for (const spec of specs) {
@@ -1424,8 +1203,7 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
-  private handlePointerDown(x: number, y: number, pointerId: number): void {
-    if (this.paused) return
+  private handlePointerDown(x: number, y: number): void {
     // A câmera está sempre em zoom 1: o ponteiro de mundo já é o da tela,
     // basta descontar o scroll vertical para testar as zonas fixas do HUD.
     const screenX = x
@@ -1460,20 +1238,10 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
-    if (this.controlScheme === 'line' && this.lineInput) {
-      // Um ponteiro por vez: o primeiro dono vence, um segundo dedo é ignorado.
-      if (this.lineInput.isDrawing() && !this.lineInput.isOwner(pointerId)) return
-      this.lineInput.begin(pointerId, { x, y: y - this.cameraY })
-      return
-    }
-
     this.handleTap(x, y)
   }
 
   private beginAim(x: number, y: number): void {
-    // Aimed Shot é exceção: o jogador tocou a bola para mirar, a linha some.
-    this.lineInput?.clear()
-    this.lineInput?.setEnabled(false)
     this.aiming = true
     this.bufferedTap = null
     this.aimedArmed = false
@@ -1518,7 +1286,6 @@ export class PlayScene extends Phaser.Scene {
     // não chama applyKick, então não passa pelo custo nem pelo bloqueio.
     const shot = resolveAim(this.ball, this.aimPointer, timedOut)
     this.aiming = false
-    this.lineInput?.setEnabled(this.controlScheme === 'line' && !this.paused)
     this.aimTimerStarted = false
     this.aimEndsAt = 0
     this.aimUi.hide()
@@ -1579,9 +1346,6 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private activateSweet(): void {
-    // O spawner já não cria Sweet no modo linha; defesa extra para pickups
-    // persistidos de uma troca de esquema ao vivo.
-    if (this.controlScheme === 'line') return
     this.sweetUntil = this.time.now + TUNING.powerup.sweetDurationMs
     this.sweetHudAt = 0
     this.sweetMarker.setVisible(true)
@@ -1776,16 +1540,13 @@ export class PlayScene extends Phaser.Scene {
         ? TUNING.perfect.speedBonus * TUNING.powerup.sweetBonusScale
         : undefined,
     })
-    if (result.kind === 'kick' && chutao) this.consumeChutao()
+    if (result.kind === 'kick' && chutao) {
+      this.chutaoArmed = false
+      this.consumableBar.refresh(this.barItems())
+      this.consumableBar.setArmed('chutao', false)
+      this.showChutao()
+    }
     return result
-  }
-
-  /** Consome o Chutão no chute aplicado (mesmo caminho no toque e na linha). */
-  private consumeChutao(): void {
-    this.chutaoArmed = false
-    this.consumableBar.refresh(this.barItems())
-    this.consumableBar.setArmed('chutao', false)
-    this.showChutao()
   }
 
   private showChutao(): void {
@@ -1833,10 +1594,6 @@ export class PlayScene extends Phaser.Scene {
               ? 'sweet'
               : '—'
     DEBUG_STATE.extra = `obs ${this.obstacles.length} · itv ${this.interactives.length} · goal ${this.goals.length} · items ${[...this.runItems].join(',') || '—'}`
-    this.syncLineDebug()
-    // A colisão swept do próximo frame começa na posição visual deste frame.
-    this.prevBallVisual = this.ballVisual()
-    this.hasPrevBallVisual = true
   }
 
   private handleTap(x: number, y: number): void {
@@ -1938,18 +1695,14 @@ export class PlayScene extends Phaser.Scene {
     return Math.max(0, this.ball.y - this.arcApexY)
   }
 
-  /**
-   * Aplica o chute e devolve se ele foi executado. O modo linha usa o retorno
-   * para decidir se consome a linha; o modo toque ignora.
-   */
-  private applyKick(result: KickResult): boolean {
+  private applyKick(result: KickResult): void {
     // Última barreira: handleTap/resolveBufferedTap já checam a exaustão antes
     // do compute, então um blocked aqui não pode ter gasto o Chutão.
     const spend = this.stamina.spendKick()
     if (spend.blocked) {
       this.staminaBar.bump()
       this.updateStaminaUi()
-      return false
+      return
     }
     this.updateStaminaUi()
     // O chute que zerou a barra ainda é aplicado; a exaustão começa depois.
@@ -1980,7 +1733,6 @@ export class PlayScene extends Phaser.Scene {
       yoyo: true,
       ease: 'Quad.out',
     })
-    return true
   }
 
   /** Um aviso por exaustão, nunca um `EXHAUSTED` a cada toque bloqueado. */
@@ -2255,9 +2007,6 @@ export class PlayScene extends Phaser.Scene {
       return
     }
     this.dead = true
-    // A linha não sobrevive à morte; retry/create recria a cena e o input.
-    this.lineInput?.clear()
-    this.lineInput?.setEnabled(false)
     // Morte/retry não herdam zoom nem fase do chute anterior.
     this.zoom = 1
     this.zoomPhase = 'idle'
@@ -2313,9 +2062,6 @@ export class PlayScene extends Phaser.Scene {
     this.ball.vy = -TUNING.consumable.netLaunchSpeed
     this.arcApexY = this.ball.y
     this.bufferedTap = null
-    // A bola volta em outro ponto: a linha antiga não pode ficar no caminho.
-    this.lineInput?.clear()
-    this.lineInput?.setEnabled(this.controlScheme === 'line' && !this.paused)
     this.popLabel('SAVED!', CSS_PALETTE.accent, true, 90)
     audio.play('fever', { pitch: 1.1, volume: 0.8 })
     this.cameras.main.flash(140, 232, 238, 252)

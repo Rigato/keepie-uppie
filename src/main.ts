@@ -1,12 +1,10 @@
 import Phaser from 'phaser'
 import './styles.css'
-import { resolveControlScheme } from './core/control-scheme'
 import { audio } from './fx/audio'
 import { createGameConfig } from './game/config'
 import { DEBUG_STATE } from './game/debug-state'
-import { CONTROL_OVERRIDE } from './game/features'
 import { createPlatform } from './platform/boot'
-import { SaveStore, type SaveV1 } from './platform/storage'
+import { SaveStore } from './platform/storage'
 import { DebugOverlay } from './scenes/DebugOverlay'
 import { PauseScene } from './scenes/PauseScene'
 import { PlayScene } from './scenes/PlayScene'
@@ -24,14 +22,8 @@ async function boot(): Promise<void> {
   const saveStore = new SaveStore(platform.storage)
 
   if (params.get('resetSave') === '1') await saveStore.reset()
-  const loaded = await saveStore.load()
-  audio.setMuted(loaded.muted)
-
-  // ?control=line|tap vale só nesta sessão de teste e não altera o save lido.
-  // O modo resolvido entra no registry dentro do save e também como chave
-  // própria, para as cenas (e a integração da linha) não precisarem re-resolver.
-  const controlScheme = resolveControlScheme(loaded.controlScheme, CONTROL_OVERRIDE)
-  const save: SaveV1 = { ...loaded, controlScheme }
+  const save = await saveStore.load()
+  audio.setMuted(save.muted)
 
   const scenes: Phaser.Types.Scenes.SceneType[] = [
     BootScene,
@@ -47,7 +39,6 @@ async function boot(): Promise<void> {
       instance.registry.set('platform', platform)
       instance.registry.set('saveStore', saveStore)
       instance.registry.set('save', save)
-      instance.registry.set('controlScheme', controlScheme)
       instance.registry.set('debug', debug)
       instance.registry.set('timeScale', timeScale)
     }),

@@ -6,11 +6,6 @@ import {
   type ConsumableId,
 } from '../core/consumables'
 import type { Medal } from '../core/chapters'
-import {
-  DEFAULT_CONTROL_SCHEME,
-  isControlScheme,
-  type ControlScheme,
-} from '../core/control-scheme'
 import type { PlatformStorage } from './types'
 
 export const SAVE_KEY = 'save'
@@ -35,8 +30,6 @@ export interface SaveV1 {
   loadout: ConsumableId[]
   /** Capítulos: chave = id (1..6). Ausente em saves antigos. */
   chapters: Record<string, ChapterSave>
-  /** Esquema de controle preferido. Aditivo: ausente em saves antigos. */
-  controlScheme: ControlScheme
 }
 
 /** Save novo, com inventário e loadout próprios (sem objetos compartilhados). */
@@ -49,7 +42,6 @@ export function createDefaultSave(): SaveV1 {
     inventory: emptyInventory(),
     loadout: [],
     chapters: {},
-    controlScheme: DEFAULT_CONTROL_SCHEME,
   }
 }
 
@@ -112,9 +104,8 @@ function sanitizeChapters(raw: unknown): Record<string, ChapterSave> {
 /**
  * Aceita qualquer coisa vinda do storage e devolve um save válido.
  * Save desconhecido/corrompido não derruba o jogo: começa do zero.
- * Saves da 0.2.0 (sem inventário/loja), da 0.11.1 (sem capítulos) e da 0.12.0
- * (sem controlScheme) viram um save novo com os campos aditivos zerados.
- * Campos já persistidos (best, moedas, loja e capítulos) são preservados.
+ * Saves da 0.2.0 (sem inventário/loja) e da 0.11.1 (sem capítulos) viram um
+ * save novo com os campos aditivos zerados.
  */
 export function sanitizeSave(raw: unknown): SaveV1 {
   if (!raw || typeof raw !== 'object') return createDefaultSave()
@@ -128,9 +119,6 @@ export function sanitizeSave(raw: unknown): SaveV1 {
     inventory,
     loadout: sanitizeLoadout(obj.loadout, inventory),
     chapters: sanitizeChapters(obj.chapters),
-    controlScheme: isControlScheme(obj.controlScheme)
-      ? obj.controlScheme
-      : DEFAULT_CONTROL_SCHEME,
   }
 }
 
