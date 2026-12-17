@@ -1,7 +1,7 @@
 {
   "name": "keepie-uppie",
   "private": true,
-  "version": "0.13.1-exp",
+  "version": "0.13.0-exp",
   "type": "module",
   "description": "Keepie-Uppie — endless vertical keepie-uppy arcade",
   "scripts": {

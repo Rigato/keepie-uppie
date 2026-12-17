@@ -37,7 +37,7 @@ function fallingOptions(overrides: Partial<LineKickOptions> = {}): LineKickOptio
   }
 }
 
-/** Linha horizontal em `lineY`; com o raio efetivo `R`, o impacto ocorre em `lineY - R`. */
+/** Linha horizontal em `lineY`; com `R = 35`, o impacto ocorre em `lineY - R`. */
 function kickAt(lineY: number, overrides: Partial<LineKickOptions> = {}): LineKickResult | null {
   return computeLineKick(
     horizontalLine(lineY),

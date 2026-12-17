@@ -35,8 +35,8 @@ describe('LineInputState — dono e substituição', () => {
     state.move(2, at(400, 500))
     expect(state.getSegment()?.bx).toBe(200)
 
-    state.move(1, at(210, 500))
-    expect(state.getSegment()?.bx).toBe(210)
+    state.move(1, at(250, 500))
+    expect(state.getSegment()?.bx).toBe(250)
   })
 
   it('end de outro ponteiro é ignorado; o do dono mantém a linha armada', () => {

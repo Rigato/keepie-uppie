@@ -1088,7 +1088,7 @@ async function main() {
       const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
       const ballScreenX = falling.ball.x
       const ballScreenY = falling.ball.y - falling.cameraY
-      const half = 50 // ~100 u de comprimento (máx. 121), centrada na bola
+      const half = 100 // ~200 u de comprimento, centrada na bola
       const lineY = clamp(ballScreenY + 100, 12, WORLD_HEIGHT - 12)
       const from = toCss(clamp(ballScreenX - half, 12, WORLD_WIDTH - 12), lineY)
       const to = toCss(clamp(ballScreenX + half, 12, WORLD_WIDTH - 12), lineY)
