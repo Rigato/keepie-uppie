@@ -67,6 +67,8 @@ export const POPUP_BASE_COLORS = {
   sweet: '#a33279',
   feather: '#2f7f6b',
   coin: '#9a5c0a',
+  /** Popup MISSION CLEAR! (Onda 3 / B3.1): dourado quente de recompensa. */
+  missionClear: '#ffc83d',
 } as const
 
 export type PopupKind = keyof typeof POPUP_BASE_COLORS

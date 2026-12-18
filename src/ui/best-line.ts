@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { smoothstep } from '../core/math'
 import { FONT_SANS } from '../game/config'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
@@ -45,6 +46,10 @@ export class BestLine {
   private pxPerMeter: number = TUNING.physics.pxPerMeter
   private startY: number = TUNING.run.spawnY
   private lineY = 0
+  /** Centro local (no container) da placa/label, usado para o fade no topo. */
+  private tagCenterY = 0
+  /** Alpha atual calculado pela posição de tela da placa (1 = fora do scrim). */
+  private fadeAlpha = 1
   private destroyed = false
 
   constructor(scene: Phaser.Scene, container?: Phaser.GameObjects.Container) {
@@ -104,6 +109,31 @@ export class BestLine {
     this.redraw()
   }
 
+  /** Posição local (no container) do centro da placa/label `BEST <N> m`. */
+  getTagCenterY(): number {
+    return this.tagCenterY
+  }
+
+  /**
+   * Ajusta a opacidade da linha e da placa conforme a posição de TELA (u) da
+   * placa: 1 a partir de `tagFadeScreenY` e 0 em `tagFadeScreenY - tagFadeRange`
+   * (sob o scrim/HUD superior). Não mexe em `enabled`/`hasBest`.
+   */
+  updateScreenFade(screenY: number): void {
+    if (this.destroyed || !Number.isFinite(screenY)) return
+    const threshold = TUNING.bestLine.tagFadeScreenY
+    const range = Math.max(1, TUNING.bestLine.tagFadeRange)
+    const alpha = smoothstep(threshold - range, threshold, screenY)
+    if (alpha === this.fadeAlpha) return
+    this.fadeAlpha = alpha
+    this.applyFade()
+  }
+
+  private applyFade(): void {
+    this.gfx.setAlpha(this.fadeAlpha)
+    this.label.setAlpha(this.fadeAlpha)
+  }
+
   private applyVisibility(visible: boolean): void {
     this.gfx.setVisible(visible)
     this.label.setVisible(visible)
@@ -149,6 +179,8 @@ export class BestLine {
     g.fillStyle(PALETTE.gold, 1)
     g.fillTriangle(plateX + 7, centerY - 5, plateX + 7, centerY + 5, plateX + 13, centerY)
     this.label.setPosition(plateX + FLAG_SPACE, centerY)
+    this.tagCenterY = centerY
+    this.applyFade()
   }
 
   private drawDashes(

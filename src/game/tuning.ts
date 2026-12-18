@@ -30,6 +30,19 @@ export const TUNING = {
     blendMeters: 60,
   },
 
+  /**
+   * Missões rotativas e Rank (Onda 3 / B3.1). O XP de cada missão é igual à
+   * sua recompensa em moedas (`reward` em core/missions.ts). [TESTE]
+   */
+  missions: {
+    xpPerRank: 100,
+    slotCount: 3,
+    /** Seed determinística do save novo (PRNG puro, sem Math.random). */
+    defaultSeed: 1337,
+    /** Duração do popup MISSION CLEAR! em jogo (ms). [TESTE] */
+    clearPopupMs: 1600,
+  },
+
   ball: {
     radius: 30,
     /**
@@ -591,6 +604,43 @@ export const TUNING = {
     dashLength: 16,
     /** Espaço entre traços (u). */
     gapLength: 10,
+    /** ScreenY (u) a partir do qual a placa/label BEST esmaece atrás do scrim. [TESTE] */
+    tagFadeScreenY: 145,
+    /** Faixa (u) acima do limiar em que o alpha cai até 0. [TESTE] */
+    tagFadeRange: 45,
+  },
+
+  /** Redesign do GAME OVER (Onda 3 / B3.2). [TESTE] */
+  gameOver: {
+    /** Menor preço da loja para acender o badge `!` no botão SHOP. */
+    shopBadgeMinPrice: 60,
+    /** Layout vertical em 540×1080 (coordenadas de tela, sem scroll). */
+    layout: {
+      marginX: 34,
+      titleY: 90,
+      altitudeY: 170,
+      deltaY: 236,
+      coinsY: 286,
+      bonusY: 320,
+      statTop: 344,
+      statHeight: 64,
+      statWidth: 150,
+      statGap: 12,
+      progressLabelY: 444,
+      progressBarY: 462,
+      progressBarHeight: 16,
+      missionHeaderY: 512,
+      missionTop: 532,
+      missionHeight: 38,
+      missionGap: 6,
+      playAgainY: 838,
+      playAgainWidth: 340,
+      playAgainHeight: 70,
+      shopY: 930,
+      shopWidth: 180,
+      shopHeight: 50,
+      badgeRadius: 12,
+    },
   },
 
   fx: {

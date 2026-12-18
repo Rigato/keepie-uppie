@@ -25,6 +25,7 @@ import {
   chapterAt,
   chapterProgressAt,
   medalFor,
+  unlockedStartChapters,
   type ChapterDef,
   type Medal,
 } from '../core/chapters'
@@ -39,6 +40,16 @@ import { StyleBonusTracker } from '../core/style-bonus'
 import { CoinChainPitch, kickPitchForStreak } from '../core/music-scale'
 import { isClutchZone } from '../core/clutch'
 import { POPUP_BASE_COLORS, popColors } from '../core/pop-contrast'
+import {
+  emptyMissionCounters,
+  evaluateMissions,
+  newlyCompletedMissions,
+  rankProgressForXp,
+  resolveMissions,
+  type MissionCounters,
+  type MissionEvaluation,
+  type MissionResolution,
+} from '../core/missions'
 import { consume, equippedIds } from '../core/shop'
 import {
   ACTIVATABLE_IDS,
@@ -114,6 +125,34 @@ function emptyRunStats(): RunStats {
     shatters: 0,
     goals: 0,
   }
+}
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return Math.min(1, Math.max(0, value))
+}
+
+/** Snapshot leve exibido/inspecionado no GAME OVER (smoke e verificação visual). */
+export interface DeathSummary {
+  title: string
+  altitude: string
+  delta: string
+  isBest: boolean
+  coins: string
+  missionBonus: string
+  stats: { maxStreak: number; perfects: number; clutch: number }
+  progress: { label: string; value: string; ratio: number }
+  missions: {
+    id: string
+    title: string
+    progress: number
+    target: number
+    reward: number
+    completed: boolean
+  }[]
+  playAgainLabel: string
+  shopLabel: string
+  badgeVisible: boolean
 }
 
 /**
@@ -208,8 +247,35 @@ export class PlayScene extends Phaser.Scene {
   /** Recorde no início da run (linha BEST e popup NEW BEST! 1× por run). */
   private bestAtRunStart = 0
   private newBestShown = false
+  /** Altitude inicial do checkpoint desta run (0 em C1; chapter.start em C2/C3). */
+  private startOffsetMeters = 0
+  /** Missões: ids já anunciados e pagos ao vivo nesta run (evita pagar 2×). */
+  private clearedMissionIds = new Set<string>()
+  /** Total de moedas de bônus de missão creditadas nesta run. */
+  private missionBonusCoins = 0
+  /** Snapshot das 3 missões da run (ordem dos slots antes da rotação) p/ GAME OVER. */
+  deathMissionResults: MissionEvaluation[] = []
+  /** Resolução completa das missões no fim da run (rotação/XP/rank/recompensas). */
+  deathMissionResolution: MissionResolution | null = null
+  /** Overlay do GAME OVER enquanto está na tela (null fora da morte). */
+  deathOverlay: Phaser.GameObjects.Container | null = null
+  /** Dados exibidos no GAME OVER (estável para smoke/verificação). */
+  deathSummary: DeathSummary | null = null
+  /** Badge `!` do botão SHOP visível quando totalCoins >= preço mínimo da loja. */
+  deathBadgeVisible = false
+  /** Área do botão PLAY AGAIN na tela de morte, em coordenadas de tela. */
+  deathPlayAgainRect = new Phaser.Geom.Rectangle(0, 0, 0, 0)
+  /** Área do botão SHOP na tela de morte, em coordenadas de tela. */
+  deathShopRect = new Phaser.Geom.Rectangle(0, 0, 0, 0)
+  /** Guarda contra reentrada/cascata do pagamento de missões (addCoins → avaliação). */
+  private checkingMissions = false
   /** Popups ativos recentes para empilhar sem sobrepor no mesmo chute. */
-  private popupStack: { offsetY: number; height: number; at: number }[] = []
+  private popupStack: {
+    offsetY: number
+    height: number
+    at: number
+    duration: number
+  }[] = []
   private streakText!: Phaser.GameObjects.Text
   private streakBar!: Phaser.GameObjects.Graphics
   private feverText!: Phaser.GameObjects.Text
@@ -249,8 +315,6 @@ export class PlayScene extends Phaser.Scene {
   private featherHudAt = 0
   private goalSpawner = new GoalSpawner()
   private goals: GoalInstance[] = []
-  /** Área do botão SHOP na tela de morte, em coordenadas de tela. */
-  private deathShopRect = new Phaser.Geom.Rectangle(0, 0, 0, 0)
   /** Conteúdo de gameplay atrás do scrim: gols (4), obstáculos (5) e itens (6). */
   private contentBack!: Phaser.GameObjects.Container
   /** Conteúdo de gameplay à frente do scrim: auras, rastro, anel e bola. */
@@ -264,19 +328,39 @@ export class PlayScene extends Phaser.Scene {
     const { width } = TUNING.world
     const save = this.registry.get('save') as SaveV1
 
-    this.ball = { x: width / 2, y: TUNING.run.spawnY, vx: 0, vy: 0, r: TUNING.ball.radius }
+    // Checkpoint (B3.3): lê o capítulo inicial salvo, valida contra as medalhas
+    // liberadas e cai para C1 se o pedido não estiver liberado.
+    const unlockedStarts = unlockedStartChapters(save.chapters ?? {})
+    const requestedStart = save.startChapter
+    const startChapterId =
+      typeof requestedStart === 'number' && unlockedStarts.includes(requestedStart)
+        ? requestedStart
+        : 1
+    const startChapter =
+      CHAPTERS.find((chapter) => chapter.id === startChapterId) ?? (CHAPTERS[0] as ChapterDef)
+    const startOffsetMeters = Number.isFinite(startChapter.start)
+      ? Math.max(0, startChapter.start)
+      : 0
+    this.startOffsetMeters = startOffsetMeters
+    const spawnY = TUNING.run.spawnY
+    const startWorldY = spawnY + startOffsetMeters * TUNING.physics.pxPerMeter
+
+    this.ball = { x: width / 2, y: spawnY, vx: 0, vy: 0, r: TUNING.ball.radius }
     this.started = false
     this.dead = false
     this.retryReady = false
-    this.startY = this.ball.y
-    this.minY = this.ball.y
-    this.arcApexY = this.ball.y
-    this.meters = 0
+    // O zero virtual de metros já carrega o offset do checkpoint: antes do
+    // primeiro chute `meters` fica no início do capítulo e, no chute, o zero é
+    // recalibrado em `markStarted` mantendo o mesmo offset.
+    this.startY = startWorldY
+    this.minY = spawnY
+    this.arcApexY = spawnY
+    this.meters = startOffsetMeters
     this.coins = 0
     this.cameraY = 0
-    this.fallSpeedLimit = TUNING.physics.maxFallSpeed
-    this.difficultyStage = 0
-    this.lastWholeMeters = -1
+    this.fallSpeedLimit = fallSpeedLimitAt(startOffsetMeters)
+    this.difficultyStage = difficultyStageAt(startOffsetMeters)
+    this.lastWholeMeters = Math.floor(startOffsetMeters)
     const seed = (Math.random() * 0xffffffff) >>> 0
     this.spawner.reset(seed)
     this.obstacles = []
@@ -284,6 +368,7 @@ export class PlayScene extends Phaser.Scene {
     this.interactives = []
     this.goalSpawner.reset(seed ^ 0x85ebca6b)
     this.goals = []
+    this.alignSpawnersToCheckpoint(startOffsetMeters)
     this.aimedArmed = false
     this.magnetEndsAt = 0
     this.magnetHudAt = 0
@@ -292,7 +377,7 @@ export class PlayScene extends Phaser.Scene {
     this.aimEndsAt = 0
     this.aimTimerStarted = false
     this.streak.reset()
-    this.currentChapterId = 1
+    this.currentChapterId = startChapter.id
     this.chapterStats = { coins: 0, perfects: 0, whiffs: 0 }
     this.chapterMedalsThisRun = {}
     this.runStats = emptyRunStats()
@@ -301,6 +386,16 @@ export class PlayScene extends Phaser.Scene {
     this.clutchInZone = false
     this.bestAtRunStart = save.bestMeters
     this.newBestShown = false
+    this.clearedMissionIds = new Set<string>()
+    this.missionBonusCoins = 0
+    this.deathMissionResults = []
+    this.deathMissionResolution = null
+    this.deathOverlay = null
+    this.deathSummary = null
+    this.deathBadgeVisible = false
+    this.deathPlayAgainRect.setTo(0, 0, 0, 0)
+    this.deathShopRect.setTo(0, 0, 0, 0)
+    this.checkingMissions = false
     this.popupStack = []
     this.stamina.reset()
     this.exhaustionOverlayActive = false
@@ -324,7 +419,6 @@ export class PlayScene extends Phaser.Scene {
     this.sweetHudAt = 0
     this.slowFallUntil = 0
     this.featherHudAt = 0
-    this.deathShopRect.setTo(0, 0, 0, 0)
     this.ballSpin = createBallSpin()
     DEBUG_STATE.powerup = '—'
 
@@ -335,12 +429,12 @@ export class PlayScene extends Phaser.Scene {
     this.shotWide = 0
 
     this.themeBackdrop = new ThemeBackdrop(this, 0)
-    this.lastTheme = themeAt(0)
+    this.lastTheme = themeAt(startOffsetMeters)
     this.themeSignature = ''
     this.themeBackdrop.update(this.lastTheme)
     this.grid = this.add.graphics().setDepth(1)
     this.parallax = new Parallax(this)
-    this.parallax.update(0, this.time.now, themeAt(0))
+    this.parallax.update(0, this.time.now, this.lastTheme)
 
     // Só o conteúdo de gameplay escala; a câmera fica em 1 para sempre, então
     // campo, paredes, grid, parallax e HUD não saem do lugar nem revelam a
@@ -350,9 +444,12 @@ export class PlayScene extends Phaser.Scene {
     this.contentFront = this.add.container(0, 0).setDepth(9)
 
     // Linha física do recorde BEST (mundo, atrás dos obstáculos no contentBack).
+    // Só aparece se o recorde estiver acima do início do checkpoint; um recorde
+    // abaixo/igual ao ponto de partida (save inconsistente) não vira linha nem
+    // dispara NEW BEST! grátis no primeiro frame.
     this.bestLine = new BestLine(this, this.contentBack)
-    if (save.bestMeters > 0) {
-      this.bestLine.setBest(save.bestMeters, TUNING.physics.pxPerMeter, this.startY)
+    if (this.bestAtRunStart > startOffsetMeters) {
+      this.bestLine.setBest(this.bestAtRunStart, TUNING.physics.pxPerMeter, this.startY)
       this.bestLine.setVisible(true)
     } else {
       this.bestLine.setVisible(false)
@@ -403,11 +500,11 @@ export class PlayScene extends Phaser.Scene {
     this.contentFront.add(this.kickRing)
 
     this.hud = new Hud(this, save.bestMeters)
-    this.hud.setMeters(0)
+    this.hud.setMeters(Math.floor(startOffsetMeters))
     this.hud.setCoins(0)
 
     this.chapterHud = new ChapterHud(this)
-    this.chapterHud.setChapter(CHAPTERS[0] as ChapterDef, chapterProgressAt(0))
+    this.chapterHud.setChapter(startChapter, chapterProgressAt(startOffsetMeters))
 
     // Estamina no topo direito; o cinza fica acima do mundo e abaixo do HUD.
     this.staminaBar = new StaminaBar(this)
@@ -596,6 +693,9 @@ export class PlayScene extends Phaser.Scene {
       else if (this.aimedArmed) this.beginAim(this.ball.x, this.ball.y - 180)
       else this.handleTap(this.ball.x, this.ball.y)
     })
+    this.input.keyboard?.on('keydown-ENTER', () => {
+      if (this.dead && this.retryReady) this.retry()
+    })
 
     // Create/retry começam com o conteúdo em escala 1 e posição 0.
     this.applyContentZoom()
@@ -735,6 +835,47 @@ export class PlayScene extends Phaser.Scene {
     const anchor = contentAnchor(this.cameraY, s)
     this.contentBack.setScale(s).setPosition(anchor.x, anchor.y)
     this.contentFront.setScale(s).setPosition(anchor.x, anchor.y)
+    this.updateBestLineFade()
+  }
+
+  /**
+   * B3.0: calcula a posição REAL de tela do centro da placa `BEST` considerando
+   * o container de conteúdo (escala do zoom + âncora `contentAnchor`) e o
+   * scroll da câmera; repassa ao BestLine para esmaecer sob o scrim superior.
+   */
+  private updateBestLineFade(): void {
+    if (!this.bestLine) return
+    const anchor = contentAnchor(this.cameraY, this.zoom)
+    const screenY = anchor.y + this.bestLine.getTagCenterY() * this.zoom - this.cameraY
+    this.bestLine.updateScreenFade(screenY)
+  }
+
+  /**
+   * Checkpoint (B3.3): os spawners têm marcos absolutos de altitude (ex.: 28 m
+   * no primeiro obstáculo). Ao começar em C2/C3, descarta os lotes já vencidos
+   * com `occupied` vazio (sempre há espaço livre) para o próximo obstáculo/
+   * interativo nascer alguns metros à frente, sem despejar uma fila nos
+   * primeiros frames. O `GoalSpawner` já é relativo ao marco atual e não
+   * acumula lotes; fica como está.
+   */
+  private alignSpawnersToCheckpoint(meters: number): void {
+    if (!Number.isFinite(meters) || meters <= 0) return
+    const centerX = TUNING.world.width / 2
+    const occupied: SpawnRect[] = []
+    let guard = 0
+    while (
+      guard < 128 &&
+      this.spawner.update({ cameraTop: 0, meters, ballX: centerX }, occupied).length > 0
+    ) {
+      guard += 1
+    }
+    guard = 0
+    while (
+      guard < 128 &&
+      this.interactiveSpawner.update({ cameraTop: 0, meters }, occupied).length > 0
+    ) {
+      guard += 1
+    }
   }
 
   private drawScrim(theme: ChapterTheme): void {
@@ -800,19 +941,21 @@ export class PlayScene extends Phaser.Scene {
 
   private updateAltitude(): void {
     this.minY = Math.min(this.minY, this.ball.y)
-    this.meters = this.started ? metersFromTop(this.startY, this.minY) : 0
+    // Antes do primeiro chute `startY`/`minY` já embutem o offset do checkpoint.
+    this.meters = metersFromTop(this.startY, this.minY)
     const whole = Math.floor(this.meters)
     if (whole !== this.lastWholeMeters) {
       this.lastWholeMeters = whole
       this.hud.setMeters(whole)
     }
-    // NEW BEST! no mundo: 1× por run ao cruzar o recorde do início (sem tocar no Game Over).
-    if (
-      !this.newBestShown &&
-      this.started &&
-      this.bestAtRunStart > 0 &&
-      this.meters >= this.bestAtRunStart
-    ) {
+    // NEW BEST! no mundo: 1× por run, cruzando a linha BEST que precisa estar
+    // acima do início do checkpoint. Se o recorde antigo já está abaixo/igual
+    // ao ponto de partida (save inconsistente com o checkpoint), não há linha
+    // nem popup grátis no primeiro frame; o Game Over ainda compara a altitude
+    // alcançada (`wasBest`) e persiste o recorde normalmente.
+    const crossedBest =
+      this.bestAtRunStart > this.startOffsetMeters && this.meters >= this.bestAtRunStart
+    if (!this.newBestShown && this.started && crossedBest) {
       this.newBestShown = true
       this.popLabel('NEW BEST!', POPUP_BASE_COLORS.newBest, true, 228)
       this.burst(this.ball.x, this.ball.y, PALETTE.gold, 12)
@@ -822,6 +965,7 @@ export class PlayScene extends Phaser.Scene {
     this.syncTheme()
     this.updateChapter()
     this.updateDifficulty()
+    this.checkMissions()
   }
 
   /**
@@ -1013,6 +1157,7 @@ export class PlayScene extends Phaser.Scene {
           audio.play('coin', { pitch: 0.8 })
           this.burst(this.ball.x, this.ball.y, PALETTE.coin, 6)
         }
+        this.checkMissions()
         break
       }
       case 'damp': {
@@ -1257,6 +1402,7 @@ export class PlayScene extends Phaser.Scene {
     this.burst(goal.root.x, goal.root.y, PALETTE.goal, 12)
     this.burst(goal.root.x, goal.root.y, PALETTE.accent, 6)
     gameEvents.emit('goal', { x: goal.root.x, y: goal.root.y, coins: value })
+    this.checkMissions()
   }
 
   private applyInteractiveContact(item: InteractiveInstance, contact: InteractiveContact): void {
@@ -1324,14 +1470,70 @@ export class PlayScene extends Phaser.Scene {
     item.react(contact)
   }
 
-  private addCoins(amount: number): number {
+  /** Contadores das missões montados ao vivo do estado da run atual. */
+  private missionCounters(): MissionCounters {
+    const counters = emptyMissionCounters()
+    counters.meters = Number.isFinite(this.meters) ? Math.max(0, this.meters) : 0
+    counters.perfects = this.runStats.perfects
+    counters.maxStreak = Math.max(this.runStats.maxStreak, this.streak.count)
+    counters.clutchKicks = this.runStats.clutchKicks
+    counters.volleys = this.runStats.volleys
+    counters.bankShots = this.runStats.bankShots
+    counters.shatters = this.runStats.shatters
+    counters.goals = this.runStats.goals
+    counters.coins = this.coins
+    return counters
+  }
+
+  /**
+   * Avalia as 3 missões ativas ao vivo; cada conclusão nova é marcada em
+   * `clearedMissionIds`, paga UMA vez em moedas (via `addCoins`, sem o
+   * multiplicador de Fever para o bônus ser o `reward` fixo) e anuncia
+   * `MISSION CLEAR!` + SFX. A guarda de reentrada + passes limitados evitam
+   * cascata infinita quando o próprio pagamento cruza uma missão de moedas.
+   */
+  private checkMissions(): void {
+    if (!this.started || this.dead || this.checkingMissions) return
+    const save = this.registry.get('save') as SaveV1 | undefined
+    const active = save?.missions?.active
+    if (!active || active.length === 0) return
+
+    this.checkingMissions = true
+    try {
+      const maxPasses = TUNING.missions.slotCount + 1
+      for (let pass = 0; pass < maxPasses; pass += 1) {
+        const evaluated = evaluateMissions(active, this.missionCounters())
+        const fresh = newlyCompletedMissions(evaluated, this.clearedMissionIds)
+        if (fresh.length === 0) break
+        for (const mission of fresh) {
+          if (this.clearedMissionIds.has(mission.id)) continue
+          this.clearedMissionIds.add(mission.id)
+          const paid = this.addCoins(mission.reward, false)
+          this.missionBonusCoins += paid
+          this.popLabel(
+            'MISSION CLEAR!',
+            POPUP_BASE_COLORS.missionClear,
+            true,
+            164,
+            TUNING.missions.clearPopupMs,
+          )
+          audio.play('newBest', { pitch: 1.08, volume: 0.85 })
+        }
+      }
+    } finally {
+      this.checkingMissions = false
+    }
+  }
+
+  private addCoins(amount: number, applyFever = true): number {
     if (!Number.isFinite(amount) || amount <= 0) return 0
-    const multiplier = this.isFever() ? TUNING.streak.coinMultiplier : 1
+    const multiplier = applyFever && this.isFever() ? TUNING.streak.coinMultiplier : 1
     const value = Math.max(1, Math.round(amount * multiplier))
     this.coins += value
     this.chapterStats.coins += value
     this.hud.setCoins(this.coins)
     DEBUG_STATE.coins = this.coins
+    this.checkMissions()
     return value
   }
 
@@ -1500,10 +1702,14 @@ export class PlayScene extends Phaser.Scene {
   private markStarted(): void {
     if (this.started) return
     this.started = true
-    this.startY = this.ball.y
+    // Recalibra o zero no ponto do primeiro chute, preservando o offset do
+    // checkpoint (C1 = 0 reproduz exatamente o comportamento anterior).
+    this.startY = this.ball.y + this.startOffsetMeters * TUNING.physics.pxPerMeter
     this.minY = this.ball.y
-    if (this.bestAtRunStart > 0) {
+    if (this.bestAtRunStart > this.startOffsetMeters) {
       this.bestLine.setBest(this.bestAtRunStart, TUNING.physics.pxPerMeter, this.startY)
+      this.bestLine.setVisible(true)
+      this.updateBestLineFade()
     }
     this.hint?.setVisible(false)
     this.hint = undefined
@@ -1757,6 +1963,7 @@ export class PlayScene extends Phaser.Scene {
 
   private syncView(): void {
     this.ballView.setPosition(this.ball.x, this.ball.y)
+    this.updateBestLineFade()
 
     DEBUG_STATE.ballX = this.ball.x
     DEBUG_STATE.ballY = this.ball.y
@@ -1966,6 +2173,7 @@ export class PlayScene extends Phaser.Scene {
       yoyo: true,
       ease: 'Quad.out',
     })
+    this.checkMissions()
   }
 
   /** Um aviso por exaustão, nunca um `EXHAUSTED` a cada toque bloqueado. */
@@ -2033,6 +2241,7 @@ export class PlayScene extends Phaser.Scene {
       this.hitStopUntil = this.time.now + TUNING.fx.hitStopMs
       this.showPerfect()
     }
+    this.checkMissions()
   }
 
   private registerWhiff(): void {
@@ -2239,7 +2448,13 @@ export class PlayScene extends Phaser.Scene {
     return popColors(color, dark)
   }
 
-  private popLabel(text: string, color: string, big: boolean, offsetY: number): void {
+  private popLabel(
+    text: string,
+    color: string,
+    big: boolean,
+    offsetY: number,
+    durationMs = 900,
+  ): void {
     const { fill, stroke } = this.preparePopColors(color)
     const label = this.add
       .text(this.ball.x, this.ball.y - offsetY, text, {
@@ -2257,7 +2472,8 @@ export class PlayScene extends Phaser.Scene {
     // Popups do mesmo chute (PERFECT/SAVE!/CLUTCH!/VOLLEY!/BANK!) empilham
     // acima uns dos outros em vez de se sobrepor.
     const now = this.time.now
-    this.popupStack = this.popupStack.filter((entry) => now - entry.at < 900)
+    const duration = Number.isFinite(durationMs) ? Math.max(1, durationMs) : 900
+    this.popupStack = this.popupStack.filter((entry) => now - entry.at < entry.duration)
     const height = label.height
     let stackedOffset = offsetY
     let collided = true
@@ -2272,14 +2488,14 @@ export class PlayScene extends Phaser.Scene {
       }
     }
     label.setPosition(this.ball.x, this.ball.y - stackedOffset)
-    this.popupStack.push({ offsetY: stackedOffset, height, at: now })
+    this.popupStack.push({ offsetY: stackedOffset, height, at: now, duration })
 
     this.tweens.add({
       targets: label,
       y: label.y - 70,
       alpha: 0,
       scale: 1.12,
-      duration: 900,
+      duration,
       ease: 'Quad.out',
       onComplete: () => label.destroy(),
     })
@@ -2390,7 +2606,14 @@ export class PlayScene extends Phaser.Scene {
     audio.play('death')
     this.cameras.main.shake(180, 0.006)
     const save = this.registry.get('save') as SaveV1
-    this.wasBest = this.meters > save.bestMeters
+    if (!this.started) {
+      // Morte sem primeiro chute: o delta do GAME OVER compara com o best salvo.
+      this.bestAtRunStart = Number.isFinite(save.bestMeters) ? Math.max(0, save.bestMeters) : 0
+    }
+    const previousBest = Number.isFinite(this.bestAtRunStart)
+      ? Math.max(0, this.bestAtRunStart)
+      : 0
+    this.wasBest = this.started && this.meters > previousBest
     this.persistBest()
     this.time.delayedCall(TUNING.run.deathDelayMs, () => this.showDeath())
   }
@@ -2413,13 +2636,29 @@ export class PlayScene extends Phaser.Scene {
     if (!this.started) return
     const save = this.registry.get('save') as SaveV1
     const whole = Math.floor(this.meters)
+
+    // Missões (B3.1): resolve o fim da run com os contadores finais. Moedas já
+    // pagas ao vivo (`clearedMissionIds`) não são repetidas; `coinsDue` cobre
+    // qualquer conclusão ainda não paga. O XP entra em `missions.rankXp` aqui
+    // (uma única vez, sem `alreadyPaidXpIds`).
+    const resolution = resolveMissions(save.missions, this.missionCounters(), {
+      alreadyPaidCoinIds: this.clearedMissionIds,
+    })
+    this.deathMissionResolution = resolution
+    this.deathMissionResults = resolution.evaluated.map((mission) => ({ ...mission }))
+    if (resolution.coinsDue > 0) this.addCoins(resolution.coinsDue, false)
+    this.missionBonusCoins = resolution.coinsEarned
+
     const bestMeters = Math.max(save.bestMeters, whole)
     const totalCoins = save.totalCoins + this.coins
 
     // Capítulos: o melhor de cada faixa é o ponto mais alto atingido nela
     // (limitado pelo goal), e a medalha da run é mesclada com a persistida.
+    // Checkpoint: capítulos anteriores ao inicial ficam intactos (nenhum best
+    // ou medalha é gravado de graça por começar em C2/C3).
     const chapters = { ...(save.chapters ?? {}) }
     for (const chapter of CHAPTERS) {
+      if (chapter.start < this.startOffsetMeters) continue
       if (whole < chapter.start) break
       const key = String(chapter.id)
       const previous = chapters[key] ?? { bestMeters: 0, medal: null }
@@ -2436,134 +2675,538 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
-    const next: SaveV1 = { ...save, bestMeters, totalCoins, chapters }
+    const next: SaveV1 = {
+      ...save,
+      bestMeters,
+      totalCoins,
+      chapters,
+      missions: resolution.missions,
+    }
     this.registry.set('save', next)
     if (bestMeters > save.bestMeters) this.hud.setBest(bestMeters)
     const store = this.registry.get('saveStore') as SaveStore | undefined
     if (store) void store.save(next)
   }
 
+  /** Próxima conquista da barra: missão pendente mais próxima ou medalha do capítulo. */
+  private deathNextGoal(save: SaveV1): { label: string; value: string; ratio: number } {
+    const pending = this.deathMissionResults.filter(
+      (mission) => !mission.completed && mission.target > 0,
+    )
+    let chosen: MissionEvaluation | null = null
+    let chosenRatio = -1
+    for (const mission of pending) {
+      const ratio = clamp01(mission.progress / mission.target)
+      // Empate mantém a ordem dos slots (o primeiro encontrado vence).
+      if (ratio > chosenRatio) {
+        chosenRatio = ratio
+        chosen = mission
+      }
+    }
+    if (chosen) {
+      const shown = Math.min(chosen.target, Math.max(0, Math.floor(chosen.progress)))
+      return {
+        label: `NEXT GOAL · ${chosen.title}`,
+        value: `${shown}/${chosen.target}`,
+        ratio: chosenRatio,
+      }
+    }
+
+    const chapter = chapterAt(this.meters)
+    const stats = this.chapterStats
+    const medal = this.chapterMedalsThisRun[chapter.id] ?? null
+    const finiteGoal = Number.isFinite(chapter.goal) && chapter.goal > chapter.start
+    if (finiteGoal) {
+      if (!medal) {
+        const span = Math.max(1, chapter.goal - chapter.start)
+        return {
+          label: `NEXT GOAL · C${chapter.id} ${chapter.name} BRONZE`,
+          value: `${Math.max(0, Math.floor(this.meters))}/${chapter.goal} m`,
+          ratio: clamp01((this.meters - chapter.start) / span),
+        }
+      }
+      const coinGoal = Number.isFinite(chapter.coinGoal) ? Math.max(0, chapter.coinGoal) : 0
+      const perfectGoal = Number.isFinite(chapter.perfectGoal)
+        ? Math.max(0, chapter.perfectGoal)
+        : 0
+      if (medal !== 'gold') {
+        if (medal === 'bronze' && coinGoal > 0 && stats.coins < coinGoal) {
+          return {
+            label: `NEXT GOAL · C${chapter.id} ${chapter.name} SILVER`,
+            value: `${Math.max(0, Math.floor(stats.coins))}/${coinGoal} coins`,
+            ratio: clamp01(stats.coins / coinGoal),
+          }
+        }
+        if (perfectGoal > 0 && stats.perfects < perfectGoal) {
+          return {
+            label: `NEXT GOAL · C${chapter.id} ${chapter.name} GOLD`,
+            value: `${Math.max(0, Math.floor(stats.perfects))}/${perfectGoal} perfects`,
+            ratio: clamp01(stats.perfects / perfectGoal),
+          }
+        }
+      }
+      return {
+        label: `C${chapter.id} ${chapter.name} · GOLD MEDAL`,
+        value: 'GOLD',
+        ratio: 1,
+      }
+    }
+
+    const rank = rankProgressForXp(save.missions?.rankXp ?? 0)
+    return {
+      label: `NEXT GOAL · RANK ${rank.rank}`,
+      value: `${rank.xpInRank}/${rank.xpPerRank} XP`,
+      ratio: clamp01(rank.progress),
+    }
+  }
+
+  /** Encurta um texto com reticências para caber em `maxWidth` sem vazar o card. */
+  private fitTextWidth(text: Phaser.GameObjects.Text, maxWidth: number): void {
+    if (!Number.isFinite(maxWidth) || maxWidth <= 0) return
+    if (text.width <= maxWidth) return
+    let value = text.text
+    while (value.length > 1 && text.width > maxWidth) {
+      value = value.slice(0, -1)
+      text.setText(`${value.trimEnd()}…`)
+    }
+  }
+
   private showDeath(): void {
-    if (!this.scene.isActive()) return
+    if (!this.scene.isActive() || this.deathOverlay) return
     const { width, height } = TUNING.world
     const save = this.registry.get('save') as SaveV1
-    const isBest = this.wasBest
+    const layout = TUNING.gameOver.layout
+    const isBest = this.wasBest && this.started
+    const previousBest = Number.isFinite(this.bestAtRunStart)
+      ? Math.max(0, this.bestAtRunStart)
+      : 0
+
+    const titleText = isBest ? 'NEW BEST!' : 'GAME OVER'
+    const altitudeText = formatMeters(this.meters)
+    let deltaText: string
+    if (isBest) {
+      const gain = Math.max(1, Math.floor(this.meters - previousBest))
+      deltaText = `NEW BEST! +${gain} m`
+    } else {
+      const gap = Math.max(0, Math.ceil(previousBest - this.meters))
+      deltaText = `${gap} m from your best!`
+    }
+    const coinsText = `+${this.coins} coins`
+    const missionBonusText =
+      this.missionBonusCoins > 0 ? `+${this.missionBonusCoins} mission bonus` : ''
+    const stats = {
+      maxStreak: Math.max(
+        0,
+        Math.floor(Math.max(this.runStats.maxStreak, this.streak.count)),
+      ),
+      perfects: Math.max(0, Math.floor(this.runStats.perfects)),
+      clutch: Math.max(0, Math.floor(this.runStats.clutchKicks)),
+    }
+    const progress = this.deathNextGoal(save)
+    const doneCount = this.deathMissionResults.filter((mission) => mission.completed).length
+    const badgeVisible = save.totalCoins >= TUNING.gameOver.shopBadgeMinPrice
 
     const overlay = this.add.container(0, 0).setDepth(120).setScrollFactor(0)
-    const dim = this.add.rectangle(0, 0, width, height, PALETTE.bgSoft, 1).setOrigin(0)
+    this.deathOverlay = overlay
+    const dim = this.add
+      .rectangle(0, 0, width, height, PALETTE.skyDeep, 1)
+      .setOrigin(0)
+      .setScrollFactor(0)
+
+    // Brilho quente de fim de tarde no fundo, só decorativo (nada do HUD vaza).
+    const decor = this.add.graphics().setScrollFactor(0)
+    decor.fillStyle(PALETTE.amber, 0.08)
+    decor.fillCircle(width / 2, height + 80, 380)
+    decor.fillStyle(PALETTE.gold, 0.05)
+    decor.fillCircle(width - 40, 40, 190)
+    decor.fillStyle(PALETTE.coral, 0.05)
+    decor.fillCircle(20, height - 160, 150)
+
+    const ui = this.add.graphics().setScrollFactor(0)
+
+    // 1) Título + 2) altitude e delta emocional.
     const title = this.add
-      .text(width / 2, height * 0.3, 'GAME OVER', {
+      .text(width / 2, layout.titleY, titleText, {
         fontFamily: FONT_SANS,
-        fontSize: '40px',
-        color: CSS_PALETTE.ink,
+        fontSize: '44px',
+        color: isBest ? CSS_PALETTE.gold : CSS_PALETTE.cream,
         fontStyle: 'bold',
       })
       .setOrigin(0.5)
       .setLetterSpacing(4)
-    const score = this.add
-      .text(width / 2, height * 0.42, formatMeters(this.meters), {
+      .setScrollFactor(0)
+    const altitude = this.add
+      .text(width / 2, layout.altitudeY, altitudeText, {
         fontFamily: FONT_MONO,
-        fontSize: '68px',
-        color: CSS_PALETTE.accent,
+        fontSize: '72px',
+        color: CSS_PALETTE.cream,
         fontStyle: 'bold',
       })
       .setOrigin(0.5)
+      .setScrollFactor(0)
+    const delta = this.add
+      .text(width / 2, layout.deltaY, deltaText, {
+        fontFamily: FONT_SANS,
+        fontSize: '19px',
+        color: isBest ? CSS_PALETTE.gold : CSS_PALETTE.amber,
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setLetterSpacing(1.5)
+      .setScrollFactor(0)
+
+    // 3) Moedas, bônus de missão e 3 micro-estatísticas da run.
     const coins = this.add
-      .text(width / 2, height * 0.47, `+${this.coins} coins`, {
+      .text(width / 2, layout.coinsY, coinsText, {
         fontFamily: FONT_MONO,
-        fontSize: '18px',
-        color: CSS_PALETTE.ball,
+        fontSize: '28px',
+        color: CSS_PALETTE.gold,
+        fontStyle: 'bold',
       })
       .setOrigin(0.5)
-    const best = this.add
-      .text(width / 2, height * 0.51, isBest ? 'NEW BEST!' : `BEST ${formatMeters(save.bestMeters)}`, {
-        fontFamily: FONT_SANS,
-        fontSize: '16px',
-        color: isBest ? CSS_PALETTE.accent : CSS_PALETTE.inkDim,
-      })
-      .setOrigin(0.5)
-      .setLetterSpacing(3)
-    const chapter = chapterAt(this.meters)
-    const chapterLine = this.add
-      .text(width / 2, height * 0.56, `CHAPTER ${chapter.id} · ${chapter.name}`, {
-        fontFamily: FONT_SANS,
-        fontSize: '14px',
-        color: CSS_PALETTE.accent,
-      })
-      .setOrigin(0.5)
-      .setLetterSpacing(3)
-    const medals = Object.entries(this.chapterMedalsThisRun).filter(
-      (entry): entry is [string, Medal] => entry[1] !== undefined,
-    )
-    const medalText = medals.length
-      ? medals
-          .map(([id, medal]) => {
-            const label =
-              medal === 'gold' ? 'GOLD' : medal === 'silver' ? 'SILVER' : 'BRONZE'
-            return `C${id} ${label}`
+      .setLetterSpacing(1)
+      .setScrollFactor(0)
+    const bonus = missionBonusText
+      ? this.add
+          .text(width / 2, layout.bonusY, missionBonusText, {
+            fontFamily: FONT_MONO,
+            fontSize: '16px',
+            color: CSS_PALETTE.amber,
+            fontStyle: 'bold',
           })
-          .join(' · ')
-      : 'NO MEDAL'
-    const medalLine = this.add
-      .text(width / 2, height * 0.6, medalText, {
+          .setOrigin(0.5)
+          .setLetterSpacing(1)
+          .setScrollFactor(0)
+      : null
+
+    const statTotal = layout.statWidth * 3 + layout.statGap * 2
+    const statLeft = (width - statTotal) / 2
+    const statDefs = [
+      { label: 'MAX STREAK', value: String(stats.maxStreak) },
+      { label: 'PERFECTS', value: String(stats.perfects) },
+      { label: 'CLUTCH', value: String(stats.clutch) },
+    ]
+    const statTexts: Phaser.GameObjects.Text[] = []
+    statDefs.forEach((stat, index) => {
+      const centerX = statLeft + index * (layout.statWidth + layout.statGap) + layout.statWidth / 2
+      statTexts.push(
+        this.add
+          .text(centerX, layout.statTop + 21, stat.label, {
+            fontFamily: FONT_SANS,
+            fontSize: '11px',
+            color: CSS_PALETTE.cream,
+            fontStyle: 'bold',
+          })
+          .setOrigin(0.5)
+          .setLetterSpacing(1.5)
+          .setAlpha(0.72)
+          .setScrollFactor(0),
+        this.add
+          .text(centerX, layout.statTop + 44, stat.value, {
+            fontFamily: FONT_MONO,
+            fontSize: '26px',
+            color: CSS_PALETTE.gold,
+            fontStyle: 'bold',
+          })
+          .setOrigin(0.5)
+          .setScrollFactor(0),
+      )
+    })
+
+    // 4) Barra de progresso da próxima conquista.
+    const progressLabel = this.add
+      .text(layout.marginX, layout.progressLabelY, progress.label, {
+        fontFamily: FONT_SANS,
+        fontSize: '15px',
+        color: CSS_PALETTE.cream,
+        fontStyle: 'bold',
+      })
+      .setOrigin(0, 0.5)
+      .setLetterSpacing(1)
+      .setScrollFactor(0)
+    const progressValue = this.add
+      .text(width - layout.marginX, layout.progressLabelY, progress.value, {
         fontFamily: FONT_MONO,
+        fontSize: '14px',
+        color: CSS_PALETTE.gold,
+        fontStyle: 'bold',
+      })
+      .setOrigin(1, 0.5)
+      .setScrollFactor(0)
+    const progressMaxLabel = width - layout.marginX * 2 - progressValue.width - 16
+    this.fitTextWidth(progressLabel, progressMaxLabel)
+
+    // 5) Mini-lista compacta das 3 missões da run.
+    const missionsHeader = this.add
+      .text(layout.marginX, layout.missionHeaderY, 'MISSIONS', {
+        fontFamily: FONT_SANS,
         fontSize: '12px',
-        color: CSS_PALETTE.inkDim,
+        color: CSS_PALETTE.cream,
+        fontStyle: 'bold',
+      })
+      .setOrigin(0, 0.5)
+      .setLetterSpacing(3)
+      .setAlpha(0.72)
+      .setScrollFactor(0)
+    const missionsDone =
+      this.deathMissionResults.length > 0
+        ? this.add
+            .text(
+              width - layout.marginX,
+              layout.missionHeaderY,
+              `${doneCount}/${this.deathMissionResults.length} DONE`,
+              {
+                fontFamily: FONT_SANS,
+                fontSize: '12px',
+                color: doneCount > 0 ? CSS_PALETTE.gold : CSS_PALETTE.cream,
+                fontStyle: 'bold',
+              },
+            )
+            .setOrigin(1, 0.5)
+            .setLetterSpacing(1.5)
+            .setAlpha(doneCount > 0 ? 1 : 0.45)
+            .setScrollFactor(0)
+        : null
+
+    const missionLeft = layout.marginX
+    const missionWidth = width - layout.marginX * 2
+    const missionRewardRight = missionLeft + missionWidth - 14
+    const missionProgressRight = missionRewardRight - 58
+    const missionTitleLeft = missionLeft + 44
+    const missionTexts: Phaser.GameObjects.Text[] = []
+    const missionRows: {
+      completed: boolean
+      iconX: number
+      centerY: number
+      coinX: number
+    }[] = []
+    const missionView: DeathSummary['missions'] = []
+    const emptyMissionText =
+      this.deathMissionResults.length === 0
+        ? this.add
+            .text(width / 2, layout.missionTop + layout.missionHeight / 2, 'NO MISSIONS', {
+              fontFamily: FONT_SANS,
+              fontSize: '13px',
+              color: CSS_PALETTE.cream,
+              fontStyle: 'bold',
+            })
+            .setOrigin(0.5)
+            .setLetterSpacing(2)
+            .setAlpha(0.65)
+            .setScrollFactor(0)
+        : null
+
+    this.deathMissionResults.forEach((mission, index) => {
+      const rowTop = layout.missionTop + index * (layout.missionHeight + layout.missionGap)
+      const centerY = rowTop + layout.missionHeight / 2
+      const rewardText = this.add
+        .text(missionRewardRight, centerY, `+${mission.reward}`, {
+          fontFamily: FONT_MONO,
+          fontSize: '14px',
+          color: mission.completed ? CSS_PALETTE.gold : CSS_PALETTE.cream,
+          fontStyle: 'bold',
+        })
+        .setOrigin(1, 0.5)
+        .setAlpha(mission.completed ? 1 : 0.55)
+        .setScrollFactor(0)
+      const coinX = missionRewardRight - rewardText.width - 9
+      const progressShown = Math.min(mission.target, Math.max(0, Math.floor(mission.progress)))
+      const progressText = this.add
+        .text(missionProgressRight, centerY, `${progressShown}/${mission.target}`, {
+          fontFamily: FONT_MONO,
+          fontSize: '13px',
+          color: mission.completed ? CSS_PALETTE.gold : CSS_PALETTE.cream,
+          fontStyle: 'bold',
+        })
+        .setOrigin(1, 0.5)
+        .setAlpha(mission.completed ? 0.95 : 0.55)
+        .setScrollFactor(0)
+      // Título não invade o progresso X/Y nem o custo em moedas à direita.
+      const titleMaxWidth = Math.max(
+        80,
+        missionProgressRight - progressText.width - 12 - missionTitleLeft,
+      )
+      const title = this.add
+        .text(missionTitleLeft, centerY, mission.title, {
+          fontFamily: FONT_SANS,
+          fontSize: '15px',
+          color: CSS_PALETTE.cream,
+          fontStyle: mission.completed ? 'bold' : 'normal',
+        })
+        .setOrigin(0, 0.5)
+        .setAlpha(mission.completed ? 1 : 0.72)
+        .setScrollFactor(0)
+      this.fitTextWidth(title, titleMaxWidth)
+
+      const iconX = missionLeft + 23
+      missionRows.push({
+        completed: mission.completed,
+        iconX,
+        centerY,
+        coinX,
+      })
+      missionTexts.push(title, progressText, rewardText)
+      missionView.push({
+        id: mission.id,
+        title: mission.title,
+        progress: progressShown,
+        target: mission.target,
+        reward: mission.reward,
+        completed: mission.completed,
+      })
+    })
+
+    // 6) Botões PLAY AGAIN (primário) e SHOP (secundário + badge).
+    const playX = width / 2 - layout.playAgainWidth / 2
+    const playY = layout.playAgainY - layout.playAgainHeight / 2
+    const shopX = width / 2 - layout.shopWidth / 2
+    const shopY = layout.shopY - layout.shopHeight / 2
+    const playAgainText = this.add
+      .text(width / 2, layout.playAgainY, 'PLAY AGAIN', {
+        fontFamily: FONT_SANS,
+        fontSize: '26px',
+        color: CSS_PALETTE.inkNavy,
+        fontStyle: 'bold',
       })
       .setOrigin(0.5)
       .setLetterSpacing(2)
-
-    const retry = this.add
-      .text(width / 2, height * 0.68, 'TAP TO RETRY', {
-        fontFamily: FONT_SANS,
-        fontSize: '20px',
-        color: CSS_PALETTE.ink,
-        fontStyle: 'bold',
-      })
-      .setOrigin(0.5)
-      .setLetterSpacing(3)
-
-    this.tweens.add({
-      targets: retry,
-      alpha: { from: 1, to: 0.5 },
-      duration: 850,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.inOut',
-    })
-
-    // Loja na tela de morte: as moedas da run já foram persistidas em die().
-    const shopY = height * 0.8
-    const shopWidth = 180
-    const shopHeight = 50
-    const shopBg = this.add.graphics()
-    shopBg.fillStyle(PALETTE.bgSoft, 0.95)
-    shopBg.fillRoundedRect(
-      width / 2 - shopWidth / 2,
-      shopY - shopHeight / 2,
-      shopWidth,
-      shopHeight,
-      10,
-    )
-    shopBg.lineStyle(2, PALETTE.accent, 0.9)
-    shopBg.strokeRoundedRect(
-      width / 2 - shopWidth / 2,
-      shopY - shopHeight / 2,
-      shopWidth,
-      shopHeight,
-      10,
-    )
+      .setScrollFactor(0)
     const shopText = this.add
-      .text(width / 2, shopY, 'SHOP', {
+      .text(width / 2, layout.shopY, 'SHOP', {
         fontFamily: FONT_SANS,
-        fontSize: '18px',
-        color: CSS_PALETTE.ink,
+        fontSize: '19px',
+        color: CSS_PALETTE.cream,
         fontStyle: 'bold',
       })
       .setOrigin(0.5)
       .setLetterSpacing(3)
+      .setScrollFactor(0)
+    const badgeX = width / 2 + layout.shopWidth / 2 - 6
+    const badgeY = layout.shopY - layout.shopHeight / 2 + 4
+    const badgeText = badgeVisible
+      ? this.add
+          .text(badgeX, badgeY - 1, '!', {
+            fontFamily: FONT_SANS,
+            fontSize: '16px',
+            color: CSS_PALETTE.inkNavy,
+            fontStyle: 'bold',
+          })
+          .setOrigin(0.5)
+          .setScrollFactor(0)
+      : null
+
+    // Cards das micro-estatísticas.
+    for (let i = 0; i < 3; i += 1) {
+      const x = statLeft + i * (layout.statWidth + layout.statGap)
+      ui.fillStyle(PALETTE.inkNavy, 0.95)
+      ui.fillRoundedRect(x, layout.statTop, layout.statWidth, layout.statHeight, 12)
+      ui.lineStyle(1.5, PALETTE.cream, 0.12)
+      ui.strokeRoundedRect(x, layout.statTop, layout.statWidth, layout.statHeight, 12)
+    }
+
+    // Barra: trilha inkNavy + preenchimento dourado.
+    const barX = layout.marginX
+    const barY = layout.progressBarY
+    const barWidth = width - layout.marginX * 2
+    const barHeight = layout.progressBarHeight
+    const barRadius = barHeight / 2
+    ui.fillStyle(PALETTE.inkNavy, 1)
+    ui.fillRoundedRect(barX, barY, barWidth, barHeight, barRadius)
+    const ratio = clamp01(progress.ratio)
+    if (ratio > 0) {
+      const fillWidth = Math.max(barHeight, Math.min(barWidth, ratio * barWidth))
+      ui.fillStyle(PALETTE.gold, 1)
+      ui.fillRoundedRect(barX, barY, fillWidth, barHeight, Math.min(barRadius, fillWidth / 2))
+    }
+    ui.lineStyle(1.5, PALETTE.cream, 0.26)
+    ui.strokeRoundedRect(barX, barY, barWidth, barHeight, barRadius)
+
+    // Cards das missões + checks procedurais (sem depender de glifo da fonte).
+    if (missionRows.length === 0) {
+      ui.fillStyle(PALETTE.inkNavy, 0.92)
+      ui.fillRoundedRect(missionLeft, layout.missionTop, missionWidth, layout.missionHeight, 10)
+      ui.lineStyle(1.2, PALETTE.cream, 0.14)
+      ui.strokeRoundedRect(missionLeft, layout.missionTop, missionWidth, layout.missionHeight, 10)
+    }
+    for (const row of missionRows) {
+      const rowTop = row.centerY - layout.missionHeight / 2
+      ui.fillStyle(row.completed ? PALETTE.gold : PALETTE.inkNavy, row.completed ? 0.14 : 0.92)
+      ui.fillRoundedRect(missionLeft, rowTop, missionWidth, layout.missionHeight, 10)
+      ui.lineStyle(
+        row.completed ? 1.5 : 1.2,
+        row.completed ? PALETTE.gold : PALETTE.cream,
+        row.completed ? 0.78 : 0.14,
+      )
+      ui.strokeRoundedRect(missionLeft, rowTop, missionWidth, layout.missionHeight, 10)
+      if (row.completed) {
+        ui.fillStyle(PALETTE.gold, 1)
+        ui.fillCircle(row.iconX, row.centerY, 9)
+        ui.lineStyle(2.4, PALETTE.inkNavy, 1)
+        ui.lineBetween(row.iconX - 4, row.centerY, row.iconX - 0.8, row.centerY + 3.2)
+        ui.lineBetween(row.iconX - 0.8, row.centerY + 3.2, row.iconX + 4.4, row.centerY - 3.4)
+      } else {
+        ui.lineStyle(1.6, PALETTE.cream, 0.36)
+        ui.strokeCircle(row.iconX, row.centerY, 8)
+      }
+      ui.fillStyle(PALETTE.gold, row.completed ? 0.95 : 0.5)
+      ui.fillCircle(row.coinX, row.centerY, 3.5)
+    }
+
+    // Botão primário PLAY AGAIN (placa gold/amber + texto inkNavy).
+    ui.fillStyle(PALETTE.amber, 0.55)
+    ui.fillRoundedRect(playX, playY + 5, layout.playAgainWidth, layout.playAgainHeight, 18)
+    ui.fillStyle(PALETTE.gold, 1)
+    ui.fillRoundedRect(playX, playY, layout.playAgainWidth, layout.playAgainHeight, 18)
+    ui.lineStyle(2, PALETTE.cream, 0.85)
+    ui.strokeRoundedRect(playX, playY, layout.playAgainWidth, layout.playAgainHeight, 18)
+
+    // Botão secundário SHOP (placa teal + badge coral/dourado).
+    ui.fillStyle(PALETTE.inkNavy, 0.9)
+    ui.fillRoundedRect(shopX, shopY + 4, layout.shopWidth, layout.shopHeight, 14)
+    ui.fillStyle(PALETTE.teal, 1)
+    ui.fillRoundedRect(shopX, shopY, layout.shopWidth, layout.shopHeight, 14)
+    ui.lineStyle(2, PALETTE.cream, 0.6)
+    ui.strokeRoundedRect(shopX, shopY, layout.shopWidth, layout.shopHeight, 14)
+    if (badgeVisible) {
+      ui.fillStyle(PALETTE.coral, 1)
+      ui.fillCircle(badgeX, badgeY, layout.badgeRadius)
+      ui.lineStyle(2.5, PALETTE.gold, 1)
+      ui.strokeCircle(badgeX, badgeY, layout.badgeRadius)
+    }
+
+    const allTexts: Phaser.GameObjects.Text[] = [
+      title,
+      altitude,
+      delta,
+      coins,
+      ...(bonus ? [bonus] : []),
+      ...statTexts,
+      progressLabel,
+      progressValue,
+      missionsHeader,
+      ...(missionsDone ? [missionsDone] : []),
+      ...(emptyMissionText ? [emptyMissionText] : []),
+      ...missionTexts,
+      playAgainText,
+      shopText,
+      ...(badgeText ? [badgeText] : []),
+    ]
+    overlay.add([dim, decor, ui, ...allTexts])
+
+    // Zonas de toque: PLAY AGAIN reinicia; SHOP abre a loja. O toque global
+    // fora da zona do SHOP continua reiniciando (compatibilidade do smoke).
+    const playZone = this.add
+      .zone(width / 2, layout.playAgainY, layout.playAgainWidth, layout.playAgainHeight)
+      .setScrollFactor(0)
+      .setDepth(121)
+      .setInteractive({ useHandCursor: true })
+    playZone.on('pointerdown', () => {
+      if (!this.dead || !this.retryReady) return
+      audio.play('ui')
+      this.retry()
+    })
     const shopZone = this.add
-      .zone(width / 2, shopY, shopWidth, shopHeight)
+      .zone(width / 2, layout.shopY, layout.shopWidth, layout.shopHeight)
       .setScrollFactor(0)
       .setDepth(121)
       .setInteractive({ useHandCursor: true })
@@ -2572,24 +3215,33 @@ export class PlayScene extends Phaser.Scene {
       audio.play('ui')
       this.scene.start('Shop')
     })
-    this.deathShopRect.setTo(
-      width / 2 - shopWidth / 2,
-      shopY - shopHeight / 2,
-      shopWidth,
-      shopHeight,
-    )
 
-    overlay.add([dim, title, score, coins, best, chapterLine, medalLine, retry, shopBg, shopText])
-    dim.setScrollFactor(0)
-    title.setScrollFactor(0)
-    score.setScrollFactor(0)
-    coins.setScrollFactor(0)
-    best.setScrollFactor(0)
-    chapterLine.setScrollFactor(0)
-    medalLine.setScrollFactor(0)
-    retry.setScrollFactor(0)
-    shopBg.setScrollFactor(0)
-    shopText.setScrollFactor(0)
+    this.deathPlayAgainRect.setTo(
+      playX,
+      playY,
+      layout.playAgainWidth,
+      layout.playAgainHeight,
+    )
+    this.deathShopRect.setTo(shopX, shopY, layout.shopWidth, layout.shopHeight)
+    this.deathBadgeVisible = badgeVisible
+    this.deathSummary = {
+      title: titleText,
+      altitude: altitudeText,
+      delta: deltaText,
+      isBest,
+      coins: coinsText,
+      missionBonus: missionBonusText,
+      stats,
+      progress: {
+        label: progressLabel.text,
+        value: progress.value,
+        ratio,
+      },
+      missions: missionView,
+      playAgainLabel: 'PLAY AGAIN',
+      shopLabel: 'SHOP',
+      badgeVisible,
+    }
     this.retryReady = true
 
     if (isBest) {
@@ -2598,6 +3250,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private retry(): void {
+    if (!this.retryReady) return
     this.retryReady = false
     this.scene.restart()
   }

@@ -37,9 +37,12 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 | Agente / Papel | Modelo | Responsabilidade |
 |---|---|---|
 | **Antigravity** (Planejador & Art Director) | Gemini (sessão Antigravity) | Specs, critérios de aceite, assets PNG híbridos, paletas/direção visual e prompts de handoff |
-| **OpenCode — Orquestrador** (sessão principal) | `opencode-go/deepseek-v4.1-flash#high` | Ler docs, quebrar onda em lotes, disparar subagentes, revisar, rodar commit/push final. **Não implementa nem roda baterias de teste diretamente.** |
-| **OpenCode — Subagente (exploração)** | `opencode-go/hy4-flash#high` *(preferencial)* | Ler/mapear código, localizar pontos de alteração, validar dependências |
-| **OpenCode — Subagente (execução/testes)** | `opencode-go/deepseek-v4.1-flash#high` ou `opencode-go/hy4-flash#high` | Implementar código, escrever testes unitários, atualizar/rodar smoke E2E, validar build |
+| **OpenChamber — Orquestrador** (sessão principal) | `opencode-go/glm-5.3#high` *(Plano B barato: `opencode-go/glm-5.3-flash#high`)* | Ler docs, quebrar onda em lotes, disparar subagentes, revisar, garantir commit/push final. **Não implementa, não roda testes e não vê imagem (`img=False`).** |
+| **OpenChamber — Subagente `explorer` / `verifier`** | `opencode-go/hy4-flash#high` | Ler/mapear código, rodar gates/git e **verificação visual (screenshots)** |
+| **OpenChamber — Subagente `coder`** | `opencode-go/deepseek-v4.1-flash#high` *(fallback: `glm-5.3-flash#high`)* | Implementar código, escrever testes unitários e atualizar smoke E2E |
+| **OpenChamber — Subagente `debugger`** | `opencode-go/deepseek-v4.1-flash#max` | Reserva exclusiva para bugs difíceis / problemas complexos |
+
+*(Restrição explícita: **não usar modelos da Meta**, como `muse-ember-1.1`.)*
 
 **Cadência:** **1 onda por vez**. Cada onda termina com:
 1. Gates verdes (`npm run typecheck`, `npm test`, `npm run build` e `npm run test:e2e`).
@@ -54,8 +57,8 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 | Onda | Tema | Antigravity (antes) | OpenCode (execução) | Status |
 |---|---|---|---|---|
 | **Onda 1** | Correções rápidas, Legibilidade, Tema Escuro & Inglês 100% | Spec fechada + proposta de gíria para `Chutão` + prompt | Código, testes, smoke, release note, commit/push | **Concluída (`642274a`, `0.12.1-mvp1`)** |
-| **Onda 2** | Core v2, Game Feel & Risco-Recompensa | Spec `B2.1–B2.8` + guia `docs/direcao-de-arte.md` + prompt | Safeguard de estamina, `CLUTCH!`, `VOLLEY!`/`BANK!`, Fever espetacular, marca de toque, linha `BEST`, áudio pentatônico | **Próxima (pronta p/ iniciar)** |
-| **Onda 3** | Gancho de "Só Mais Uma Run" | Spec de 15 missões, layout do Game Over e regras de checkpoint | Missões rotativas, redesign Game Over, Start Checkpoint por medalha, badge da loja | Aguardando Onda 2 |
+| **Onda 2** | Core v2, Game Feel & Risco-Recompensa | Spec `B2.0–B2.8` + guia `docs/direcao-de-arte.md` + prompt | Safeguard de estamina, `CLUTCH!`, `VOLLEY!`/`BANK!`, Fever espetacular, marca de toque, linha `BEST`, áudio pentatônico | **Concluída (`5a968bf`, `0.12.2-mvp1`)** |
+| **Onda 3** | Gancho de "Só Mais Uma Run" | Spec `B3.0–B3.4` (15 missões, Game Over, checkpoint) + prompt | Missões rotativas, rank, redesign Game Over, Start Checkpoint `C1–C3`, badge `SHOP` | **Próxima (pronta p/ iniciar)** |
 | **Onda 4** | Retenção de Longo Prazo (Cosméticos & Diário) | Arte PNG de bolas cosméticas/ícones + spec do Desafio Diário | Loja em 2 abas (Gear vs Boosts), skins permanentes, Desafio Diário (seed + modificador + share) | Aguardando direção de arte + Onda 3 |
 | **Onda 5** | Identidade Visual Completa & Pré-Portais | Assets PNG finais por capítulo, capas/screenshots para portais | Integração da arte por capítulo, linha de morte pulsante, ajustes de iframe desktop e `npm run package` | Aguardando direção de arte + Onda 4 |
 
@@ -182,11 +185,46 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 ---
 
 ### Onda 3 — Gancho de "Só Mais Uma Run"
-- **3 missões rotativas persistentes** (pool inicial de 15 missões, ex.: quebrar X paredes, acertar Y Clutch Kicks, passar em Gol estreito, chegar ao C2 com Z moedas), com recompensa em moedas e contador de rank/nível.
-- **Redesign do `GAME OVER`:** delta emocional (`"18 m from your best!"` / `"NEW BEST! +64 m"`), barra de progresso da próxima conquista (medalha ou missão), 3 micro-estatísticas (`MAX STREAK`, `PERFECTS`, `CLUTCH`/`GOALS`), botão `PLAY AGAIN` grande e botão `SHOP` com badge quando o jogador tem moedas suficientes para compra.
-- **Start Checkpoint:** medalhas de capítulo desbloqueiam iniciar direto no `C2` ou `C3` (opcional no título, para players avançados pularem o início lento).
+**Versão alvo:** `0.12.3-dev` (empacotamento `0.12.3-mvp1`; label `W3 · 0.12.3-mvp1 · <sha>`).
+**Sem assets PNG novos** — 100% lógica pura (`src/core/missions.ts`), save aditivo, redesign de UI (`GAME OVER` + `TitleScene` checkpoint) e testes.
 
-*Divisão:* Antigravity entrega tabela de missões + wireframe/layout do Game Over + prompt → OpenCode implementa e testa.
+#### Escopo exato da Onda 3 (Critérios de Aceite / Blocos)
+- **B3.0 — Ajuste rápido da tag `BEST` atrás do scrim superior (visto no screenshot da W2):**
+  - Em `src/ui/best-line.ts` / `PlayScene.ts`, quando a linha física `BEST <N> m` sobe para perto do topo (`screenY < 145 u`), reduzir alpha suavemente (ou garantir que fique atrás do scrim/HUD) para a placa `BEST 150 m` não sobrepor o texto `BEST 150 m` do HUD.
+- **B3.1 — 3 missões rotativas persistentes (pool de 15) + Rank:**
+  - Novo módulo puro `src/core/missions.ts` com testes unitários (`tests/missions.test.ts`).
+  - Pool de **15 missões em inglês** (`mode: 'run'` numa única run ou `'total'` acumuladas), cobrindo altitude, perfects, streak, clutch kicks, volleys, bank shots, breakables quebrados, gols e moedas.
+  - **3 slots ativos** sem repetição de `id`. Ao completar: paga moedas (`+30..+80`) + `rankXp` (`RANK` sobe a cada `100 XP` / ~2–3 missões) e dispara popup **`MISSION CLEAR!`** em jogo (com alto contraste, sem cobrir a bola). Missões concluídas são substituídas por novas do pool na transição pós-run (visíveis no `GAME OVER` como concluídas primeiro!).
+  - Persistência aditiva em `SaveV1` (`src/platform/storage.ts`): `missions` (`active`, `completedCount`, `rankXp`, `nextSeed`) e `startChapter` opcional, com defaults seguros em `sanitizeSave` (saves antigos da `0.12.x` não perdem nada).
+  - Mostrar `RANK <N>` discretamente no `TitleScene`.
+- **B3.2 — Redesign do `GAME OVER` (estética `Golden Hour Pelada`, 100% EN, limpo):**
+  - Fundo `dim` opaco (`alpha: 1`), zero HUD/banner vazando atrás.
+  - Hierarquia vertical limpa em `540×1080` (sem sobreposição em `390×844`):
+    1. Título `GAME OVER` (ou **`NEW BEST!`** dourado se bateu recorde).
+    2. Altitude grande (`1720 m`) + **delta emocional**: `NEW BEST! +<N> m` ou `<N> m from your best!`.
+    3. `+XX coins` (discriminando bônus de missões se houver) + **3 micro-estatísticas da run** em linha/cards compactos (`MAX STREAK` · `PERFECTS` · `CLUTCH`, usando `runStats` da W2).
+    4. **1 barra de progresso da próxima conquista** (medalha do capítulo atual ou missão mais próxima).
+    5. **Mini-lista das 3 missões** (concluídas da run marcadas com check + progresso `X/Y` + recompensa `+coins`).
+    6. Botão primário grande **`PLAY AGAIN`** (tocar nele ou `SPACE`/`ENTER` reinicia) + botão secundário **`SHOP`** com **badge coral/dourado (`!`)** quando `totalCoins >= minPrice` (menor preço da loja, hoje `60`).
+- **B3.3 — Start Checkpoint por medalha (`C1`, `C2`, `C3`):**
+  - Helper puro em `src/core/chapters.ts`: `unlockedStartChapters(chaptersSave)`:
+    - `C1 · STREET` (`0 m`): sempre liberado.
+    - `C2 · ROOFS` (`250 m`): libera com qualquer medalha (`bronze`+) no `C1`.
+    - `C3 · SKY` (`500 m`): libera com qualquer medalha (`bronze`+) no `C2`.
+  - No `TitleScene`, quando `C2` ou `C3` estiverem liberados, exibir seletor compacto **`START: C1 · C2 · C3`** (somente botões liberados clicáveis; persiste escolha no save).
+  - Ao iniciar em checkpoint (`C2`/`C3`): `PlayScene` inicia na altitude `chapter.start` com `startY`/`minY`/`meters`/`currentChapterId`/`fallSpeedLimit` (`difficultyStageAt`) e paleta/scrim já alinhados ao capítulo — **sem** dar medalha gratuita de capítulos pulados e **sem** disparar `CHAPTER COMPLETE` dos anteriores. `[CONFIRMAR]` regra de medalha mínima (`bronze` vs `silver`/`gold`) e contagem para `bestMeters` (default: conta normalmente se passar do checkpoint).
+- **B3.4 — Versão, testes, smoke E2E, verificação visual, release e push:**
+  - `package.json` / `package-lock.json` → `0.12.3-dev`; `src/game/build-info.ts` → `W3` / `0.12.3-mvp1`.
+  - Testes unitários novos/atualizados em `tests/missions.test.ts`, `tests/storage.test.ts` e testes de checkpoint em `chapters`.
+  - `scripts/smoke.mjs` atualizado e verde (cobrindo o novo `GAME OVER` com `PLAY AGAIN`, badge `SHOP` e retry limpo!).
+  - Verificação visual em `390×844` (`DebugOverlay` parado): Título (`RANK` + `START: C1 · C2 · C3`), Play iniciado no checkpoint `C2 ROOFS` (`250 m`), linha `BEST` passando atrás do topo sem atropelar HUD e novo `GAME OVER` completo (delta + 3 micro-stats + barra + missões + `PLAY AGAIN` + badge `SHOP`).
+  - Nota em `docs/release/w3-missoes-gameover-e-checkpoint.md`.
+  - Gates verdes (`typecheck`, `test`, `build`, `test:e2e`), commit e **`git push origin main`**.
+
+#### Fora do escopo da Onda 3 (não mexer!)
+- Não implementar abas de loja `GEAR`/`BOOSTS`, bolas cosméticas nem Desafio Diário (Onda 4).
+- Não adicionar PNGs ainda.
+- Não editar `docs/gdd-keepie-uppie.md` nem mexer no branch `experiment/controle-linha`.
 
 ---
 
@@ -213,7 +251,7 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 - **Ferramenta de implementação:** **OpenChamber** (rodando sobre OpenCode).
 - **Direção de arte:** **`Golden Hour Pelada` (Opção 1)** — ilustração flat-shaded com contornos escuros, paleta quente de rua brasileira evoluindo até o espaço.
 - **Fluxo duplo:** Antigravity = Planejador Master & Art Director; OpenChamber/OpenCode = Orquestrador/Implementador/Testador.
-- **Modelos OpenCode:** orquestrador `opencode-go/deepseek-v4.1-flash#high` (não implementa nem testa diretamente); subagentes `opencode-go/deepseek-v4.1-flash#high` e `opencode-go/hy4-flash#high` (`hy4-flash#high` preferencial para exploração).
+- **Modelos OpenChamber/OpenCode:** orquestrador `opencode-go/glm-5.3#high` (Plano B barato: `opencode-go/glm-5.3-flash#high`); `explorer`/`verifier` em `opencode-go/hy4-flash#high`; `coder` em `opencode-go/deepseek-v4.1-flash#high` (fallback `glm-5.3-flash#high`); `debugger` em `opencode-go/deepseek-v4.1-flash#max`. **Sem modelos da Meta** (`muse-ember-1.1`).
 - **Pipeline de arte:** híbrido (PNG estilizado + procedural Phaser).
 - **Estamina:** Opção B — manter a barra, com safeguard de emergência que nunca bloqueia chute abaixo de 70% da tela.
 - **Cadência:** 1 onda por vez, com commit + push em `main` ao fim de cada onda.

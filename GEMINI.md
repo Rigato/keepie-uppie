@@ -46,10 +46,14 @@ No fluxo duplo do Keepie-Uppie, existem dois agentes com responsabilidades bem s
 
 O usuário executa os prompts pelo **OpenChamber** (que roda sobre o **OpenCode**). Ao gerar qualquer prompt, especifique sempre:
 
-- **Orquestrador (sessão principal):** `opencode-go/deepseek-v4.1-flash#high` — **não** implementa código nem roda testes diretamente (economiza tokens); apenas planeja lotes, delega a subagentes, revisa resultados e garante o commit/push final.
-- **Subagentes:** podem usar `opencode-go/deepseek-v4.1-flash#high` ou `opencode-go/hy4-flash#high`.
-  - **`opencode-go/hy4-flash#high`**: preferencial para exploração, leitura de código e mapeamento.
-  - Para implementação, testes e verificação: o orquestrador escolhe livremente entre os dois.
+- **Orquestrador (sessão principal):** `opencode-go/glm-5.3#high` — **não** implementa código nem roda testes diretamente (economiza tokens); apenas planeja lotes, delega a subagentes, revisa resultados e garante o commit/push final.
+  - **Plano B barato para Orquestrador** (se a cota mensal do `glm-5.3` apertar): `opencode-go/glm-5.3-flash#high` *(ou `opencode-go/step-5#high`)*.
+- **Subagentes:**
+  - **Exploração, leitura, mapeamento, gates, git e verificação visual (screenshots):** `opencode-go/hy4-flash#high` *(aceita visão; altíssima cota)*.
+  - **Implementação principal e testes:** `opencode-go/deepseek-v4.1-flash#high` *(fallback rápido se congestionado: `opencode-go/glm-5.3-flash#high`)*.
+  - **Reserva para bugs difíceis / debug pesado:** `opencode-go/deepseek-v4.1-flash#max`.
+- **Restrição explícita:** **não usar modelos da Meta** (ex.: `muse-ember-1.1`).
+- *(Se os agentes globais já estiverem configurados em `~/.config/opencode/agents/`, os prompts podem referenciar apenas os papéis `orchestrator`, `explorer`, `coder`, `debugger`, `verifier` — facilitando trocar o modelo num lugar só!)*
 
 ## Documentos Essenciais do Projeto
 

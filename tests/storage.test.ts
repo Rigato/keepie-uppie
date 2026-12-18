@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyInventory } from '../src/core/consumables'
+import { createMissionsSave } from '../src/core/missions'
 import type { PlatformStorage } from '../src/platform/types'
 import {
   DEFAULT_SAVE,
@@ -7,6 +8,7 @@ import {
   SaveStore,
   createDefaultSave,
   sanitizeSave,
+  type SaveV1,
 } from '../src/platform/storage'
 
 class MemoryStorage implements PlatformStorage {
@@ -76,6 +78,27 @@ describe('SaveStore', () => {
     expect(await store.load()).toEqual(DEFAULT_SAVE)
     await expect(store.save(DEFAULT_SAVE)).resolves.toBeUndefined()
   })
+
+  it('faz roundtrip de missões e startChapter', async () => {
+    const storage = new MemoryStorage()
+    const store = new SaveStore(storage)
+    const save: SaveV1 = {
+      ...createDefaultSave(),
+      missions: {
+        active: [
+          { id: 'clutch_5_total', progress: 3 },
+          { id: 'reach_200m', progress: 0 },
+          { id: 'goals_3_total', progress: 2 },
+        ],
+        completedCount: 4,
+        rankXp: 230,
+        nextSeed: 4242,
+      },
+      startChapter: 2,
+    }
+    await store.save(save)
+    expect(await store.load()).toEqual(save)
+  })
 })
 
 describe('sanitizeSave', () => {
@@ -130,5 +153,101 @@ describe('sanitizeSave', () => {
     first.inventory.net = 9
     expect(second.inventory.net).toBe(0)
     expect(DEFAULT_SAVE.inventory.net).toBe(0)
+  })
+
+  it('não compartilha missões nem arrays entre saves', () => {
+    const first = sanitizeSave(null)
+    const second = sanitizeSave(null)
+    expect(second.missions).toEqual(createMissionsSave())
+    expect(DEFAULT_SAVE.missions).toEqual(createMissionsSave())
+    first.missions.active[0]!.progress = 4
+    first.missions.active.pop()
+    expect(second.missions.active).toHaveLength(3)
+    expect(second.missions.active[0]!.progress).toBe(0)
+    expect(DEFAULT_SAVE.missions.active).toHaveLength(3)
+    expect(DEFAULT_SAVE.missions.active[0]!.progress).toBe(0)
+  })
+
+  it('save antigo 0.12.x sem missões/startChapter carrega com defaults seguros e preserva o resto', () => {
+    const save = sanitizeSave({
+      version: 1,
+      bestMeters: 820,
+      totalCoins: 140,
+      muted: true,
+      inventory: { net: 1, magnet: 0, chutao: 1, streak: 0 },
+      loadout: ['net', 'chutao'],
+      chapters: {
+        '1': { bestMeters: 250, medal: 'gold' },
+        '2': { bestMeters: 320, medal: 'bronze' },
+      },
+    })
+    expect(save.version).toBe(1)
+    expect(save.bestMeters).toBe(820)
+    expect(save.totalCoins).toBe(140)
+    expect(save.muted).toBe(true)
+    expect(save.inventory).toEqual({ net: 1, magnet: 0, chutao: 1, streak: 0 })
+    expect(save.loadout).toEqual(['net', 'chutao'])
+    expect(save.chapters).toEqual({
+      '1': { bestMeters: 250, medal: 'gold' },
+      '2': { bestMeters: 320, medal: 'bronze' },
+    })
+    expect(save.missions).toEqual(createMissionsSave())
+    expect(save.missions.completedCount).toBe(0)
+    expect(save.missions.rankXp).toBe(0)
+    expect(save.startChapter).toBeUndefined()
+    expect('startChapter' in save).toBe(false)
+  })
+
+  it('sanitiza missões inválidas e startChapter fora de 1..6', () => {
+    const save = sanitizeSave({
+      missions: {
+        active: [
+          { id: 'reach_200m', progress: 50 },
+          { id: 'reach_200m', progress: 0 },
+          { id: 'bogus', progress: 2 },
+          { id: 'clutch_5_total', progress: 99 },
+        ],
+        completedCount: -5,
+        rankXp: -10,
+        nextSeed: 'oxe',
+      },
+      startChapter: 9,
+    })
+    expect(save.startChapter).toBeUndefined()
+    expect(save.missions.active).toHaveLength(3)
+    expect(new Set(save.missions.active.map((slot) => slot.id)).size).toBe(3)
+    expect(save.missions.active.find((slot) => slot.id === 'reach_200m')?.progress).toBe(0)
+    expect(save.missions.active.find((slot) => slot.id === 'clutch_5_total')?.progress).toBe(4)
+    expect(save.missions.completedCount).toBe(0)
+    expect(save.missions.rankXp).toBe(0)
+    expect(Number.isInteger(save.missions.nextSeed)).toBe(true)
+    expect(save.missions.nextSeed).toBeGreaterThanOrEqual(0)
+  })
+
+  it('aceita startChapter inteiro de 1 a 6 e rejeita inválidos', () => {
+    for (let chapter = 1; chapter <= 6; chapter += 1) {
+      expect(sanitizeSave({ startChapter: chapter }).startChapter).toBe(chapter)
+    }
+    for (const invalid of [0, 7, -1, 2.5, '2', null, undefined, Number.NaN, Infinity]) {
+      const save = sanitizeSave({ startChapter: invalid })
+      expect(save.startChapter).toBeUndefined()
+      expect('startChapter' in save).toBe(false)
+    }
+  })
+
+  it('faz roundtrip das missões persistidas válidas sem trocar ids nem progresso', () => {
+    const missions = {
+      active: [
+        { id: 'clutch_5_total', progress: 3 },
+        { id: 'reach_200m', progress: 0 },
+        { id: 'goals_3_total', progress: 2 },
+      ],
+      completedCount: 4,
+      rankXp: 230,
+      nextSeed: 4242,
+    }
+    const save = sanitizeSave({ missions, startChapter: 3 })
+    expect(save.missions).toEqual(missions)
+    expect(save.startChapter).toBe(3)
   })
 })

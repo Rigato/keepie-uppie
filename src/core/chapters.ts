@@ -179,5 +179,24 @@ export function betterMedal(a: Medal | null, b: Medal | null): Medal | null {
   return MEDAL_ORDER[a] >= MEDAL_ORDER[b] ? a : b
 }
 
+/**
+ * Start checkpoints liberados por medalha (Onda 3 / B3.3):
+ * C1 sempre; C2 com qualquer medalha válida no C1; C3 com qualquer medalha
+ * válida no C2. Entradas ausentes/nulas/inválidas não quebram.
+ */
+export function unlockedStartChapters(
+  chaptersSave: Record<string, { medal: Medal | null } | undefined>,
+): number[] {
+  const unlocked = [1]
+  const hasValidMedal = (id: number): boolean => {
+    if (!chaptersSave || typeof chaptersSave !== 'object') return false
+    const medal = chaptersSave[String(id)]?.medal
+    return medal === 'bronze' || medal === 'silver' || medal === 'gold'
+  }
+  if (hasValidMedal(1)) unlocked.push(2)
+  if (hasValidMedal(2)) unlocked.push(3)
+  return unlocked
+}
+
 /** Primeiro capítulo, exportado para título/death screen. */
 export const FIRST_CHAPTER = FIRST

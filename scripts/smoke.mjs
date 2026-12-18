@@ -136,6 +136,58 @@ function readPlayState() {
   })
 }
 
+/** Estado do GAME OVER: overlay, textos visíveis, retângulos e badge SHOP. */
+function readDeathState() {
+  return page.evaluate(() => {
+    const scene = window.keepie?.game?.scene?.getScene('Play')
+    if (!scene) return null
+
+    const canvas = document.querySelector('#game-root canvas')
+    const rect = canvas?.getBoundingClientRect()
+    const overlay = scene.deathOverlay
+    const texts = []
+    const walk = (obj) => {
+      if (!obj) return
+      if (typeof obj.text === 'string') texts.push(obj.text)
+      if (Array.isArray(obj.list)) {
+        for (const child of obj.list) walk(child)
+      }
+    }
+    if (overlay) walk(overlay)
+    const rectOf = (r) =>
+      r && Number.isFinite(r.x) && Number.isFinite(r.y)
+        ? { x: r.x, y: r.y, width: r.width, height: r.height }
+        : null
+
+    const dim = overlay?.list?.[0]
+    return {
+      active: scene.scene?.isActive?.() === true,
+      dead: scene.dead === true,
+      retryReady: scene.retryReady === true,
+      overlayActive: Boolean(overlay && overlay.active !== false && overlay.visible !== false),
+      overlayDepth: overlay && Number.isFinite(overlay.depth) ? overlay.depth : null,
+      dim:
+        dim && Number.isFinite(dim.width) && Number.isFinite(dim.height)
+          ? {
+              width: dim.width,
+              height: dim.height,
+              alpha: dim.alpha,
+              fillAlpha: Number.isFinite(dim.fillAlpha) ? dim.fillAlpha : null,
+            }
+          : null,
+      summary: scene.deathSummary ?? null,
+      texts,
+      badgeVisible: scene.deathBadgeVisible === true,
+      playAgainRect: rectOf(scene.deathPlayAgainRect),
+      shopRect: rectOf(scene.deathShopRect),
+      canvas:
+        rect && rect.width > 0 && rect.height > 0
+          ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+          : null,
+    }
+  })
+}
+
 function consoleErrorsHeader(count) {
   return count === 0 ? 'Erros de console (0)' : `Erros de console (${count})`
 }
@@ -385,24 +437,198 @@ async function main() {
         throw new Error(`save inválido: bestMeters=${save.bestMeters}`)
       }
 
-      return `${dead.meters.toFixed(1)} m · retryReady=${ready.retryReady} · save bestMeters=${save.bestMeters}`
+      const death = await readDeathState()
+      if (!death?.overlayActive) throw new Error('overlay do GAME OVER ausente ou invisível')
+      if (!(death.overlayDepth >= 120)) {
+        throw new Error(`GAME OVER abaixo do HUD: depth=${death.overlayDepth}`)
+      }
+      const summary = death.summary
+      if (!summary) throw new Error('deathSummary ausente no GAME OVER')
+      if (
+        !death.dim ||
+        death.dim.width !== WORLD_WIDTH ||
+        death.dim.height !== WORLD_HEIGHT ||
+        death.dim.alpha !== 1 ||
+        (death.dim.fillAlpha !== null && death.dim.fillAlpha !== 1)
+      ) {
+        throw new Error(`dim do GAME OVER não é opaco 540×1080: ${JSON.stringify(death.dim)}`)
+      }
+      if (summary.title !== 'GAME OVER' && summary.title !== 'NEW BEST!') {
+        throw new Error(`título inesperado do GAME OVER: ${JSON.stringify(summary.title)}`)
+      }
+      if (summary.isBest !== (summary.title === 'NEW BEST!')) {
+        throw new Error(`título/delta incoerentes: title=${summary.title} isBest=${summary.isBest}`)
+      }
+      if (!/^\d+ m$/.test(summary.altitude)) {
+        throw new Error(`altitude inválida no GAME OVER: ${JSON.stringify(summary.altitude)}`)
+      }
+      if (summary.isBest) {
+        if (!/^NEW BEST! \+\d+ m$/.test(summary.delta)) {
+          throw new Error(`delta de novo recorde inválido: ${JSON.stringify(summary.delta)}`)
+        }
+      } else if (!/^\d+ m from your best!$/.test(summary.delta)) {
+        throw new Error(`delta de comparação inválido: ${JSON.stringify(summary.delta)}`)
+      }
+      if (!/^\+\d+ coins$/.test(summary.coins)) {
+        throw new Error(`linha de moedas inválida: ${JSON.stringify(summary.coins)}`)
+      }
+      if (summary.missionBonus && !/^\+\d+ mission bonus$/.test(summary.missionBonus)) {
+        throw new Error(`bônus de missão inválido: ${JSON.stringify(summary.missionBonus)}`)
+      }
+      if (!Array.isArray(summary.missions) || summary.missions.length !== 3) {
+        throw new Error(`esperava 3 missões no GAME OVER; recebi ${summary.missions?.length}`)
+      }
+      const badMission = summary.missions.find(
+        (mission) =>
+          !mission.id ||
+          !mission.title ||
+          !(mission.target > 0) ||
+          !(mission.reward > 0) ||
+          !(mission.progress >= 0) ||
+          mission.progress > mission.target ||
+          typeof mission.completed !== 'boolean',
+      )
+      if (badMission) {
+        throw new Error(`missão inválida no GAME OVER: ${JSON.stringify(badMission)}`)
+      }
+      for (const mission of summary.missions) {
+        if (!death.texts.includes(`${mission.progress}/${mission.target}`)) {
+          throw new Error(`progresso da missão ausente: ${mission.progress}/${mission.target}`)
+        }
+        if (!death.texts.includes(`+${mission.reward}`)) {
+          throw new Error(`recompensa da missão ausente: +${mission.reward}`)
+        }
+      }
+      if (!summary.progress?.label || !/^\d+\/\d+/.test(summary.progress?.value ?? '')) {
+        throw new Error(`barra de progresso inválida: ${JSON.stringify(summary.progress)}`)
+      }
+      if (
+        !(summary.progress.ratio >= 0) ||
+        !(summary.progress.ratio <= 1)
+      ) {
+        throw new Error(`razão da barra fora de 0..1: ${summary.progress.ratio}`)
+      }
+      for (const key of ['maxStreak', 'perfects', 'clutch']) {
+        if (!Number.isInteger(summary.stats?.[key]) || summary.stats[key] < 0) {
+          throw new Error(`micro-estatística ${key} inválida: ${summary.stats?.[key]}`)
+        }
+      }
+      const expectedBadge = save.totalCoins >= 60
+      if (death.badgeVisible !== expectedBadge || summary.badgeVisible !== expectedBadge) {
+        throw new Error(
+          `badge SHOP incoerente com totalCoins=${save.totalCoins}: cena=${death.badgeVisible} summary=${summary.badgeVisible}`,
+        )
+      }
+      if (death.texts.includes('!') !== expectedBadge) {
+        throw new Error(
+          `texto do badge divergente (badge=${expectedBadge}, textos=${JSON.stringify(death.texts)})`,
+        )
+      }
+      for (const label of [
+        summary.title,
+        summary.altitude,
+        summary.delta,
+        summary.coins,
+        ...(summary.missionBonus ? [summary.missionBonus] : []),
+        summary.progress.label,
+        summary.progress.value,
+        'MISSIONS',
+        'MAX STREAK',
+        'PERFECTS',
+        'CLUTCH',
+        'PLAY AGAIN',
+        'SHOP',
+      ]) {
+        if (!death.texts.includes(label)) {
+          throw new Error(`texto ausente no overlay do GAME OVER: ${JSON.stringify(label)}`)
+        }
+      }
+      if (summary.playAgainLabel !== 'PLAY AGAIN' || summary.shopLabel !== 'SHOP') {
+        throw new Error('labels dos botões divergentes')
+      }
+      const inside = (rect) =>
+        rect &&
+        rect.x >= 0 &&
+        rect.y >= 0 &&
+        rect.x + rect.width <= WORLD_WIDTH &&
+        rect.y + rect.height <= WORLD_HEIGHT
+      if (!inside(death.playAgainRect)) {
+        throw new Error(`PLAY AGAIN fora da tela: ${JSON.stringify(death.playAgainRect)}`)
+      }
+      if (!inside(death.shopRect)) {
+        throw new Error(`SHOP fora da tela: ${JSON.stringify(death.shopRect)}`)
+      }
+      const overlaps =
+        death.playAgainRect.x < death.shopRect.x + death.shopRect.width &&
+        death.shopRect.x < death.playAgainRect.x + death.playAgainRect.width &&
+        death.playAgainRect.y < death.shopRect.y + death.shopRect.height &&
+        death.shopRect.y < death.playAgainRect.y + death.playAgainRect.height
+      if (overlaps) throw new Error('botões PLAY AGAIN e SHOP sobrepostos')
+
+      return (
+        `${dead.meters.toFixed(1)} m · retryReady=${ready.retryReady} · ${summary.title} · ` +
+        `${summary.altitude} · ${summary.delta} · ` +
+        `${summary.coins}${summary.missionBonus ? ` (${summary.missionBonus})` : ''} · ` +
+        `${summary.progress.label} ${summary.progress.value} · 3 missões · ` +
+        `badge=${death.badgeVisible ? 'on' : 'off'} (totalCoins ${save.totalCoins}) · save bestMeters=${save.bestMeters}`
+      )
     })
 
-    await runStep('Retry: morte zerada', async () => {
-      const canvas = playState?.canvas
-      const x = canvas ? canvas.left + canvas.width / 2 : VIEWPORT.width / 2
-      const y = canvas ? canvas.top + canvas.height / 2 : VIEWPORT.height / 2
+    await runStep('Retry: PLAY AGAIN reinicia limpo', async () => {
+      const death = await readDeathState()
+      if (!death?.overlayActive) throw new Error('GAME OVER não está visível para o retry')
+      if (!death.canvas) throw new Error('canvas sem tamanho no GAME OVER')
+      const playRect = death.playAgainRect
+      if (!playRect) throw new Error('deathPlayAgainRect ausente')
+
+      const worldX = playRect.x + playRect.width / 2
+      const worldY = playRect.y + playRect.height / 2
+      const x = death.canvas.left + (worldX / WORLD_WIDTH) * death.canvas.width
+      const y = death.canvas.top + (worldY / WORLD_HEIGHT) * death.canvas.height
       await page.mouse.click(x, y)
 
       const retried = await poll(
-        async () => {
-          const state = await readPlayState()
-          return state?.active && state.dead === false ? state : null
-        },
-        { timeout: TIMEOUT.retry, interval: 25, label: 'retry (dead === false)' },
+        async () =>
+          page.evaluate(() => {
+            const scene = window.keepie?.game?.scene?.getScene('Play')
+            if (!scene || scene.scene?.isActive?.() !== true) return null
+            const clean =
+              scene.dead === false &&
+              scene.retryReady === false &&
+              scene.started === false &&
+              scene.coins === 0 &&
+              scene.deathOverlay == null &&
+              scene.deathSummary == null &&
+              scene.deathBadgeVisible === false &&
+              scene.deathMissionResults.length === 0 &&
+              scene.deathMissionResolution == null &&
+              scene.missionBonusCoins === 0 &&
+              scene.runStats?.maxStreak === 0 &&
+              scene.runStats?.perfects === 0 &&
+              scene.runStats?.clutchKicks === 0 &&
+              scene.runStats?.volleys === 0 &&
+              scene.runStats?.bankShots === 0 &&
+              scene.runStats?.shatters === 0 &&
+              scene.runStats?.goals === 0 &&
+              scene.deathShopRect?.width === 0 &&
+              scene.deathShopRect?.height === 0 &&
+              scene.deathPlayAgainRect?.width === 0 &&
+              scene.deathPlayAgainRect?.height === 0
+            return clean
+              ? {
+                  started: scene.started,
+                  coins: scene.coins,
+                  retryReady: scene.retryReady,
+                }
+              : null
+          }),
+        { timeout: TIMEOUT.retry, interval: 25, label: 'retry via PLAY AGAIN (estado limpo)' },
       )
 
-      return `toque em (${x.toFixed(0)}, ${y.toFixed(0)}) · dead=false · started=${retried.started}`
+      return (
+        `clique em PLAY AGAIN (${worldX.toFixed(0)}, ${worldY.toFixed(0)}) · ` +
+        `dead=false · overlay/estado limpos · started=${retried.started} · coins=${retried.coins}`
+      )
     })
 
     await runStep('Estamina: 4 toques esgotam, bloqueia e recupera', async () => {
@@ -1034,6 +1260,114 @@ async function main() {
       }
       if (!(bounce.vy < -500)) throw new Error(`quique para cima fraco; vy=${bounce.vy}`)
       return `vx ${Math.round(bounce.vx)} · vy ${Math.round(bounce.vy)} · obstáculo ${bounce.obstacles}`
+    })
+
+    await runStep('GAME OVER: badge SHOP no limiar 60, ENTER e clique central', async () => {
+      const seedOverlay = async (totalCoins) => {
+        const seeded = await page.evaluate((coins) => {
+          const game = window.keepie?.game
+          const scene = game?.scene?.getScene('Play')
+          const save = game?.registry?.get('save')
+          if (!game || !scene || !save) return false
+          game.registry.set('save', { ...save, totalCoins: coins })
+          scene.dead = true
+          scene.started = true
+          scene.meters = 140
+          scene.coins = 0
+          scene.bestAtRunStart = 150
+          scene.wasBest = false
+          scene.missionBonusCoins = 0
+          scene.deathMissionResults = []
+          scene.deathMissionResolution = null
+          scene.chapterStats = { coins: 4, perfects: 1, whiffs: 0 }
+          scene.runStats = {
+            maxStreak: 3,
+            perfects: 1,
+            clutchKicks: 0,
+            volleys: 0,
+            bankShots: 0,
+            shatters: 0,
+            goals: 0,
+          }
+          scene.deathOverlay?.destroy()
+          scene.deathOverlay = null
+          scene.deathSummary = null
+          scene.deathBadgeVisible = false
+          scene.retryReady = false
+          scene.deathPlayAgainRect.setTo(0, 0, 0, 0)
+          scene.deathShopRect.setTo(0, 0, 0, 0)
+          scene.showDeath()
+          return true
+        }, totalCoins)
+        if (!seeded) throw new Error('não foi possível semear o GAME OVER')
+
+        return poll(
+          async () => {
+            const state = await readDeathState()
+            return state?.overlayActive && state.retryReady ? state : null
+          },
+          { timeout: TIMEOUT.retryReady, interval: 25, label: `GAME OVER com totalCoins=${totalCoins}` },
+        )
+      }
+
+      const waitCleanPlay = (label) =>
+        poll(
+          () =>
+            page.evaluate(() => {
+              const scene = window.keepie?.game?.scene?.getScene('Play')
+              if (!scene || scene.scene?.isActive?.() !== true) return null
+              return scene.dead === false &&
+                scene.retryReady === false &&
+                scene.started === false &&
+                scene.deathOverlay == null &&
+                scene.deathSummary == null
+                ? { dead: scene.dead, started: scene.started }
+                : null
+            }),
+          { timeout: TIMEOUT.retry, interval: 25, label },
+        )
+
+      const below = await seedOverlay(59)
+      if (below.badgeVisible || below.summary?.badgeVisible) {
+        throw new Error('badge SHOP visível com totalCoins=59')
+      }
+      if (below.texts.includes('!')) {
+        throw new Error('texto "!" do badge presente com totalCoins=59')
+      }
+      if (!below.texts.includes('NO MISSIONS')) {
+        throw new Error('estado neutro NO MISSIONS ausente sem deathMissionResults')
+      }
+      if (!below.texts.includes('PLAY AGAIN') || !below.texts.includes('SHOP')) {
+        throw new Error('botões ausentes no GAME OVER sem badge')
+      }
+
+      // ENTER também reinicia quando morto/retryReady.
+      await page.keyboard.press('Enter')
+      const afterEnter = await waitCleanPlay('retry via ENTER')
+
+      const atLimit = await seedOverlay(60)
+      if (!atLimit.badgeVisible || !atLimit.summary?.badgeVisible) {
+        throw new Error('badge SHOP ausente com totalCoins=60')
+      }
+      if (!atLimit.texts.includes('!')) {
+        throw new Error('texto "!" do badge ausente com totalCoins=60')
+      }
+
+      // Compatibilidade: clique central (fora da zona do SHOP) reinicia.
+      const canvas = atLimit.canvas
+      if (!canvas) throw new Error('canvas sem tamanho no GAME OVER')
+      const worldX = WORLD_WIDTH / 2
+      const worldY = WORLD_HEIGHT / 2
+      const x = canvas.left + (worldX / WORLD_WIDTH) * canvas.width
+      const y = canvas.top + (worldY / WORLD_HEIGHT) * canvas.height
+      await page.mouse.click(x, y)
+      const afterCenter = await waitCleanPlay('retry por clique central')
+
+      return (
+        `totalCoins 59 → badge off · ENTER retry (dead=${afterEnter.dead}) · ` +
+        `totalCoins 60 → badge on · clique central (${worldX}, ${worldY}) retry (dead=${afterCenter.dead}) · ` +
+        `sem missões → NO MISSIONS`
+      )
     })
 
     await runStep('Console sem erros', async () => {

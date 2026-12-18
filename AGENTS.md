@@ -26,11 +26,15 @@ Este projeto é conduzido por **dois agentes complementares**:
 
 ## Política de modelos (OpenChamber / OpenCode)
 
-- **Sessão principal (Orquestrador):** **`opencode-go/deepseek-v4.1-flash#high`**.
+- **Sessão principal (Orquestrador):** **`opencode-go/glm-5.3#high`**.
   - O orquestrador **não deve implementar código nem rodar baterias de testes diretamente** — deve economizar tokens coordenando, revisando diffs/resumos e delegando execução a subagentes.
-- **Subagentes:** podem usar **`opencode-go/deepseek-v4.1-flash#high`** ou **`opencode-go/hy4-flash#high`**, salvo indicação explícita do usuário em contrário.
-  - **`opencode-go/hy4-flash#high`**: preferencial para tarefas de **exploração, leitura e mapeamento** da codebase.
-  - Para implementação, refatoração, testes e verificação: o orquestrador escolhe livremente entre os dois modelos.
+  - **Atenção:** `glm-5.3` **não** aceita imagem (`img=False`); delegue sempre verificação visual/screenshots a `hy4-flash#high`.
+  - **Plano B barato para Orquestrador** (monitorar cota mensal ~2.640 req): **`opencode-go/glm-5.3-flash#high`** *(ou `opencode-go/step-5#high`)*.
+- **Subagentes:**
+  - **`opencode-go/hy4-flash#high`** (`explorer` / `verifier`): exploração, leitura, mapeamento, gates, git e **verificação visual (screenshots)**.
+  - **`opencode-go/deepseek-v4.1-flash#high`** (`coder`): implementação principal, refatoração e testes unitários *(fallback rápido se congestionado: `opencode-go/glm-5.3-flash#high`)*.
+  - **`opencode-go/deepseek-v4.1-flash#max`** (`debugger`): reserva exclusiva para bugs difíceis e problemas complexos.
+- **Restrição explícita:** **não usar modelos da Meta** (ex.: `muse-ember-1.1`).
 
 ## Regras
 

@@ -6,6 +6,11 @@ import {
   type ConsumableId,
 } from '../core/consumables'
 import type { Medal } from '../core/chapters'
+import {
+  createMissionsSave,
+  sanitizeMissionsSave,
+  type MissionsSave,
+} from '../core/missions'
 import type { PlatformStorage } from './types'
 
 export const SAVE_KEY = 'save'
@@ -30,9 +35,13 @@ export interface SaveV1 {
   loadout: ConsumableId[]
   /** Capítulos: chave = id (1..6). Ausente em saves antigos. */
   chapters: Record<string, ChapterSave>
+  /** Missões rotativas persistentes (Onda 3). Ausente em saves 0.12.x antigos. */
+  missions: MissionsSave
+  /** Capítulo inicial escolhido (1..6). Ausente = C1 na próxima run. */
+  startChapter?: number
 }
 
-/** Save novo, com inventário e loadout próprios (sem objetos compartilhados). */
+/** Save novo, com inventário, loadout e missões próprios (sem objetos compartilhados). */
 export function createDefaultSave(): SaveV1 {
   return {
     version: SAVE_VERSION,
@@ -42,6 +51,7 @@ export function createDefaultSave(): SaveV1 {
     inventory: emptyInventory(),
     loadout: [],
     chapters: {},
+    missions: createMissionsSave(),
   }
 }
 
@@ -101,17 +111,25 @@ function sanitizeChapters(raw: unknown): Record<string, ChapterSave> {
   return out
 }
 
+/** Inteiro de 1 a 6; ausente/inválido vira undefined (C1 quando consumido). */
+function sanitizeStartChapter(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isInteger(raw)) return undefined
+  if (raw < 1 || raw > 6) return undefined
+  return raw
+}
+
 /**
  * Aceita qualquer coisa vinda do storage e devolve um save válido.
  * Save desconhecido/corrompido não derruba o jogo: começa do zero.
- * Saves da 0.2.0 (sem inventário/loja) e da 0.11.1 (sem capítulos) viram um
- * save novo com os campos aditivos zerados.
+ * Saves da 0.2.0 (sem inventário/loja), da 0.11.1 (sem capítulos) e da
+ * 0.12.2 (sem missões/startChapter) viram um save com os campos aditivos
+ * novos nos defaults seguros, sem perder os campos existentes.
  */
 export function sanitizeSave(raw: unknown): SaveV1 {
   if (!raw || typeof raw !== 'object') return createDefaultSave()
   const obj = raw as Record<string, unknown>
   const inventory = sanitizeInventory(obj.inventory)
-  return {
+  const save: SaveV1 = {
     version: SAVE_VERSION,
     bestMeters: clampNumber(obj.bestMeters, 0, 100_000, 0),
     totalCoins: clampNumber(obj.totalCoins, 0, 1_000_000_000, 0),
@@ -119,7 +137,11 @@ export function sanitizeSave(raw: unknown): SaveV1 {
     inventory,
     loadout: sanitizeLoadout(obj.loadout, inventory),
     chapters: sanitizeChapters(obj.chapters),
+    missions: sanitizeMissionsSave(obj.missions),
   }
+  const startChapter = sanitizeStartChapter(obj.startChapter)
+  if (startChapter !== undefined) save.startChapter = startChapter
+  return save
 }
 
 /** Persistência do progresso. Única porta de entrada/saída de save do jogo. */
