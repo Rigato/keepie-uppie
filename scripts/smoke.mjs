@@ -3,7 +3,8 @@
  * Smoke E2E do Keepie-Uppie (F6).
  *
  * Caminho crítico: boot → título → Play → chute → queda/morte → save → retry,
- * a estamina esgotando/bloqueando/recuperando e a barra de ativáveis
+ * a estamina esgotando/bloqueando/recuperando (incluindo o safeguard de
+ * emergência em y >= 70% da tela) e a barra de ativáveis
  * (Magnet, Power Kick e Streak Saver) consumindo a carga e aplicando o efeito.
  * Os cliques são de verdade (mouse via CDP); o estado é lido do objeto exposto
  * por `?debug=1` (`window.keepie`), que aponta para a cena Play em runtime.
@@ -451,18 +452,18 @@ async function main() {
         y: setup.canvas.top + (worldY / WORLD_HEIGHT) * setup.canvas.height,
       })
       const point = toCss(270, 600)
-      const place = () =>
-        page.evaluate(() => {
+      const place = (worldY = 600) =>
+        page.evaluate((y) => {
           const scene = window.keepie.game.scene.getScene('Play')
           scene.ball.x = 270
-          scene.ball.y = 600
+          scene.ball.y = y
           scene.ball.vx = 0
           scene.ball.vy = 0
-          scene.arcApexY = 600
+          scene.arcApexY = y
           scene.cameraY = 0
           scene.bufferedTap = null
           scene.cameras.main.setScroll(0, 0)
-        })
+        }, worldY)
       const read = () =>
         page.evaluate(() => {
           const scene = window.keepie.game.scene.getScene('Play')
@@ -470,12 +471,14 @@ async function main() {
             exhausted: scene.stamina.exhausted,
             value: scene.stamina.value,
             max: scene.stamina.max,
+            recoverElapsed: scene.stamina.recoverElapsed,
             streak: scene.streak.count,
             vy: scene.ball.vy,
             overlayAlpha: scene.exhaustOverlay.alpha,
             overlayVisible: scene.exhaustOverlay.visible,
             label: scene.staminaBar.label.text,
             streakHud: scene.streakText.text,
+            savePopup: scene.children.list.some((obj) => obj?.text === 'SAVE!'),
           }
         })
 
@@ -494,6 +497,45 @@ async function main() {
       }
       if (!spent.label.includes('EXHAUSTED')) {
         throw new Error(`rótulo da barra: "${spent.label}"`)
+      }
+
+      // Safeguard de emergência (B2.1): ainda exausto (recuperação em
+      // andamento), a bola em y=820/1080 ≈ 0.759 (>= 0.70) libera o chute
+      // sem resetar a recarga e mostra o popup SAVE!.
+      const beforeEmergency = await read()
+      if (!beforeEmergency.exhausted) {
+        throw new Error('exaustão terminou antes do teste do safeguard de emergência')
+      }
+      const emergencyPoint = toCss(270, 820)
+      await place(820)
+      await page.mouse.click(emergencyPoint.x, emergencyPoint.y)
+      const emergency = await poll(
+        async () => {
+          const state = await read()
+          return state.vy < -100 ? state : null
+        },
+        { timeout: TIMEOUT.kick, interval: 20, label: 'chute liberado pelo safeguard (vy < -100)' },
+      )
+      if (!emergency.exhausted) {
+        throw new Error('safeguard de emergência encerrou a exaustão')
+      }
+      if (emergency.recoverElapsed + 1 < beforeEmergency.recoverElapsed) {
+        throw new Error(
+          `safeguard resetou a recuperação: ${beforeEmergency.recoverElapsed.toFixed(0)} → ${emergency.recoverElapsed.toFixed(0)} ms`,
+        )
+      }
+      if (emergency.value + 0.5 < beforeEmergency.value) {
+        throw new Error(
+          `safeguard zerou a barra em recuperação: ${beforeEmergency.value.toFixed(1)} → ${emergency.value.toFixed(1)}`,
+        )
+      }
+      if (emergency.streak !== beforeEmergency.streak + 1) {
+        throw new Error(
+          `chute de emergência não contou no streak: ${beforeEmergency.streak} → ${emergency.streak}`,
+        )
+      }
+      if (!emergency.savePopup) {
+        throw new Error('popup SAVE! ausente no chute de emergência')
       }
 
       // O tween do cinza dura 180 ms: mede depois de assentar, não no 1º frame.
@@ -550,6 +592,7 @@ async function main() {
       return (
         `4 chutes → 0/${setup.max} · streak ${spent.streak} (${spent.streakHud}) · ` +
         `cinza α ${faded.overlayAlpha.toFixed(2)} · 5º toque sem streak/vy · ` +
+        `emergência y=820→chute vy ${emergency.vy.toFixed(0)} + SAVE! sem resetar recarga · ` +
         `recarga ${setup.recoverMs}ms`
       )
     })

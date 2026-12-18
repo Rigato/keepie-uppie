@@ -28,8 +28,8 @@ Este projeto é conduzido por **dois agentes complementares**:
 
 - **Sessão principal (Orquestrador):** **`opencode-go/deepseek-v4.1-flash#high`**.
   - O orquestrador **não deve implementar código nem rodar baterias de testes diretamente** — deve economizar tokens coordenando, revisando diffs/resumos e delegando execução a subagentes.
-- **Subagentes:** podem usar **`opencode-go/deepseek-v4.1-flash#high`** ou **`opencode-go/hy-4-flash#high`**, salvo indicação explícita do usuário em contrário.
-  - **`opencode-go/hy-4-flash#high`**: preferencial para tarefas de **exploração, leitura e mapeamento** da codebase.
+- **Subagentes:** podem usar **`opencode-go/deepseek-v4.1-flash#high`** ou **`opencode-go/hy4-flash#high`**, salvo indicação explícita do usuário em contrário.
+  - **`opencode-go/hy4-flash#high`**: preferencial para tarefas de **exploração, leitura e mapeamento** da codebase.
   - Para implementação, refatoração, testes e verificação: o orquestrador escolhe livremente entre os dois modelos.
 
 ## Regras

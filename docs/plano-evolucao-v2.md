@@ -38,8 +38,8 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 |---|---|---|
 | **Antigravity** (Planejador & Art Director) | Gemini (sessão Antigravity) | Specs, critérios de aceite, assets PNG híbridos, paletas/direção visual e prompts de handoff |
 | **OpenCode — Orquestrador** (sessão principal) | `opencode-go/deepseek-v4.1-flash#high` | Ler docs, quebrar onda em lotes, disparar subagentes, revisar, rodar commit/push final. **Não implementa nem roda baterias de teste diretamente.** |
-| **OpenCode — Subagente (exploração)** | `opencode-go/hy-4-flash#high` *(preferencial)* | Ler/mapear código, localizar pontos de alteração, validar dependências |
-| **OpenCode — Subagente (execução/testes)** | `opencode-go/deepseek-v4.1-flash#high` ou `opencode-go/hy-4-flash#high` | Implementar código, escrever testes unitários, atualizar/rodar smoke E2E, validar build |
+| **OpenCode — Subagente (exploração)** | `opencode-go/hy4-flash#high` *(preferencial)* | Ler/mapear código, localizar pontos de alteração, validar dependências |
+| **OpenCode — Subagente (execução/testes)** | `opencode-go/deepseek-v4.1-flash#high` ou `opencode-go/hy4-flash#high` | Implementar código, escrever testes unitários, atualizar/rodar smoke E2E, validar build |
 
 **Cadência:** **1 onda por vez**. Cada onda termina com:
 1. Gates verdes (`npm run typecheck`, `npm test`, `npm run build` e `npm run test:e2e`).
@@ -53,8 +53,8 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 
 | Onda | Tema | Antigravity (antes) | OpenCode (execução) | Status |
 |---|---|---|---|---|
-| **Onda 1** | Correções rápidas, Legibilidade, Tema Escuro & Inglês 100% | Spec fechada + proposta de gíria para `Chutão` + prompt | Código, testes, smoke, release note, commit/push | **Próxima (pronta p/ iniciar)** |
-| **Onda 2** | Core v2, Game Feel & Risco-Recompensa | Spec de timing/VFX/áudio + direção de feedback visual | Safeguard de estamina, `CLUTCH!`, `VOLLEY!`, Fever espetacular, marca de toque, linha `BEST`, áudio pentatônico | Aguardando Onda 1 |
+| **Onda 1** | Correções rápidas, Legibilidade, Tema Escuro & Inglês 100% | Spec fechada + proposta de gíria para `Chutão` + prompt | Código, testes, smoke, release note, commit/push | **Concluída (`642274a`, `0.12.1-mvp1`)** |
+| **Onda 2** | Core v2, Game Feel & Risco-Recompensa | Spec `B2.1–B2.8` + guia `docs/direcao-de-arte.md` + prompt | Safeguard de estamina, `CLUTCH!`, `VOLLEY!`/`BANK!`, Fever espetacular, marca de toque, linha `BEST`, áudio pentatônico | **Próxima (pronta p/ iniciar)** |
 | **Onda 3** | Gancho de "Só Mais Uma Run" | Spec de 15 missões, layout do Game Over e regras de checkpoint | Missões rotativas, redesign Game Over, Start Checkpoint por medalha, badge da loja | Aguardando Onda 2 |
 | **Onda 4** | Retenção de Longo Prazo (Cosméticos & Diário) | Arte PNG de bolas cosméticas/ícones + spec do Desafio Diário | Loja em 2 abas (Gear vs Boosts), skins permanentes, Desafio Diário (seed + modificador + share) | Aguardando direção de arte + Onda 3 |
 | **Onda 5** | Identidade Visual Completa & Pré-Portais | Assets PNG finais por capítulo, capas/screenshots para portais | Integração da arte por capítulo, linha de morte pulsante, ajustes de iframe desktop e `npm run package` | Aguardando direção de arte + Onda 4 |
@@ -122,14 +122,62 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 ---
 
 ### Onda 2 — Core v2, Game Feel & Risco-Recompensa
-- **Safeguard da estamina (decisão B confirmada):** manter a barra de estamina, mas **nunca bloquear chutes abaixo de 70% da altura visível da tela** (`emergencySaveZone: 0.70` `[TESTE]`). Fora do bloqueio de emergência, manter comportamento atual; na emergência, chute sai com feedback próprio (`SAVE!`) e sem custo letal.
-- **`CLUTCH!` nos 20% inferiores (80%–100%):** pulso quente na borda inferior + SFX curto de tensão + popup/hit-stop/partículas douradas e progresso bônus de febre ao chutar na zona de risco.
-- **`VOLLEY!` e `BANK SHOT!` (complementar ao toque, zero botões novos):** chutar dentro de curta janela após ricochete em parede/bumper/barreira paga bônus de moeda/estilo.
-- **Fever espetacular:** visual quente + rastro flamejante/cromático + **breakables comuns quebram com qualquer velocidade durante o Fever** + áudio WebAudio com escala pentatônica crescente (pitch acompanha streak e sequência de moedas coletadas).
-- **Feedback de ponto de impacto:** marca/anel curto no ponto exato onde o dedo acertou a bola (~180 ms), ajudando o jogador a sentir "onde chutou" sem criar preview de mira. Avaliar `[CONFIRMAR]` calibração de `angleRadius` vs raio visual (`30` vs `75`).
-- **Linha física de `BEST` no mundo:** faixa dourada/bandeirinha na altitude recorde + celebração `NEW BEST!` ao cruzar.
+**Versão alvo:** `0.12.2-dev` (empacotamento `0.12.2-mvp1`; label `W2 · 0.12.2-mvp1 · <sha>`).
+**Sem assets PNG novos** — 100% mecânica, VFX procedurais (`docs/direcao-de-arte.md`), áudio WebAudio, lógica pura e testes.
 
-*Divisão:* Antigravity entrega spec de calibração/feedback/paleta de Fever + prompt → OpenCode implementa e testa.
+#### Escopo exato da Onda 2 (Critérios de Aceite / Blocos)
+- **B2.0 — Zero resquício da bola ao cair/morrer (bug reportado no teste da W1):**
+  - Na `0.12.1`, ao cruzar a linha de morte (`b.y - r > cameraY + height`), `die()` para a física imediatamente, mas mantém `this.ballView` (que tem halo `glow` de `r + 18 = 48 u`) e `this.trail` visíveis por `900 ms` até `showDeath()` — parecendo que a bola ficou presa na borda inferior.
+  - Em `die()` (`src/scenes/PlayScene.ts`), esconder imediatamente `this.ballView.setVisible(false)` e limpar/ocultar todo `this.trail` (além de auras/marcadores), mantendo apenas som/shake/delay até o `GAME OVER`.
+  - No `showDeath()`, usar `dim` totalmente opaco (`alpha: 1`) ou garantir zero silhueta da bola atrás do overlay.
+- **B2.1 — Safeguard da estamina (Decisão B confirmada):**
+  - Em `src/game/tuning.ts`: `stamina.emergencySaveRatio: 0.7` (`[TESTE]`).
+  - Em `src/core/stamina.ts`: helper puro `isEmergencySave(screenYRatio)` e suporte em `spendKick` (ou método dedicado) para que chutes com a bola em **`screenYRatio >= 0.70`** (abaixo de 70% da tela visível) **nunca sejam bloqueados** por `exhausted`.
+  - Se a barra estiver esgotada e o jogador chutar em emergência: o chute acontece normalmente, **sem** resetar a recuperação em andamento, com popup curto **`SAVE!`** e áudio levemente abafado/distinto.
+  - Fora da zona de emergência (`< 70%`), o comportamento da estamina permanece exatamente igual.
+- **B2.2 — `CLUTCH!` nos últimos 20% da tela (80%–100%):**
+  - Zona de risco: `screenYRatio >= 0.80` com bola em queda (`vy > 0`), calibrada em `TUNING.clutch`.
+  - Feedback de antecipação: **faixa/gradiente quente na borda inferior** (`coral`/`amber` de `docs/direcao-de-arte.md`) que pulsa e sobe de intensidade conforme a bola se aproxima da linha de morte + **1 SFX curto de tensão** ao entrar na zona (sem spam; reseta quando a bola sobe).
+  - Ao chutar dentro da zona `CLUTCH!`:
+    - Popup **`CLUTCH!`** em cor quente de alto contraste + burst de faíscas douradas/creme.
+    - Hit-stop extra curto (`+25 ms` `[TESTE]`).
+    - **`+1` moeda bônus** (`×2` no Fever).
+    - Incrementa `runStats.clutchKicks` (armazenado em memória na `PlayScene` para a Onda 3).
+  - Pode combinar com `SAVE!` e `PERFECT!`.
+- **B2.3 — `VOLLEY!` e `BANK!` (complementar ao toque, zero botões novos):**
+  - Lógica pura em `src/core/style-bonus.ts` (com testes unitários).
+  - Janela padrão: `900 ms` (`TUNING.style.windowMs` `[TESTE]`).
+  - **`VOLLEY!`**: chute válido logo após contato com **obstáculo** (`barrier`, `bumper`, `ramp`, `rampDouble`, `breakable` refletido, `shutter`, etc.) → popup `VOLLEY!`, **`+2` moedas** (`×2` no Fever), SFX brilhante.
+  - **`BANK!`**: chute válido logo após quique em **parede lateral** → popup `BANK!`, **`+1` moeda** (`×2` no Fever).
+  - Prioridade se ambos estiverem ativos: `VOLLEY!` vence `BANK!`. Cada rebote só concede 1 bônus (consumido ao chutar).
+  - Rastrear `runStats` em memória na `PlayScene`: `maxStreak`, `perfects`, `clutchKicks`, `volleys`, `bankShots`, `shatters`, `goals` (pronto para a Onda 3).
+- **B2.4 — Fever espetacular (`ON FIRE!`) + áudio musical pentatônico:**
+  - **Visual quente (`Golden Hour Pelada`):** durante os 8 s de Fever, rastro da bola com tons `cream`/`gold`/`amber`/`coral`, aura dupla pulsante e vinheta lateral âmbar sutil nas bordas da tela (`alpha ~0.12–0.18`).
+  - **Quebra catártica no Fever:** durante o Fever, **breakables comuns** (`variant !== 'reinforced'`, i.e., normal e `vault`) **quebram com qualquer velocidade** (passar `feverActive` como opção para `contact()` ou resolver na cena sem acoplar `breakable.ts` a áudio/score/HUD). Breakable `reinforced` continua exigindo velocidade alta (`2400`).
+  - **Áudio musical (WebAudio, zero assets):** criar helper puro `src/core/music-scale.ts` (ou dentro de `src/fx/audio.ts` com testes unitários) retornando multiplicadores de pitch em **escala pentatônica maior** (`[1, 9/8, 5/4, 3/2, 5/3, 2]`):
+    - **Moedas em sequência:** cada moeda coletada em até `1200 ms` sobe um degrau da escala (até +1 oitava), resetando ao ficar sem coletar.
+    - **Chutes no streak:** leve subida musical de pitch conforme o streak cresce (teto suave).
+- **B2.5 — Feedback visual de "onde bati" na bola (sem preview de mira!):**
+  - Ao chutar (normal/Banger/emergência), desenhar por `~180 ms` um **anel/flash curto em `cream`/`gold`** no ponto exato do toque sobre a bola (clampado ao raio visual `ball.r` se o dedo tocou na área generosa de 75 u fora da bola).
+  - Não alterar `angleRadius` nem a física do chute nesta onda — deixar calibração `[CONFIRMAR]` após o usuário testar no celular com a marca visual.
+- **B2.6 — Linha física de `BEST` no mundo:**
+  - Quando `save.bestMeters > 0`, desenhar uma **linha horizontal dourada tracejada** (`0xf5c542`) na altitude exata do recorde (`startY - bestMeters * pxPerMeter`) com tag compacta `BEST <N> m`.
+  - Ao cruzar para cima pela primeira vez na run (quando `save.bestMeters > 0`): popup **`NEW BEST!`** + burst de confete/faíscas douradas + som de celebração (1× por run).
+- **B2.7 — Higiene pós-Onda 1:**
+  - Garantir que `popLabel` (`BRONZE!`, `SILVER!`, `GOLD!`, `CLUTCH!`, `VOLLEY!`, `BANK!`, `BANGER!`, `SAVE!`, `NEW BEST!`) use cor com bom contraste contra o tema atual (`themeAt(meters)`), corrigindo o caso de `BRONZE!` escuro sumindo sobre céu escuro em transição.
+  - Remover os campos órfãos `startStepMeters`, `minStepMeters` e `stepAtMeters` de `TUNING.spawn` (confirmar antes que não há referências em `src/`/`tests/`).
+- **B2.8 — Versão, testes, verificação visual, release note e push:**
+  - Atualizar `package.json` / `package-lock.json` para `0.12.2-dev` e `src/game/build-info.ts` para `W2` / `0.12.2-mvp1`.
+  - Testes unitários novos/atualizados cobrindo: safeguard de estamina, `CLUTCH!`, `style-bonus.ts` (`VOLLEY!`/`BANK!`), escala pentatônica e quebra de breakable no Fever.
+  - Atualizar `scripts/smoke.mjs` para incluir regressão do safeguard de emergência (bola em `y >= 70%` com estamina exaurida ainda aceita chute!).
+  - Verificação visual em 390×844 (pulso `CLUTCH!`, Fever ativo com rastro quente, marca de toque na bola, linha física `BEST`, popup de alto contraste no `C5 SPACE`).
+  - Criar nota em `docs/release/w2-core-feel-e-risco-recompensa.md`.
+  - Gates verdes (`typecheck`, `test`, `build`, `test:e2e`), commit e **`git push origin main`**.
+
+#### Fora do escopo da Onda 2 (não mexer!)
+- Não implementar missões, redesign do `GAME OVER`, Start Checkpoint, abas de loja, cosméticos ou Desafio Diário (Ondas 3 e 4).
+- Não adicionar PNGs ainda.
+- Não editar `docs/gdd-keepie-uppie.md` nem mexer no branch `experiment/controle-linha`.
 
 ---
 
@@ -165,14 +213,14 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 - **Ferramenta de implementação:** **OpenChamber** (rodando sobre OpenCode).
 - **Direção de arte:** **`Golden Hour Pelada` (Opção 1)** — ilustração flat-shaded com contornos escuros, paleta quente de rua brasileira evoluindo até o espaço.
 - **Fluxo duplo:** Antigravity = Planejador Master & Art Director; OpenChamber/OpenCode = Orquestrador/Implementador/Testador.
-- **Modelos OpenCode:** orquestrador `opencode-go/deepseek-v4.1-flash#high` (não implementa nem testa diretamente); subagentes `opencode-go/deepseek-v4.1-flash#high` e `opencode-go/hy-4-flash#high` (`hy-4-flash#high` preferencial para exploração).
+- **Modelos OpenCode:** orquestrador `opencode-go/deepseek-v4.1-flash#high` (não implementa nem testa diretamente); subagentes `opencode-go/deepseek-v4.1-flash#high` e `opencode-go/hy4-flash#high` (`hy4-flash#high` preferencial para exploração).
 - **Pipeline de arte:** híbrido (PNG estilizado + procedural Phaser).
 - **Estamina:** Opção B — manter a barra, com safeguard de emergência que nunca bloqueia chute abaixo de 70% da tela.
 - **Cadência:** 1 onda por vez, com commit + push em `main` ao fim de cada onda.
 - **Idioma:** documentação/prompts em PT; jogo 100% em EN.
 - **GDD:** congelado até implementação, teste e confirmação de todas as mudanças.
+- **Termo em inglês para `"Chutão"`:** **`BANGER`** (confirmado pelo usuário em 18/12/2026).
 
 ### Pendente (`[CONFIRMAR]` / `[A DEFINIR]`)
-- `[CONFIRMAR]` Substituto em inglês divertido/gíria para `"Chutão"`: **`BANGER`** (default proposto para a Onda 1), ou `BIG BOOT` / `ROCKET KICK` / `THUNDERBOOT`.
 - `[CONFIRMAR]` Valores de calibração da Onda 2 (`emergencySaveZone: 0.70`, `CLUTCH!` nos 80%–100%, bônus de `VOLLEY!`, `angleRadius`).
 - `[A DEFINIR]` Lista final de bolas cosméticas, preços de `GEAR` e modificadores do Desafio Diário (Ondas 3–4).

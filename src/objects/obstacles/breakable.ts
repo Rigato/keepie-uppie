@@ -1,10 +1,11 @@
 import Phaser from 'phaser'
+import { shouldShatterBreakable } from '../../core/break-rule'
 import { circleRectHit } from '../../core/collision'
 import { clamp } from '../../core/math'
 import type { BallLike } from '../../game/contracts'
 import { PALETTE } from '../../game/palette'
 import { TUNING } from '../../game/tuning'
-import type { ObstacleContact, ObstacleFactory } from './types'
+import type { ObstacleContact, ObstacleContactOptions, ObstacleFactory } from './types'
 
 /** Vão entre os blocos da barra, em unidades de mundo. */
 const BLOCK_GAP = 4
@@ -303,7 +304,10 @@ export const createBreakable: ObstacleFactory = (scene, spec) => {
     })
   }
 
-  function contact(ball: BallLike): ObstacleContact | null {
+  function contact(
+    ball: BallLike,
+    options?: ObstacleContactOptions,
+  ): ObstacleContact | null {
     if (spent || shattered || destroyed) return null
 
     const hit = circleRectHit(ball.x, ball.y, ball.r, bounds)
@@ -314,7 +318,7 @@ export const createBreakable: ObstacleFactory = (scene, spec) => {
     lastContactAt = now
 
     const speed = Math.hypot(ball.vx, ball.vy)
-    if (speed >= breakSpeed) {
+    if (shouldShatterBreakable(spec.variant, speed, options?.feverActive, spec.breakSpeed)) {
       spent = true
       // A cena soma `coins` ao romper (reforçado/cofre vêm no spec).
       return {

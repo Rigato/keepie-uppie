@@ -5,6 +5,8 @@ export interface StaminaSpend {
   blocked: boolean
   /** true no chute que zerou a barra e iniciou a exaustão. */
   justExhausted: boolean
+  /** true quando o chute foi liberado pelo safeguard de emergência já exausto. */
+  emergencySave: boolean
 }
 
 export interface StaminaConfig {
@@ -12,6 +14,20 @@ export interface StaminaConfig {
   kickCost: number
   regenPerSecond: number
   recoverMs: number
+}
+
+/**
+ * Safeguard de emergência (Opção B): a partir de `threshold` da altura da tela
+ * para baixo (`screenYRatio >= threshold`), chutes nunca são bloqueados por
+ * exaustão. Valores inválidos ou negativos não ativam o safeguard.
+ */
+export function isEmergencySave(
+  screenYRatio: number,
+  threshold: number = TUNING.stamina.emergencySaveRatio,
+): boolean {
+  if (!Number.isFinite(screenYRatio) || screenYRatio < 0) return false
+  if (!Number.isFinite(threshold)) return false
+  return screenYRatio >= threshold
 }
 
 /**
@@ -75,22 +91,29 @@ export class StaminaMeter {
   }
 
   /**
-   * Tenta gastar um chute. Bloqueia e não mexe na barra durante a exaustão.
-   * Fora dela, o custo é aplicado mesmo com saldo parcial: se chegar a ≤ 0, a
-   * barra zera e a exaustão começa, mas este chute ainda é válido.
+   * Tenta gastar um chute. Bloqueia e não mexe na barra durante a exaustão —
+   * exceto dentro da faixa de emergência (`screenYRatio >= 0.70`), onde o chute
+   * é liberado sem resetar a recuperação em andamento. Fora da exaustão, o
+   * custo é aplicado mesmo com saldo parcial: se chegar a ≤ 0, a barra zera e a
+   * exaustão começa, mas este chute ainda é válido.
    */
-  spendKick(): StaminaSpend {
-    if (this.recovering) return { blocked: true, justExhausted: false }
+  spendKick(screenYRatio = 0): StaminaSpend {
+    if (this.recovering) {
+      if (isEmergencySave(screenYRatio)) {
+        return { blocked: false, justExhausted: false, emergencySave: true }
+      }
+      return { blocked: true, justExhausted: false, emergencySave: false }
+    }
 
     this.value -= this.kickCost
     if (this.value <= 0) {
       this.value = 0
       this.recovering = true
       this.recoverElapsed = 0
-      return { blocked: false, justExhausted: true }
+      return { blocked: false, justExhausted: true, emergencySave: false }
     }
 
-    return { blocked: false, justExhausted: false }
+    return { blocked: false, justExhausted: false, emergencySave: false }
   }
 
   /** Volta à barra cheia, sem exaustão. */

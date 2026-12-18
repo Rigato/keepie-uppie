@@ -47,8 +47,8 @@ No fluxo duplo do Keepie-Uppie, existem dois agentes com responsabilidades bem s
 O usuário executa os prompts pelo **OpenChamber** (que roda sobre o **OpenCode**). Ao gerar qualquer prompt, especifique sempre:
 
 - **Orquestrador (sessão principal):** `opencode-go/deepseek-v4.1-flash#high` — **não** implementa código nem roda testes diretamente (economiza tokens); apenas planeja lotes, delega a subagentes, revisa resultados e garante o commit/push final.
-- **Subagentes:** podem usar `opencode-go/deepseek-v4.1-flash#high` ou `opencode-go/hy-4-flash#high`.
-  - **`opencode-go/hy-4-flash#high`**: preferencial para exploração, leitura de código e mapeamento.
+- **Subagentes:** podem usar `opencode-go/deepseek-v4.1-flash#high` ou `opencode-go/hy4-flash#high`.
+  - **`opencode-go/hy4-flash#high`**: preferencial para exploração, leitura de código e mapeamento.
   - Para implementação, testes e verificação: o orquestrador escolhe livremente entre os dois.
 
 ## Documentos Essenciais do Projeto

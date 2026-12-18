@@ -45,6 +45,15 @@ export const PALETTE = {
   fever: 0xd9661a,
   /** Camada cinza-azulada da exaustão: dessatura o mundo, não o HUD. */
   exhaust: 0x5c6a75,
+  /** Paleta oficial "Golden Hour Pelada" (docs/direcao-de-arte.md). */
+  cream: 0xfff4e0,
+  gold: 0xf5c542,
+  amber: 0xff9a4d,
+  coral: 0xff5a4e,
+  inkNavy: 0x13233a,
+  teal: 0x0b7a70,
+  terracotta: 0xc4654a,
+  skyDeep: 0x0a1024,
 } as const
 
 export const CSS_PALETTE = {
@@ -58,4 +67,13 @@ export const CSS_PALETTE = {
   shield: '#2f6f9e',
   sweet: '#a33279',
   feather: '#2f7f6b',
+  /** Paleta oficial "Golden Hour Pelada" (docs/direcao-de-arte.md). */
+  cream: '#fff4e0',
+  gold: '#f5c542',
+  amber: '#ff9a4d',
+  coral: '#ff5a4e',
+  inkNavy: '#13233a',
+  teal: '#0b7a70',
+  terracotta: '#c4654a',
+  skyDeep: '#0a1024',
 } as const

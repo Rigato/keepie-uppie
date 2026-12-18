@@ -291,15 +291,6 @@ export const TUNING = {
   spawn: {
     /** Primeiro evento só depois de o jogador começar a subir. */
     firstAtMeters: 28,
-    /**
-     * Passo entre obstáculos suavizado por smoothstep de 0 a `stepAtMeters`.
-     * 200 m no início → 176.7 em 500 → 133.3 em 1000 → 110 m em 2000.
-     * A curva contínua substitui o antigo degrau em 1200 m e evita "paredes"
-     * de densidade no meio da run. [TESTE]
-     */
-    startStepMeters: 200,
-    minStepMeters: 110,
-    stepAtMeters: 1500,
     /** Obstáculo nasce acima do topo da câmera. */
     aboveTop: 150,
     jitterY: 120,
@@ -544,6 +535,62 @@ export const TUNING = {
     regenPerSecond: 24,
     /** Bloqueio após esgotar; a barra recarrega rápido de 0 a max nesse intervalo. */
     recoverMs: 1200,
+    /**
+     * Safeguard de emergência (Opção B): a partir desta fração da tela para
+     * baixo (screenYRatio >= 0.70), chutes nunca são bloqueados por exaustão.
+     * [TESTE]
+     */
+    emergencySaveRatio: 0.7,
+  },
+
+  clutch: {
+    /** Zona de risco nos últimos 20% da tela (80%–100%), com bola em queda. [TESTE] */
+    zoneRatio: 0.80,
+    /** Moedas bônus do chute na zona CLUTCH! (×2 no Fever). [TESTE] */
+    bonusCoins: 1,
+    /** Hit-stop extra curto somado ao chute na zona CLUTCH! (ms). [TESTE] */
+    extraHitStopMs: 25,
+    /** Altura (u) da faixa/gradiente quente que sobe da borda inferior. */
+    bandHeight: 140,
+    /** Alpha máximo do pulso da faixa conforme a bola se aproxima da linha de morte. */
+    pulseMaxAlpha: 0.34,
+  },
+
+  /**
+   * Bônus de estilo (VOLLEY!/BANK!): janela após contato com obstáculo ou
+   * parede lateral para o chute válido render o bônus. Prioridade: VOLLEY > BANK.
+   */
+  style: {
+    /** Janela (ms) após o rebote para o chute contar como bônus de estilo. [TESTE] */
+    windowMs: 900,
+    /** Moedas bônus do VOLLEY! (×2 no Fever). [TESTE] */
+    volleyCoins: 2,
+    /** Moedas bônus do BANK! (×2 no Fever). [TESTE] */
+    bankCoins: 1,
+  },
+
+  /** Áudio musical procedural (escala pentatônica maior, zero assets). */
+  music: {
+    /** Janela (ms) entre moedas para subir um degrau da escala; reseta ao parar. [TESTE] */
+    coinChainWindowMs: 1200,
+    /** Passo de pitch por chute limpo no streak. [TESTE] */
+    kickPitchStep: 0.02,
+    /** Teto do pitch musical dos chutes no streak. [TESTE] */
+    kickPitchMax: 0.12,
+  },
+
+  /** Marca visual de "onde bati" na bola ao chutar. */
+  touchMark: {
+    /** Duração (ms) do anel/flash no ponto de toque. */
+    durationMs: 180,
+  },
+
+  /** Linha física tracejada do recorde BEST no mundo. */
+  bestLine: {
+    /** Comprimento do traço (u). */
+    dashLength: 16,
+    /** Espaço entre traços (u). */
+    gapLength: 10,
   },
 
   fx: {

@@ -3,6 +3,12 @@ import type Phaser from 'phaser'
 
 export type { ObstacleSpawn } from '../../game/contracts'
 
+/** Contexto opcional do frame de contato, fornecido pelo chamador (cena). */
+export interface ObstacleContactOptions {
+  /** Febre ativa (ON FIRE): catarse de breakables comuns. */
+  feverActive?: boolean
+}
+
 export interface ObstacleContact {
   /** Efeito no gameplay; a cena aplica na bola. */
   result: 'reflect' | 'damp' | 'shatter' | 'deflect' | 'bounce'
@@ -41,7 +47,7 @@ export interface ObstacleInstance {
   /** Zonas de força (vento/poço): aceleração aplicada à bola por segundo. */
   force?(ball: BallLike): Vec2 | null
   /** null = sem contato neste frame. A entidade aplica seu próprio cooldown. */
-  contact(ball: BallLike): ObstacleContact | null
+  contact(ball: BallLike, options?: ObstacleContactOptions): ObstacleContact | null
   /** Feedback local do contato (deformar, estilhaçar). */
   react(contact: ObstacleContact): void
   destroy(): void

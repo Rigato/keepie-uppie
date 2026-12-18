@@ -33,8 +33,12 @@ import { InteractiveSpawner, interactiveRect } from '../core/interactive-spawner
 import { computeKick, isInsideBall, type KickResult } from '../core/kick'
 import { rectFromBounds, type SpawnRect } from '../core/spawn-layout'
 import { ObstacleSpawner, obstacleRect } from '../core/spawner'
-import { StaminaMeter } from '../core/stamina'
+import { isEmergencySave, StaminaMeter } from '../core/stamina'
 import { kickBoostFor, StreakTracker, labelForCount, type StreakLabel } from '../core/streak'
+import { StyleBonusTracker } from '../core/style-bonus'
+import { CoinChainPitch, kickPitchForStreak } from '../core/music-scale'
+import { isClutchZone } from '../core/clutch'
+import { POPUP_BASE_COLORS, popColors } from '../core/pop-contrast'
 import { consume, equippedIds } from '../core/shop'
 import {
   ACTIVATABLE_IDS,
@@ -71,6 +75,10 @@ import { BACKDROP_BLEED } from '../ui/backdrop'
 import { isDarkScrim, themeAt, type ChapterTheme } from '../game/chapter-themes'
 import { ChapterHud } from '../ui/chapter-hud'
 import { ThemeBackdrop } from '../ui/theme-backdrop'
+import { ClutchZoneView } from '../ui/clutch-zone'
+import { FeverVignette, feverAuraPulse, feverTrailTone } from '../ui/fever-fx'
+import { TouchMarkView } from '../ui/touch-mark'
+import { BestLine } from '../ui/best-line'
 
 type BallState = BallLike
 
@@ -85,12 +93,27 @@ function toCssRgba(color: number, alpha: number): string {
   return `rgba(${r},${g},${b},${alpha})`
 }
 
-const POP_DARK_COLOR: Record<string, string> = {
-  [CSS_PALETTE.fever]: '#ffb05c',
-  [CSS_PALETTE.shield]: '#8fc7ff',
-  [CSS_PALETTE.sweet]: '#ff9ed6',
-  [CSS_PALETTE.feather]: '#8be0c8',
-  [CSS_PALETTE.ball]: '#ffd66b',
+/** Estatísticas em memória da run (base para a Onda 3; não altera o Game Over). */
+export interface RunStats {
+  maxStreak: number
+  perfects: number
+  clutchKicks: number
+  volleys: number
+  bankShots: number
+  shatters: number
+  goals: number
+}
+
+function emptyRunStats(): RunStats {
+  return {
+    maxStreak: 0,
+    perfects: 0,
+    clutchKicks: 0,
+    volleys: 0,
+    bankShots: 0,
+    shatters: 0,
+    goals: 0,
+  }
 }
 
 /**
@@ -169,7 +192,24 @@ export class PlayScene extends Phaser.Scene {
   private currentChapterId = 1
   private chapterStats = { coins: 0, perfects: 0, whiffs: 0 }
   private chapterMedalsThisRun: Partial<Record<number, Medal>> = {}
+  /** Estatísticas da run (Onda 2; base da Onda 3). */
+  private runStats: RunStats = emptyRunStats()
+  /** Bônus de estilo: VOLLEY! (contato com obstáculo) e BANK! (parede lateral). */
+  private styleBonus = new StyleBonusTracker()
+  /** Pitch musical das moedas em sequência (escala pentatônica). */
+  private coinChain = new CoinChainPitch()
   private feverAura!: Phaser.GameObjects.Arc
+  private feverAuraInner!: Phaser.GameObjects.Arc
+  private feverVignette!: FeverVignette
+  private clutchZone!: ClutchZoneView
+  private clutchInZone = false
+  private touchMark!: TouchMarkView
+  private bestLine!: BestLine
+  /** Recorde no início da run (linha BEST e popup NEW BEST! 1× por run). */
+  private bestAtRunStart = 0
+  private newBestShown = false
+  /** Popups ativos recentes para empilhar sem sobrepor no mesmo chute. */
+  private popupStack: { offsetY: number; height: number; at: number }[] = []
   private streakText!: Phaser.GameObjects.Text
   private streakBar!: Phaser.GameObjects.Graphics
   private feverText!: Phaser.GameObjects.Text
@@ -255,6 +295,13 @@ export class PlayScene extends Phaser.Scene {
     this.currentChapterId = 1
     this.chapterStats = { coins: 0, perfects: 0, whiffs: 0 }
     this.chapterMedalsThisRun = {}
+    this.runStats = emptyRunStats()
+    this.styleBonus.reset()
+    this.coinChain.reset()
+    this.clutchInZone = false
+    this.bestAtRunStart = save.bestMeters
+    this.newBestShown = false
+    this.popupStack = []
     this.stamina.reset()
     this.exhaustionOverlayActive = false
     this.exhaustionAnnounced = false
@@ -301,6 +348,19 @@ export class PlayScene extends Phaser.Scene {
     // à frente — a ordem relativa de depths de antes é preservada dentro deles.
     this.contentBack = this.add.container(0, 0).setDepth(6.9)
     this.contentFront = this.add.container(0, 0).setDepth(9)
+
+    // Linha física do recorde BEST (mundo, atrás dos obstáculos no contentBack).
+    this.bestLine = new BestLine(this, this.contentBack)
+    if (save.bestMeters > 0) {
+      this.bestLine.setBest(save.bestMeters, TUNING.physics.pxPerMeter, this.startY)
+      this.bestLine.setVisible(true)
+    } else {
+      this.bestLine.setVisible(false)
+    }
+
+    // Faixa CLUTCH! (9.5) e vinheta de Fever (9.6): screen-space, sem scroll.
+    this.clutchZone = new ClutchZoneView(this)
+    this.feverVignette = new FeverVignette(this)
 
     // Scrim do topo: obstáculos somem atrás do HUD em vez de competir com ele.
     // Fica abaixo da bola e do rastro para o ápice em `camera.maxTop` não
@@ -388,11 +448,21 @@ export class PlayScene extends Phaser.Scene {
     this.contentFront.add(this.shieldAura)
 
     this.feverAura = this.add
-      .circle(0, 0, TUNING.streak.feverAuraRadius, PALETTE.fever, 0.11)
-      .setStrokeStyle(2, PALETTE.fever, 0.3)
+      .circle(0, 0, TUNING.streak.feverAuraRadius, PALETTE.amber, 1)
+      .setStrokeStyle(2.5, PALETTE.coral, 1)
       .setDepth(8)
+      .setAlpha(0)
       .setVisible(false)
     this.contentFront.add(this.feverAura)
+
+    // Aura interna quente: o pulso duplo vem de feverAuraPulse(now) no updateFever.
+    this.feverAuraInner = this.add
+      .circle(0, 0, TUNING.streak.feverAuraRadius * 0.62, PALETTE.gold, 1)
+      .setStrokeStyle(1.5, PALETTE.cream, 1)
+      .setDepth(8.5)
+      .setAlpha(0)
+      .setVisible(false)
+    this.contentFront.add(this.feverAuraInner)
 
     this.streakText = this.add
       .text(width / 2, 64, '', {
@@ -441,8 +511,10 @@ export class PlayScene extends Phaser.Scene {
       this.contentFront.add(ghost)
       this.trail.push(ghost)
     }
+    // Marca de "onde bati" na bola (acima da bola 10 e do escudo 11; dentro do zoom).
+    this.touchMark = new TouchMarkView(this, this.contentFront)
     // A ordem interna segue os depths de antes: febre (8) atrás do rastro/anel/
-    // magnet (9), bola (10) e escudo (11) na frente.
+    // magnet (9), bola (10), escudo (11) e marca de toque (12) na frente.
     this.contentFront.sort('depth')
 
     // Pausa: alvo fixo no canto superior direito, abaixo das moedas.
@@ -543,11 +615,13 @@ export class PlayScene extends Phaser.Scene {
 
     if (this.aiming) {
       this.updateAim()
+      this.updateClutchZone()
       this.syncView()
       return
     }
 
     if (this.time.now < this.hitStopUntil) {
+      this.updateClutchZone()
       this.syncView()
       return
     }
@@ -568,11 +642,17 @@ export class PlayScene extends Phaser.Scene {
     this.updateMagnet(dt)
     this.updateTimedPowerups()
     this.updateFever()
+    this.updateClutchZone()
     this.updateKickRing()
     this.updateTrail()
     this.updateBallSpin(dt)
     this.drawGrid(theme)
     this.syncView()
+  }
+
+  /** Fração vertical da bola na tela (0 = topo, 1 = base), base do CLUTCH!/safeguard. */
+  private screenYRatio(): number {
+    return (this.ball.y - this.cameraY) / TUNING.world.height
   }
 
   private stepPhysics(dt: number): void {
@@ -596,10 +676,12 @@ export class PlayScene extends Phaser.Scene {
     if (b.x - r < wall) {
       b.x = wall + r
       b.vx = wallBounce(b.vx, 'left', TUNING.physics.wallRestitution)
+      this.styleBonus.noteWallBounce(this.time.now)
       audio.play('wall', { pitch: 0.9 })
     } else if (b.x + r > TUNING.world.width - wall) {
       b.x = TUNING.world.width - wall - r
       b.vx = wallBounce(b.vx, 'right', TUNING.physics.wallRestitution)
+      this.styleBonus.noteWallBounce(this.time.now)
       audio.play('wall', { pitch: 1.1 })
     }
 
@@ -724,6 +806,19 @@ export class PlayScene extends Phaser.Scene {
       this.lastWholeMeters = whole
       this.hud.setMeters(whole)
     }
+    // NEW BEST! no mundo: 1× por run ao cruzar o recorde do início (sem tocar no Game Over).
+    if (
+      !this.newBestShown &&
+      this.started &&
+      this.bestAtRunStart > 0 &&
+      this.meters >= this.bestAtRunStart
+    ) {
+      this.newBestShown = true
+      this.popLabel('NEW BEST!', POPUP_BASE_COLORS.newBest, true, 228)
+      this.burst(this.ball.x, this.ball.y, PALETTE.gold, 12)
+      this.burst(this.ball.x, this.ball.y, PALETTE.cream, 6)
+      audio.play('newBest')
+    }
     this.syncTheme()
     this.updateChapter()
     this.updateDifficulty()
@@ -847,7 +942,7 @@ export class PlayScene extends Phaser.Scene {
         this.ball.vx += force.x * dt
         this.ball.vy += force.y * dt
       }
-      const contact = obstacle.contact(this.ball)
+      const contact = obstacle.contact(this.ball, { feverActive: this.isFever() })
       if (contact) this.applyObstacleContact(obstacle, contact)
     }
 
@@ -888,6 +983,7 @@ export class PlayScene extends Phaser.Scene {
         }
         audio.play('wall', { pitch: 0.62, volume: 0.9 })
         this.cameras.main.shake(70, TUNING.fx.shakeHard * contact.strength)
+        this.styleBonus.noteObstacleContact(this.time.now)
         break
       }
       case 'bounce': {
@@ -903,11 +999,13 @@ export class PlayScene extends Phaser.Scene {
         }
         audio.play('damp', { pitch: 1.05 })
         this.cameras.main.shake(60, TUNING.fx.shakeHard * contact.strength * 0.6)
+        this.styleBonus.noteObstacleContact(this.time.now)
         break
       }
       case 'shatter': {
         audio.play('shatter')
         this.cameras.main.shake(90, TUNING.fx.shakeShatter * contact.strength)
+        this.runStats.shatters += 1
         const bonus = contact.coins ?? 0
         if (bonus > 0) {
           const value = this.addCoins(bonus)
@@ -935,6 +1033,7 @@ export class PlayScene extends Phaser.Scene {
           this.ball.vy += contact.impulse.y
         }
         audio.play('wall', { pitch: 1.7, volume: 0.5 })
+        this.styleBonus.noteObstacleContact(this.time.now)
         break
       }
     }
@@ -1129,6 +1228,7 @@ export class PlayScene extends Phaser.Scene {
         goal.react(contact)
         audio.play('wall', { pitch: 0.72, volume: 0.85 })
         this.cameras.main.shake(60, TUNING.fx.shakeHard * contact.strength)
+        this.styleBonus.noteObstacleContact(this.time.now)
         gameEvents.emit('obstacleContact', {
           x: contact.point.x,
           y: contact.point.y,
@@ -1149,6 +1249,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private scoreGoal(goal: GoalInstance): void {
+    this.runStats.goals += 1
     const value = this.addCoins(TUNING.goal.coinBonus + goal.bonusCoins)
     this.popLabel('GOAL!', CSS_PALETTE.accent, true, 120)
     audio.play('fever', { pitch: 1.25, volume: 0.8 })
@@ -1163,7 +1264,9 @@ export class PlayScene extends Phaser.Scene {
       case 'collect': {
         const fever = this.isFever()
         const value = this.addCoins(contact.coins ?? TUNING.collect.coinValue)
-        audio.play('coin')
+        // A cadeia avança sempre (mesmo que o áudio seja throttled).
+        const pitch = this.coinChain.next(this.time.now)
+        audio.play('coin', { pitch })
         gameEvents.emit('coin', {
           x: contact.point.x,
           y: contact.point.y,
@@ -1374,6 +1477,7 @@ export class PlayScene extends Phaser.Scene {
     this.ball.vx = shot.dir.x * shot.speed
     this.ball.vy = shot.dir.y * shot.speed
     this.showKickDirection(this.ball.vx, this.ball.vy)
+    this.touchMark.show(this.ball.x, this.ball.y, this.aimPointer.x, this.aimPointer.y, this.ball.r)
     this.noteKick(shot.ratio)
     this.ballSpin.residual = kickSpin(aimOffset(shot.dir.x), shot.ratio)
     this.arcApexY = this.ball.y
@@ -1398,6 +1502,9 @@ export class PlayScene extends Phaser.Scene {
     this.started = true
     this.startY = this.ball.y
     this.minY = this.ball.y
+    if (this.bestAtRunStart > 0) {
+      this.bestLine.setBest(this.bestAtRunStart, TUNING.physics.pxPerMeter, this.startY)
+    }
     this.hint?.setVisible(false)
     this.hint = undefined
   }
@@ -1684,7 +1791,8 @@ export class PlayScene extends Phaser.Scene {
     }
     // O Aimed Shot é powerup: beginAim/fireAim não passam por aqui e seguem
     // disponíveis na exaustão, sem gastar estamina. Aqui só há chute normal.
-    if (this.stamina.exhausted) {
+    // Safeguard (Opção B): na faixa de emergência (>=70%) a exaustão não bloqueia.
+    if (this.stamina.exhausted && !isEmergencySave(this.screenYRatio())) {
       this.onBlockedTap()
       return
     }
@@ -1703,7 +1811,7 @@ export class PlayScene extends Phaser.Scene {
       return
     }
 
-    this.applyKick(result)
+    this.applyKick(result, x, y)
   }
 
   /**
@@ -1753,8 +1861,9 @@ export class PlayScene extends Phaser.Scene {
     }
 
     // Exaustão descarta o toque guardado antes de qualquer compute (logo, sem
-    // whiff, sem quebra de streak e sem consumo de Chutão).
-    if (this.stamina.exhausted) {
+    // whiff, sem quebra de streak e sem consumo de Chutão) — exceto na faixa
+    // de emergência do safeguard, onde o chute é liberado.
+    if (this.stamina.exhausted && !isEmergencySave(this.screenYRatio())) {
       this.bufferedTap = null
       this.onBlockedTap()
       return
@@ -1768,7 +1877,7 @@ export class PlayScene extends Phaser.Scene {
     }
 
     this.bufferedTap = null
-    this.applyKick(result)
+    this.applyKick(result, buffered.x, buffered.y)
   }
 
   /** Queda desde o ápice; alimenta a curva de força do próximo chute. */
@@ -1776,10 +1885,15 @@ export class PlayScene extends Phaser.Scene {
     return Math.max(0, this.ball.y - this.arcApexY)
   }
 
-  private applyKick(result: KickResult): void {
+  private applyKick(result: KickResult, tapX: number, tapY: number): void {
+    const now = this.time.now
+    const screenYRatio = this.screenYRatio()
+    // CLUTCH!: avaliado no instante do toque, com a bola ainda em queda (antes
+    // de o chute inverter `vy`).
+    const clutchKick = isClutchZone(screenYRatio, this.ball.vy)
     // Última barreira: handleTap/resolveBufferedTap já checam a exaustão antes
     // do compute, então um blocked aqui não pode ter gasto o Chutão.
-    const spend = this.stamina.spendKick()
+    const spend = this.stamina.spendKick(screenYRatio)
     if (spend.blocked) {
       this.staminaBar.bump()
       this.updateStaminaUi()
@@ -1792,6 +1906,8 @@ export class PlayScene extends Phaser.Scene {
     this.ball.vx = result.vx
     this.ball.vy = result.vy
     this.showKickDirection(this.ball.vx, this.ball.vy)
+    // Marca visual de "onde bati": usa o ponto do toque que originou o chute.
+    this.touchMark.show(this.ball.x, this.ball.y, tapX, tapY, this.ball.r)
     this.noteKick(result.power)
     this.ballSpin.residual = kickSpin(result.offset, result.power)
     this.arcApexY = this.ball.y
@@ -1801,10 +1917,46 @@ export class PlayScene extends Phaser.Scene {
     this.registerCleanKick(result.perfect)
 
     const power = result.power
-    audio.play(result.perfect ? 'perfect' : 'kick', {
-      pitch: result.perfect ? 1 : 0.9 + power * 0.16,
-      volume: 0.7 + power * 0.3,
-    })
+    const streakPitch = kickPitchForStreak(this.streak.count)
+    if (spend.emergencySave) {
+      // Safeguard: `save` (chute abafado/distinto) substitui o som principal
+      // do chute; no PERFECT o brilho de `perfect` ainda entra por cima, mais
+      // baixo, para não perder a leitura de precisão.
+      audio.play('save', { pitch: streakPitch, volume: 0.9 })
+      if (result.perfect) audio.play('perfect', { pitch: streakPitch, volume: 0.55 })
+      this.popLabel('SAVE!', POPUP_BASE_COLORS.save, true, 108)
+    } else {
+      audio.play(result.perfect ? 'perfect' : 'kick', {
+        pitch: (result.perfect ? 1 : 0.9 + power * 0.16) * streakPitch,
+        volume: 0.7 + power * 0.3,
+      })
+    }
+
+    // Bônus de estilo (VOLLEY! tem prioridade sobre BANK!; consumo único).
+    const style = this.styleBonus.consumeKick(now)
+    if (style === 'volley') {
+      this.runStats.volleys += 1
+      this.addCoins(TUNING.style.volleyCoins)
+      this.popLabel('VOLLEY!', POPUP_BASE_COLORS.volley, true, 192)
+      audio.play('volley')
+    } else if (style === 'bank') {
+      this.runStats.bankShots += 1
+      this.addCoins(TUNING.style.bankCoins)
+      this.popLabel('BANK!', POPUP_BASE_COLORS.bank, true, 192)
+      audio.play('bank')
+    }
+
+    // CLUTCH!: zona de risco nos últimos 20% da tela, com a bola em queda.
+    if (clutchKick) {
+      this.runStats.clutchKicks += 1
+      this.addCoins(TUNING.clutch.bonusCoins)
+      // Hit-stop extra somado ao do PERFECT (se houver neste mesmo chute).
+      this.hitStopUntil = Math.max(this.hitStopUntil, now) + TUNING.clutch.extraHitStopMs
+      this.popLabel('CLUTCH!', POPUP_BASE_COLORS.clutch, true, 150)
+      this.burst(this.ball.x, this.ball.y, PALETTE.gold, 8)
+      this.burst(this.ball.x, this.ball.y, PALETTE.cream, 5)
+    }
+
     this.cameras.main.shake(50 + 40 * power, TUNING.fx.shakeKick * (0.5 + power))
     this.tweens.add({
       targets: this.ballView,
@@ -1865,7 +2017,11 @@ export class PlayScene extends Phaser.Scene {
 
   private registerCleanKick(perfect: boolean): void {
     const kick = this.streak.registerKick()
-    if (perfect) this.chapterStats.perfects += 1
+    this.runStats.maxStreak = Math.max(this.runStats.maxStreak, this.streak.count)
+    if (perfect) {
+      this.chapterStats.perfects += 1
+      this.runStats.perfects += 1
+    }
     this.updateStreakHud()
 
     if (kick.label) {
@@ -1962,6 +2118,8 @@ export class PlayScene extends Phaser.Scene {
     this.feverUntil = this.time.now + TUNING.streak.feverMs
     this.feverHudAt = 0
     this.feverAura.setVisible(true)
+    this.feverAuraInner.setVisible(true)
+    this.feverVignette.setActive(true)
     this.feverText.setVisible(true)
     this.popLabel('FEVER!', CSS_PALETTE.fever, true, 132)
     this.cameras.main.flash(120, 255, 159, 67)
@@ -1970,9 +2128,21 @@ export class PlayScene extends Phaser.Scene {
 
   private updateFever(): void {
     const now = this.time.now
+    const active = this.feverUntil > now
+    this.feverVignette.update(active, now)
 
-    if (this.feverUntil > now) {
-      this.feverAura.setVisible(true).setPosition(this.ball.x, this.ball.y)
+    if (active) {
+      const pulse = feverAuraPulse(now)
+      this.feverAura
+        .setVisible(true)
+        .setPosition(this.ball.x, this.ball.y)
+        .setAlpha(pulse.outerAlpha)
+        .setScale(pulse.scale)
+      this.feverAuraInner
+        .setVisible(true)
+        .setPosition(this.ball.x, this.ball.y)
+        .setAlpha(pulse.innerAlpha)
+        .setScale(pulse.scale)
       if (now >= this.feverHudAt) {
         this.feverHudAt = now + 100
         const seconds = Math.ceil((this.feverUntil - now) / 1000)
@@ -1984,8 +2154,26 @@ export class PlayScene extends Phaser.Scene {
     if (this.feverUntil !== 0) {
       this.feverUntil = 0
       this.feverAura.setVisible(false)
+      this.feverAuraInner.setVisible(false)
       this.feverText.setVisible(false)
     }
+  }
+
+  /**
+   * Faixa CLUTCH! na borda inferior + SFX de tensão único ao entrar na zona
+   * (reseta quando a bola sobe ou sai dos 80%, sem spam).
+   */
+  private updateClutchZone(): void {
+    if (this.dead) return
+    const ratio = this.screenYRatio()
+    const inZone = isClutchZone(ratio, this.ball.vy)
+    if (inZone && !this.clutchInZone) {
+      this.clutchInZone = true
+      audio.play('clutchZone')
+    } else if (!inZone) {
+      this.clutchInZone = false
+    }
+    this.clutchZone.update(ratio, this.ball.vy, this.time.now)
   }
 
   private isFever(): boolean {
@@ -2007,22 +2195,32 @@ export class PlayScene extends Phaser.Scene {
       .setAlpha(0.55 + 0.35 * Math.sin(this.time.now / 180))
   }
 
-  private updateTrail(): void {    const speed = Math.hypot(this.ball.vx, this.ball.vy)
+  private updateTrail(): void {
+    const speed = Math.hypot(this.ball.vx, this.ball.vy)
     const now = this.time.now
     if (speed < 900 || now < this.trailAt) return
 
     this.trailAt = now + 45
-    const ghost = this.trail[this.trailIndex]
+    const ghostIndex = this.trailIndex
+    const ghost = this.trail[ghostIndex]
     this.trailIndex = (this.trailIndex + 1) % this.trail.length
     if (!ghost) return
 
+    // Fever: rastro em tons quentes (creme → ouro → âmbar → coral); fora dele,
+    // cada disparo restaura a cor/alpha/escala originais do fantasma reutilizado.
+    const fever = this.isFever()
     this.tweens.killTweensOf(ghost)
-    ghost.setPosition(this.ball.x, this.ball.y).setAlpha(0.16).setScale(0.9)
+    ghost
+      .setFillStyle(fever ? feverTrailTone(ghostIndex) : PALETTE.ballPatch, 1)
+      .setPosition(this.ball.x, this.ball.y)
+      .setAlpha(fever ? 0.26 : 0.16)
+      .setScale(fever ? 0.95 : 0.9)
+      .setVisible(true)
     this.tweens.add({
       targets: ghost,
       alpha: 0,
-      scale: 0.45,
-      duration: 220,
+      scale: fever ? 0.4 : 0.45,
+      duration: fever ? 260 : 220,
       ease: 'Quad.out',
     })
   }
@@ -2035,27 +2233,14 @@ export class PlayScene extends Phaser.Scene {
     this.scene.pause()
   }
 
-  /** Ajusta cor e contorno do pop para o regime claro/escuro do tema atual. */
-  private preparePopColors(color: string): { color: string; stroke: string } {
-    const theme = this.currentTheme()
-    const dark = isDarkScrim(theme.scrimColor)
-    let fill = color
-    if (dark) {
-      if (color === CSS_PALETTE.accent) fill = toCss(theme.hudAccent)
-      else if (color === CSS_PALETTE.danger) fill = toCss(theme.hudDanger)
-      else if (color === CSS_PALETTE.inkDim) fill = toCss(theme.hudInk)
-      else fill = POP_DARK_COLOR[color] ?? color
-    } else if (color === CSS_PALETTE.accent) {
-      fill = toCss(theme.hudAccent)
-    } else if (color === CSS_PALETTE.danger) {
-      fill = toCss(theme.hudDanger)
-    }
-    const stroke = dark ? '#050a14' : toCss(theme.hudInk)
-    return { color: fill, stroke }
+  /** Ajusta cor e contorno do popup para o regime claro/escuro de `themeAt(meters)`. */
+  private preparePopColors(color: string): { fill: string; stroke: string } {
+    const dark = isDarkScrim(themeAt(this.meters).scrimColor)
+    return popColors(color, dark)
   }
 
   private popLabel(text: string, color: string, big: boolean, offsetY: number): void {
-    const { color: fill, stroke } = this.preparePopColors(color)
+    const { fill, stroke } = this.preparePopColors(color)
     const label = this.add
       .text(this.ball.x, this.ball.y - offsetY, text, {
         fontFamily: FONT_SANS,
@@ -2068,6 +2253,26 @@ export class PlayScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setLetterSpacing(4)
       .setDepth(110)
+
+    // Popups do mesmo chute (PERFECT/SAVE!/CLUTCH!/VOLLEY!/BANK!) empilham
+    // acima uns dos outros em vez de se sobrepor.
+    const now = this.time.now
+    this.popupStack = this.popupStack.filter((entry) => now - entry.at < 900)
+    const height = label.height
+    let stackedOffset = offsetY
+    let collided = true
+    while (collided) {
+      collided = false
+      for (const entry of this.popupStack) {
+        const minGap = (height + entry.height) / 2 + 8
+        if (Math.abs(stackedOffset - entry.offsetY) < minGap) {
+          stackedOffset = entry.offsetY + minGap
+          collided = true
+        }
+      }
+    }
+    label.setPosition(this.ball.x, this.ball.y - stackedOffset)
+    this.popupStack.push({ offsetY: stackedOffset, height, at: now })
 
     this.tweens.add({
       targets: label,
@@ -2120,6 +2325,19 @@ export class PlayScene extends Phaser.Scene {
       return
     }
     this.dead = true
+    // B2.0: some com a bola, o rastro e todos os marcadores no instante da morte
+    // (zero halo preso na borda inferior durante os 900 ms até o GAME OVER).
+    this.tweens.killTweensOf(this.ballView)
+    this.ballView.setVisible(false)
+    for (const ghost of this.trail) {
+      this.tweens.killTweensOf(ghost)
+      ghost.setVisible(false).setAlpha(0)
+    }
+    this.touchMark.destroy()
+    this.clutchInZone = false
+    this.clutchZone.setVisible(false)
+    this.feverVignette.setActive(false)
+    this.bestLine.setVisible(false)
     // Morte/retry não herdam zoom nem fase do chute anterior.
     this.zoom = 1
     this.zoomPhase = 'idle'
@@ -2146,7 +2364,9 @@ export class PlayScene extends Phaser.Scene {
     this.streakSaverArmed = false
     this.feverUntil = 0
     this.feverAura.setVisible(false)
+    this.feverAuraInner.setVisible(false)
     this.feverText.setVisible(false)
+    this.hitStopUntil = 0
     this.streakText.setVisible(false)
     this.streakBar.clear()
     this.chapterHud.hide()
@@ -2230,7 +2450,7 @@ export class PlayScene extends Phaser.Scene {
     const isBest = this.wasBest
 
     const overlay = this.add.container(0, 0).setDepth(120).setScrollFactor(0)
-    const dim = this.add.rectangle(0, 0, width, height, PALETTE.bgSoft, 0.98).setOrigin(0)
+    const dim = this.add.rectangle(0, 0, width, height, PALETTE.bgSoft, 1).setOrigin(0)
     const title = this.add
       .text(width / 2, height * 0.3, 'GAME OVER', {
         fontFamily: FONT_SANS,

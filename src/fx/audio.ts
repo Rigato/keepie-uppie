@@ -23,6 +23,11 @@ export type SfxId =
   | 'pickup'
   | 'fever'
   | 'streakUp'
+  | 'clutchZone'
+  | 'save'
+  | 'volley'
+  | 'bank'
+  | 'newBest'
 
 export interface SfxOptions {
   volume?: number
@@ -62,6 +67,11 @@ const SFX_LEVEL: Record<SfxId, number> = {
   pickup: 0.55,
   fever: 0.6,
   streakUp: 0.5,
+  clutchZone: 0.45,
+  save: 0.65,
+  volley: 0.6,
+  bank: 0.45,
+  newBest: 0.65,
 }
 
 interface ToneSpec {
@@ -706,6 +716,136 @@ class AudioBus {
           out,
           time,
           { freq: 930, endFreq: 1860, type: 'triangle', delay: 0.01, duration: 0.1, gain: 0.18, attack: 0.002 },
+          pitch,
+        )
+        return
+      }
+
+      case 'clutchZone': {
+        // Pulso de tensão (~200 ms): dois tons graves ascendentes e macios.
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 196, endFreq: 247, type: 'triangle', duration: 0.18, gain: 0.4, attack: 0.008 },
+          pitch,
+        )
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 293.66, endFreq: 349.23, type: 'sine', delay: 0.045, duration: 0.16, gain: 0.22, attack: 0.008 },
+          pitch,
+        )
+        return
+      }
+
+      case 'save': {
+        // Salvage abafado: kick curto filtrado, grave e seco.
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 520, endFreq: 240, type: 'triangle', duration: 0.15, gain: 0.55, attack: 0.002 },
+          pitch,
+        )
+        this.noise(
+          ctx,
+          out,
+          time,
+          { duration: 0.12, gain: 0.32, attack: 0.002, filter: 'lowpass', freq: 1100, endFreq: 380, q: 0.7 },
+          pitch,
+        )
+        return
+      }
+
+      case 'volley': {
+        // Sparkle ascendente brilhante em quatro notas curtas.
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 1046.5, type: 'triangle', duration: 0.08, gain: 0.3, attack: 0.002 },
+          pitch,
+        )
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 1318.51, type: 'triangle', delay: 0.035, duration: 0.08, gain: 0.28, attack: 0.002 },
+          pitch,
+        )
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 1567.98, type: 'triangle', delay: 0.07, duration: 0.09, gain: 0.28, attack: 0.002 },
+          pitch,
+        )
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 2093, type: 'sine', delay: 0.105, duration: 0.12, gain: 0.24, attack: 0.002 },
+          pitch,
+        )
+        return
+      }
+
+      case 'bank': {
+        // Rebote curto e leve: glide rápido para cima + tick.
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 520, endFreq: 820, type: 'triangle', duration: 0.09, gain: 0.5, attack: 0.002 },
+          pitch,
+        )
+        this.noise(
+          ctx,
+          out,
+          time,
+          { duration: 0.025, gain: 0.1, attack: 0.001, filter: 'bandpass', freq: 2400, q: 1.4 },
+          pitch,
+        )
+        return
+      }
+
+      case 'newBest': {
+        // Celebração curta: arpejo maior ascendente com brilho no topo.
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 659.25, type: 'triangle', duration: 0.09, gain: 0.3, attack: 0.002 },
+          pitch,
+        )
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 830.61, type: 'triangle', delay: 0.05, duration: 0.09, gain: 0.3, attack: 0.002 },
+          pitch,
+        )
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 987.77, type: 'triangle', delay: 0.1, duration: 0.1, gain: 0.32, attack: 0.002 },
+          pitch,
+        )
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 1318.51, type: 'triangle', delay: 0.15, duration: 0.12, gain: 0.34, attack: 0.002 },
+          pitch,
+        )
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 1975.53, type: 'sine', delay: 0.2, duration: 0.16, gain: 0.22, attack: 0.002 },
           pitch,
         )
         return
