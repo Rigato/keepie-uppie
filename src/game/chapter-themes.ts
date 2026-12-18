@@ -17,6 +17,8 @@ export interface ChapterOrb {
 }
 
 export interface ChapterTheme {
+  /** Id do capítulo (1..6) que escolhe silhuetas/props da paralaxe. */
+  chapterId: number
   skyTop: number
   skyBottom: number
   stands: number
@@ -54,6 +56,7 @@ export interface ChapterTheme {
  * grid e a linha de morte manterem a leitura de sempre em toda a run.
  */
 const BASE: ChapterTheme = {
+  chapterId: 3,
   skyTop: 0xb7d4e8,
   skyBottom: 0xdcecf8,
   stands: 0x93b3cc,
@@ -82,6 +85,7 @@ const BASE: ChapterTheme = {
 export const CHAPTER_THEMES: Record<number, ChapterTheme> = {
   1: {
     ...BASE,
+    chapterId: 1,
     skyTop: 0xc7dcec,
     skyBottom: 0xf1dcc0,
     stands: 0xa8bacb,
@@ -101,6 +105,7 @@ export const CHAPTER_THEMES: Record<number, ChapterTheme> = {
   },
   2: {
     ...BASE,
+    chapterId: 2,
     skyTop: 0xe8a87c,
     skyBottom: 0xf7d9b0,
     stands: 0x9c7a6a,
@@ -121,6 +126,7 @@ export const CHAPTER_THEMES: Record<number, ChapterTheme> = {
   3: { ...BASE },
   4: {
     ...BASE,
+    chapterId: 4,
     skyTop: 0x2c3e66,
     skyBottom: 0x8a9cc0,
     stands: 0x22304d,
@@ -140,6 +146,7 @@ export const CHAPTER_THEMES: Record<number, ChapterTheme> = {
   },
   5: {
     ...BASE,
+    chapterId: 5,
     skyTop: 0x080d1e,
     skyBottom: 0x1a2450,
     stands: 0x0f1730,
@@ -159,6 +166,7 @@ export const CHAPTER_THEMES: Record<number, ChapterTheme> = {
   },
   6: {
     ...BASE,
+    chapterId: 6,
     skyTop: 0x04060f,
     skyBottom: 0x0b1030,
     stands: 0x080c1c,
@@ -282,6 +290,8 @@ function ensureContrast(color: number, background: number, target: number): numb
 export function blendThemes(a: ChapterTheme, b: ChapterTheme, t: number): ChapterTheme {
   const k = clamp(t, 0, 1)
   return {
+    // O cenário de um capítulo troca inteiro no meio do blend (como o anel).
+    chapterId: k >= 0.5 ? b.chapterId : a.chapterId,
     skyTop: mixColor(a.skyTop, b.skyTop, k),
     skyBottom: mixColor(a.skyBottom, b.skyBottom, k),
     stands: mixColor(a.stands, b.stands, k),

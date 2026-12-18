@@ -1,11 +1,32 @@
 :root {
-  --bg: #b7d4e8;
-  --bg-soft: #dcecf8;
+  /* Golden Hour Pelada — fundo externo da página (desktop 16:9). */
+  --bg: #e8c49c;
+  --bg-soft: #f7e6cd;
+  --page-bg: #e8c49c;
+  --page-night: #0a1024;
   --ink: #13233a;
   --ink-dim: #4a5f78;
   --accent: #0b7a70;
-  --line: rgba(19, 35, 58, 0.14);
+  --line: rgba(19, 35, 58, 0.16);
+  --rail-ink: #4a5f78;
+  --rail-mark: rgba(19, 35, 58, 0.55);
+  --rail-line: rgba(11, 122, 112, 0.3);
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+}
+
+/* C4–C6 / GAME OVER: o entorno acompanha o cosmos escuro em vez de barras
+   azul-claro desconexas. O PlayScene troca o atributo em `syncTheme`. */
+:root[data-atmosphere='night'] {
+  --bg: #0a1024;
+  --bg-soft: #0a1024;
+  --page-bg: var(--page-night);
+  --ink: #fff4e0;
+  --ink-dim: #c9bda9;
+  --accent: #f5c542;
+  --line: rgba(255, 244, 224, 0.14);
+  --rail-ink: rgba(255, 244, 224, 0.72);
+  --rail-mark: rgba(255, 244, 224, 0.55);
+  --rail-line: rgba(245, 197, 66, 0.3);
 }
 
 * {
@@ -18,22 +39,64 @@ body {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-  background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
   -webkit-tap-highlight-color: transparent;
 }
 
+html {
+  background-color: var(--page-bg);
+  transition: background-color 480ms ease;
+}
+
 body {
   position: fixed;
   inset: 0;
+  background: transparent;
+  transition: color 480ms ease;
+}
+
+/* Camadas de clima com crossfade suave entre Golden Hour e noite. */
+body::before,
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: opacity 480ms ease;
+}
+
+body::before {
   background:
-    radial-gradient(120% 80% at 50% 0%, rgba(11, 122, 112, 0.08), transparent 60%),
-    radial-gradient(90% 60% at 50% 110%, rgba(245, 197, 66, 0.2), transparent 65%),
-    var(--bg);
+    radial-gradient(120% 85% at 50% 0%, rgba(245, 197, 66, 0.3), transparent 62%),
+    radial-gradient(90% 70% at 50% 108%, rgba(255, 154, 77, 0.34), transparent 66%),
+    radial-gradient(70% 55% at 12% 46%, rgba(196, 101, 74, 0.2), transparent 72%),
+    radial-gradient(70% 55% at 88% 54%, rgba(11, 122, 112, 0.12), transparent 72%),
+    linear-gradient(180deg, rgba(255, 244, 224, 0.18), rgba(232, 196, 156, 0) 45%);
+  opacity: 1;
+}
+
+body::after {
+  background:
+    radial-gradient(115% 85% at 50% 0%, rgba(106, 85, 200, 0.22), transparent 64%),
+    radial-gradient(85% 65% at 50% 108%, rgba(255, 154, 77, 0.12), transparent 68%),
+    radial-gradient(65% 55% at 84% 24%, rgba(245, 197, 66, 0.09), transparent 72%),
+    radial-gradient(55% 45% at 14% 78%, rgba(11, 122, 112, 0.1), transparent 72%);
+  opacity: 0;
+}
+
+:root[data-atmosphere='night'] body::before {
+  opacity: 0;
+}
+
+:root[data-atmosphere='night'] body::after {
+  opacity: 1;
 }
 
 #shell {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -56,6 +119,9 @@ body {
     0 0 0 1px var(--line);
   touch-action: none;
   user-select: none;
+  transition:
+    background-color 480ms ease,
+    box-shadow 480ms ease;
 }
 
 #game-root canvas {
@@ -85,17 +151,19 @@ body {
   width: clamp(120px, 16vw, 240px);
   height: min(100dvh, 200vw);
   padding: 18px 0 26px;
-  color: var(--ink-dim);
+  color: var(--rail-ink);
   font-size: 0.68rem;
   letter-spacing: 0.42em;
   text-transform: uppercase;
   user-select: none;
+  transition: color 480ms ease;
 }
 
 .rail-mark {
   writing-mode: vertical-rl;
   font-weight: 600;
-  color: rgba(19, 35, 58, 0.55);
+  color: var(--rail-mark);
+  transition: color 480ms ease;
 }
 
 .rail-note {
@@ -108,7 +176,8 @@ body {
   flex: 1;
   width: 1px;
   margin: 18px 0;
-  background: linear-gradient(to bottom, transparent, rgba(11, 122, 112, 0.3), transparent);
+  background: linear-gradient(to bottom, transparent, var(--rail-line), transparent);
+  transition: background 480ms ease;
 }
 
 @media (min-aspect-ratio: 1/1) {

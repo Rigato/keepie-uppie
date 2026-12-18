@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { clutchPulse } from '../core/clutch'
 import { clamp, smoothstep01 } from '../core/math'
 import { PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
@@ -31,8 +32,7 @@ export function clutchZonePulseAlpha(screenYRatio: number, vy: number, nowMs: nu
 
   const ratio = clamp((screenYRatio - zoneRatio) / (1 - zoneRatio), 0, 1)
   const ramp = smoothstep01(ratio)
-  const safeNow = Number.isFinite(nowMs) ? nowMs : 0
-  const pulse = 0.82 + 0.18 * Math.sin(safeNow / 110)
+  const pulse = clutchPulse(nowMs)
   return pulseMaxAlpha * ramp * pulse
 }
 

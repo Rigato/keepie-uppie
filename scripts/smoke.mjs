@@ -318,6 +318,50 @@ async function main() {
       return `canvas CSS ${boot.width}x${boot.height} · cena Title ativa · 6 PNGs de bolas 192×192 carregados`
     })
 
+    await runStep('Props: 5 PNGs de ./assets/props/ carregados', async () => {
+      const props = await page.evaluate(() => {
+        const manager = window.keepie?.game?.textures
+        if (!manager) return null
+        const expected = [
+          { id: 'sparrow', width: 160, height: 151 },
+          { id: 'kite', width: 120, height: 140 },
+          { id: 'water_tank', width: 160, height: 157 },
+          { id: 'crate', width: 180, height: 158 },
+          { id: 'satellite', width: 160, height: 128 },
+        ]
+        return expected.map((entry) => {
+          const key = `keepie-prop-${entry.id}`
+          const exists = manager.exists(key)
+          const source = exists ? manager.get(key)?.getSourceImage?.() : null
+          return {
+            id: entry.id,
+            expectedWidth: entry.width,
+            expectedHeight: entry.height,
+            exists,
+            width: source?.width ?? 0,
+            height: source?.height ?? 0,
+          }
+        })
+      })
+      if (!props) throw new Error('TextureManager indisponível no window.keepie.game')
+      const bad = props.filter(
+        (entry) =>
+          !entry.exists ||
+          entry.width !== entry.expectedWidth ||
+          entry.height !== entry.expectedHeight,
+      )
+      if (bad.length > 0) {
+        throw new Error(
+          `PNGs de props ausentes/inválidos: ${bad
+            .map((entry) =>
+              `${entry.id}(${entry.exists ? `${entry.width}x${entry.height}` : 'missing'})`,
+            )
+            .join(', ')}`,
+        )
+      }
+      return '5 PNGs de props carregados sem 404 (sparrow/kite/water_tank/crate/satellite)'
+    })
+
     await runStep('Loja: abas BOOSTS/GEAR e BACK não reabre a loja', async () => {
       // A loja volta ao título no release do BACK, que fica na mesma
       // coordenada do botão SHOP do título. Este passo é a regressão do bug.

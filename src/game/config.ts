@@ -16,7 +16,7 @@ export function createGameConfig(
     parent,
     width: TUNING.world.width,
     height: TUNING.world.height,
-    backgroundColor: PALETTE.bg,
+    backgroundColor: PALETTE.pageGolden,
     scale: {
       mode: Phaser.Scale.FIT,
       autoCenter: Phaser.Scale.CENTER_BOTH,

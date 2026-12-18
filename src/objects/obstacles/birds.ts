@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { circleCircleHit } from '../../core/collision'
 import { clamp } from '../../core/math'
+import { birdFlapPose, birdSpriteMetrics, propTextureKey } from '../../core/props'
 import type { BallLike } from '../../game/contracts'
 import { PALETTE } from '../../game/palette'
 import { TUNING } from '../../game/tuning'
@@ -24,6 +25,12 @@ const REACT_ALPHA = 0.55
 interface FlockBird {
   readonly visual: Phaser.GameObjects.Container
   readonly wings: readonly Phaser.GameObjects.Line[]
+  /** Sprite PNG do pardal (null = fallback procedural geométrico). */
+  readonly sprite: Phaser.GameObjects.Image | null
+  readonly spriteBaseScaleX: number
+  readonly spriteBaseScaleY: number
+  /** Fase própria da batida sutil (ms). */
+  readonly flapPhaseMs: number
   x: number
   y: number
   /** Já rompeu o atraso de entrada e pode ser tocado. */
@@ -51,6 +58,28 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
   const maxDiveY = spec.y + o.diveSpeed * (o.flockDurationMs / 1000)
   const width = o.birdWidth
   const height = o.birdHeight
+
+  // Pardal PNG (B5.1): escala cabe na hitbox com leve folga para as asas. Sem
+  // a textura, o desenho geométrico antigo continua como fallback automático.
+  const sparrowKey = scene.textures.exists(propTextureKey('sparrow'))
+    ? propTextureKey('sparrow')
+    : null
+  let sparrowSize = { width: 160, height: 151 }
+  if (sparrowKey) {
+    const source = scene.textures.get(sparrowKey).getSourceImage() as
+      | { width?: number; height?: number }
+      | undefined
+    if (
+      source &&
+      typeof source.width === 'number' &&
+      typeof source.height === 'number' &&
+      source.width > 0 &&
+      source.height > 0
+    ) {
+      sparrowSize = { width: source.width, height: source.height }
+    }
+  }
+  const spriteMetrics = birdSpriteMetrics(sparrowSize.width, sparrowSize.height, width, height)
 
   // O evento do bando dura ~flockDurationMs: a travessia de um pássaro consome
   // a maior parte desse tempo e a sobra vira atraso escalonado de entrada.
@@ -128,22 +157,44 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
     const y = spec.y + arm * row * rowSpread * mirror + jitter
 
     // Cada pássaro é um Container em coordenadas de mundo; o root fica em (0, 0).
-    const visual = scene.add.container(x, y).setScale(direction, 1)
-    const upper = makeWing(-1)
-    const lower = makeWing(1)
-    visual.add([upper, lower, makeBody()])
-    root.add(visual)
-
     const flapDelay = variation * 150 + i * 47
-    addFlap(upper, flapDelay)
-    addFlap(lower, flapDelay + 40)
+    const visual = scene.add.container(x, y)
+    let sprite: Phaser.GameObjects.Image | null = null
+    let spriteBaseScaleX = 1
+    let spriteBaseScaleY = 1
+    let wings: Phaser.GameObjects.Line[] = []
+
+    if (sparrowKey) {
+      // O PNG do pardal olha para a direita; flipX acompanha a direção. O
+      // container não é espelhado para a batida (rotação/squash) e o tremor
+      // de contato funcionarem igualmente nos dois sentidos.
+      sprite = scene.add.image(0, 0, sparrowKey).setOrigin(0.5, 0.5)
+      sprite.setDisplaySize(spriteMetrics.displayWidth, spriteMetrics.displayHeight)
+      sprite.setFlipX(direction < 0)
+      spriteBaseScaleX = sprite.scaleX
+      spriteBaseScaleY = sprite.scaleY
+      visual.add(sprite)
+    } else {
+      visual.setScale(direction, 1)
+      const upper = makeWing(-1)
+      const lower = makeWing(1)
+      visual.add([upper, lower, makeBody()])
+      wings = [upper, lower]
+      addFlap(upper, flapDelay)
+      addFlap(lower, flapDelay + 40)
+    }
+    root.add(visual)
 
     const active = i === 0
     visual.setVisible(active)
 
     birds.push({
       visual,
-      wings: [upper, lower],
+      wings,
+      sprite,
+      spriteBaseScaleX,
+      spriteBaseScaleY,
+      flapPhaseMs: flapDelay,
       x,
       y,
       entered: active,
@@ -209,6 +260,17 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
         bird.y = Math.min(bird.y + bird.diveSpeed * dt, bird.maxDiveY)
       }
       bird.visual.setPosition(bird.x, bird.y)
+      if (bird.sprite) {
+        // Batida sutil: inclinação/squash por pose pura, espelhada pela direção.
+        const pose = birdFlapPose(elapsedMs, bird.flapPhaseMs)
+        bird.sprite
+          .setScale(
+            bird.spriteBaseScaleX * pose.scaleX,
+            bird.spriteBaseScaleY * pose.scaleY,
+          )
+          .setRotation(pose.rotation * direction)
+        bird.sprite.y = pose.offsetY
+      }
 
       if (bird.x < -SCREEN_MARGIN || bird.x > TUNING.world.width + SCREEN_MARGIN) {
         bird.active = false

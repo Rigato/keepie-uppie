@@ -6,7 +6,8 @@ import { BACKDROP_BLEED } from './backdrop'
 /**
  * Fundo das fases com as cores do capítulo atual. A geometria é exatamente a
  * de `drawBackdrop`; só a paleta muda. Grid, scrim do topo e conteúdo ficam
- * com o PlayScene (o grid usa theme.grid/gridStrong e é animado por ele).
+ * com o PlayScene (o grid usa theme.grid/gridStrong e é animado por ele). A
+ * linha de morte com glow/pulso vive em `DeathLineView` (B5.2).
  */
 export class ThemeBackdrop {
   private readonly gfx: Phaser.GameObjects.Graphics
@@ -44,9 +45,6 @@ export class ThemeBackdrop {
     g.fillStyle(theme.wallAccent, 0.16)
     g.fillRect(wallWidth, 0, 2, height)
     g.fillRect(width - wallWidth - 2, 0, 2, height)
-
-    g.lineStyle(2, theme.deathLine, 0.3)
-    g.lineBetween(0, height - 1, width, height - 1)
   }
 
   destroy(): void {

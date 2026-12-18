@@ -11,16 +11,22 @@ import { TUNING } from '../game/tuning'
 import type { PlatformService } from '../platform/types'
 import { formatMeters, type SaveStore, type SaveV1 } from '../platform/storage'
 import { createBallView, preloadBallAssets, type BallView } from '../ui/ball'
+import { setPageAtmosphere } from '../ui/page-atmosphere'
 import { Parallax } from '../ui/parallax'
+import { preloadPropAssets } from '../ui/props'
 
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot')
   }
 
-  /** Pré-carrega os PNGs das bolas cosméticas (caminhos relativos, sem bloquear o boot). */
+  /**
+   * Pré-carrega os PNGs das bolas cosméticas e dos props de cenário (caminhos
+   * relativos, sem bloquear o boot; ausência de textura aciona fallback).
+   */
   preload(): void {
     preloadBallAssets(this)
+    preloadPropAssets(this)
   }
 
   create(): void {
@@ -53,6 +59,7 @@ export class TitleScene extends Phaser.Scene {
     const save = this.registry.get('save') as SaveV1
     this.starting = false
     this.inputLockUntil = this.time.now + 320
+    setPageAtmosphere('golden')
 
     const g = this.add.graphics().setDepth(-2)
     g.fillGradientStyle(PALETTE.bgSoft, PALETTE.bgSoft, PALETTE.bg, PALETTE.bg, 1)

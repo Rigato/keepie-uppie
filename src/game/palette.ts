@@ -54,6 +54,8 @@ export const PALETTE = {
   teal: 0x0b7a70,
   terracotta: 0xc4654a,
   skyDeep: 0x0a1024,
+  /** Fundo externo da página no clima Golden Hour (desktop 16:9). */
+  pageGolden: 0xe8c49c,
 } as const
 
 export const CSS_PALETTE = {

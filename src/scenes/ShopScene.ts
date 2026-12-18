@@ -29,6 +29,7 @@ import { drawBackdrop } from '../ui/backdrop'
 import { createBallPreview } from '../ui/ball'
 import { SHOP_CARD_WIDTH, ShopButton, ShopCard } from '../ui/shop-card'
 import { LoadoutPanel } from '../ui/shop-loadout'
+import { setPageAtmosphere } from '../ui/page-atmosphere'
 import { drawTrailPreview } from '../ui/trail'
 
 const CARD_X = 40
@@ -85,6 +86,7 @@ export class ShopScene extends Phaser.Scene {
     this.cards.clear()
     this.gearCards = []
 
+    setPageAtmosphere('golden')
     drawBackdrop(this, { walls: false })
 
     this.add
@@ -527,17 +529,30 @@ class GearCard {
     const previewX = -72
     const previewY = -2
     const tile = scene.add.graphics()
-    tile.fillStyle(PALETTE.bg, 0.55)
-    tile.fillRoundedRect(previewX - tileSize / 2, previewY - tileSize / 2, tileSize, tileSize, 12)
-    tile.lineStyle(1, PALETTE.accent, 0.25)
-    tile.strokeRoundedRect(previewX - tileSize / 2, previewY - tileSize / 2, tileSize, tileSize, 12)
+    if (kind === 'trail') {
+      // B5.0: fundo azul-marinho para os rastros claros (chalk/sunset/etc.)
+      // ficarem nítidos dentro do card; brilho quente discreto na base.
+      tile.fillStyle(PALETTE.inkNavy, S.gearTrailTileAlpha)
+      tile.fillRoundedRect(previewX - tileSize / 2, previewY - tileSize / 2, tileSize, tileSize, 12)
+      tile.fillStyle(PALETTE.amber, S.gearTrailTileGlowAlpha)
+      tile.fillCircle(previewX, previewY + tileSize * 0.16, tileSize * 0.42)
+      tile.lineStyle(1, PALETTE.gold, 0.3)
+      tile.strokeRoundedRect(previewX - tileSize / 2, previewY - tileSize / 2, tileSize, tileSize, 12)
+    } else {
+      tile.fillStyle(PALETTE.bg, 0.55)
+      tile.fillRoundedRect(previewX - tileSize / 2, previewY - tileSize / 2, tileSize, tileSize, 12)
+      tile.lineStyle(1, PALETTE.accent, 0.25)
+      tile.strokeRoundedRect(previewX - tileSize / 2, previewY - tileSize / 2, tileSize, tileSize, 12)
+    }
     this.root.add(tile)
 
     if (kind === 'ball') {
       this.root.add(createBallPreview(scene, previewX, previewY, S.gearPreviewRadius, id))
     } else {
       const preview = scene.add.graphics()
-      drawTrailPreview(preview, id, previewX, previewY, tileSize * 0.78)
+      drawTrailPreview(preview, id, previewX, previewY, tileSize * 0.78, {
+        darkBackdrop: true,
+      })
       this.root.add(preview)
     }
 

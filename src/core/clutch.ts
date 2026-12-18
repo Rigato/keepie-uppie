@@ -35,3 +35,13 @@ export function clutchZoneAlpha(
   const t = Math.min(1, Math.max(0, (screenYRatio - zoneRatio) / span))
   return Math.min(ceiling, Math.max(0, ceiling * t))
 }
+
+/**
+ * Pulso suave compartilhado entre a faixa CLUTCH! e o glow da linha de morte:
+ * mesma frequência e faixa (0,64..1,0), garantindo leitura integrada.
+ */
+export function clutchPulse(nowMs: number): number {
+  const { pulseMin, pulseDivisorMs } = TUNING.clutch
+  const safeNow = Number.isFinite(nowMs) ? nowMs : 0
+  return pulseMin + (1 - pulseMin) * Math.sin(safeNow / pulseDivisorMs)
+}

@@ -249,6 +249,19 @@ export const TUNING = {
     flockSize: 4,
     flockDurationMs: 3600,
     birdDeflect: 260,
+    /**
+     * Visual do pássaro PNG (Onda 5 / B5.1): folga das asas em relação à
+     * hitbox e batida sutil (inclinação/squash/deslocamento por período).
+     */
+    birdVisual: {
+      widthFactor: 1.32,
+      heightFactor: 2.2,
+      flapAngleRad: 0.085,
+      flapSquashX: 0.035,
+      flapSquashY: 0.055,
+      flapBobPx: 1.2,
+      flapPeriodMs: 420,
+    },
     /** Bumper: almofada circular que reflete a bola na direção radial. [TESTE] */
     bumperRadius: 34,
     bumperRestitution: 0.9,
@@ -567,6 +580,29 @@ export const TUNING = {
     bandHeight: 140,
     /** Alpha máximo do pulso da faixa conforme a bola se aproxima da linha de morte. */
     pulseMaxAlpha: 0.34,
+    /** Frequência e piso do pulso suave compartilhado com a linha de morte. */
+    pulseDivisorMs: 110,
+    pulseMin: 0.82,
+  },
+
+  /**
+   * Linha de morte (Onda 5 / B5.2): linha + glow quente coral/âmbar sempre
+   * presente, que intensifica quando a bola cai abaixo de `warnRatio`.
+   */
+  deathLine: {
+    /** Fração Y da tela em que a bola em queda começa a acender o glow. */
+    warnRatio: 0.7,
+    /** Espessura da linha na borda inferior (u de tela). */
+    lineThickness: 3,
+    /** Alpha da linha fina em repouso / no pico da zona CLUTCH!. */
+    restLineAlpha: 0.38,
+    peakLineAlpha: 0.95,
+    /** Alpha do glow quente em repouso / no pico. */
+    restGlowAlpha: 0.1,
+    peakGlowAlpha: 0.34,
+    /** Altura do glow (u de tela) em repouso / no pico. */
+    restGlowHeight: 24,
+    peakGlowHeight: 64,
   },
 
   /**
@@ -699,6 +735,9 @@ export const TUNING = {
     gearPreviewRadius: 27,
     gearButtonWidth: 132,
     gearButtonHeight: 34,
+    /** B5.0: tile azul-marinho das prévias de rastros (contraste dos claros). */
+    gearTrailTileAlpha: 0.94,
+    gearTrailTileGlowAlpha: 0.12,
   },
 
   /**

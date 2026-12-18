@@ -59,8 +59,8 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 | **Onda 1** | Correções rápidas, Legibilidade, Tema Escuro & Inglês 100% | Spec fechada + proposta de gíria para `Chutão` + prompt | Código, testes, smoke, release note, commit/push | **Concluída (`642274a`, `0.12.1-mvp1`)** |
 | **Onda 2** | Core v2, Game Feel & Risco-Recompensa | Spec `B2.0–B2.8` + guia `docs/direcao-de-arte.md` + prompt | Safeguard de estamina, `CLUTCH!`, `VOLLEY!`/`BANK!`, Fever espetacular, marca de toque, linha `BEST`, áudio pentatônico | **Concluída (`5a968bf`, `0.12.2-mvp1`)** |
 | **Onda 3** | Gancho de "Só Mais Uma Run" | Spec `B3.0–B3.4` (15 missões, Game Over, checkpoint) + prompt | Missões rotativas, rank, redesign Game Over, Start Checkpoint `C1–C3`, badge `SHOP` | **Concluída (`94e80b4`, `0.12.3-mvp1`)** |
-| **Onda 4** | Retenção de Longo Prazo (Cosméticos & Diário) | Conceitos PNG das 6 bolas (`Golden Hour Pelada`) + spec `B4.0–B4.5` + prompt | Fix altitude em checkpoint, loja `GEAR`/`BOOSTS`, bolas/rastros permanentes, Desafio Diário (seed + modificador + share) | **Arte em aprovação + pronta p/ especificar** |
-| **Onda 5** | Identidade Visual Completa & Pré-Portais | Assets PNG finais por capítulo, capas/screenshots para portais | Integração da arte por capítulo, linha de morte pulsante, ajustes de iframe desktop e `npm run package` | Aguardando direção de arte + Onda 4 |
+| **Onda 4** | Retenção de Longo Prazo (Cosméticos & Diário) | 6 PNGs bolas (`Golden Hour Pelada`) + spec `B4.0–B4.5` + prompt | Fix altitude checkpoint, loja `GEAR`/`BOOSTS`, bolas/rastros, Desafio Diário | **Concluída (`b9bea2c`, `0.13.0-mvp1`)** |
+| **Onda 5** | Identidade Visual Completa & Pré-Portais | Guia + sprites PNG (pássaro/pipa/cenário) + capa `1920×1080` + capas portais | Integração visual por capítulo, linha de morte pulsante, acabamento desktop 16:9 e pacote final | **Arte em geração** |
 
 ---
 
@@ -271,10 +271,24 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 ---
 
 ### Onda 5 — Identidade Visual Completa & Pré-Portais
-- **Arte por capítulo aplicada** (seguindo a direção de arte escolhida entre as 3 propostas): silhuetas/elementos laterais (C1 Rua → C2 Telhados → C3 Céu → C4 Estratosfera → C5 Espaço → C6 Lenda), pássaros mais expressivos, linha de morte com urgência real.
-- **Ajustes de iframe desktop 16:9** (laterais temáticas + legibilidade DPR 1 conforme `docs/spec-tecnica-publicacao.md`).
-- **Assets de loja/portal** gerados pelo Antigravity (3 capas CrazyGames: `1920×1080`, `800×1200`, `800×800`, além de screenshots atualizados).
-- **Empacotamento final** (`npm run package`) + preparação de integração de SDK (itch.io → GameFlare → Playgama → CrazyGames Basic).
+**Versão alvo:** `0.14.0-dev` (empacotamento `0.14.0-mvp1`; label `W5 · 0.14.0-mvp1 · <sha>`).
+**Objetivo:** elevar o cenário, pássaros, linha de morte e apresentação desktop ao nível das bolas e do `GAME OVER` — seguindo 100% **`Golden Hour Pelada`**, mantendo o ZIP bem abaixo da meta de `5 MB` (atualmente apenas `0,70 MB`!).
+
+#### Escopo planejado (Blocos `B5.0–B5.4`)
+- **B5.0 — Higiene rápida pós-Onda 4:** melhorar contraste das prévias de rastros claros (`CHALK DUST`, `SUNSET RIBBON`) nos cards da aba `GEAR/TRAILS` na loja.
+- **B5.1 — Mundo vivo `Golden Hour Pelada` (sprites híbridos + silhuetas procedurais):**
+  - Integrar sprites PNG transparentes aprovados pelo Antigravity em `public/assets/props/` (pássaro expressivo, pipa/`kite`, caixa d'água, satélite) com fallback procedural.
+  - Evoluir `src/ui/parallax.ts` com **silhuetas laterais temáticas** por capítulo (mantendo o centro limpo!): `C1 STREET` (lajes, postes, fios, pipas) → `C2 ROOFS` (telhados terracota, caixas d'água, antenas) → `C3 SKY` (nuvens quentes estilizadas em camadas) → `C4 STRATOSPHERE` (balões/satélites + estrelas) → `C5 SPACE` (planeta anelado/cometas/nebulosa sutil) → `C6 LEGEND` (cosmos dourado).
+  - Substituir o visual "peixe/seta" dos pássaros pelo pássaro expressivo (espelhado conforme direção e com leve animação de bater de asas/tilt).
+- **B5.2 — Linha de morte pulsante + apresentação desktop 16:9:**
+  - Dar presença real à linha de morte na borda inferior (glow quente coral/âmbar + pulso conforme `ball` se aproxima), sem competir com a barra de consumíveis.
+  - Em telas desktop `16:9` (ex.: `1280×720`, `1920×1080` nos portais CrazyGames/Playgama), garantir fundo externo harmonioso com o tema atual (`body`/canvas backdrop), sem barras azuis genéricas desconexas do modo `SPACE`/`GAME OVER`.
+- **B5.3 — Kit de loja/portais em `store/` (fora do ZIP do jogo):**
+  - Capas oficiais `Golden Hour Pelada` geradas/ajustadas pelo Antigravity (`1920×1080`, `800×1200`, `800×800`), seguindo `docs/spec-tecnica-publicacao.md` §8 (sem texto extra além do título, sem "Play now"/"New").
+  - Nota de checklist de publicação (`docs/release/w5-arte-final-e-pre-portais.md`) + `npm run package` final com hash/manifest conferidos.
+- **B5.4 — Pós-Onda 5 (após teste humano no celular):**
+  - Atualizar `docs/gdd-keepie-uppie.md` consolidando tudo o que foi testado e aprovado nas Ondas 1–5 (cumprindo a regra de GDD congelado durante evolução!).
+  - Próxima fase (fora da v2): integrar SDKs reais (Bridge Playgama / CrazyGames Data Module) para publicação.
 
 ---
 

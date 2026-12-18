@@ -1,5 +1,6 @@
 import type Phaser from 'phaser'
 import type { TrailId } from '../core/cosmetics'
+import { trailPreviewNeedsLightOutline } from '../core/trail-preview'
 import { PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 
@@ -59,6 +60,10 @@ export function trailColorFor(style: TrailStyle, index: number): number {
  * Amostra visual estática do rastro para o preview da loja: seis fantasmas ao
  * longo de uma diagonal ascendente (cauda embaixo à esquerda → cabeça em cima
  * à direita), com as mesmas cores/escala relativa do rastro em jogo.
+ *
+ * `darkBackdrop` (B5.0): a loja usa um tile azul-marinho; quando alguma cor do
+ * rastro tem contraste baixo contra ele (caso do `classic`), os fantasmas
+ * ganham um contorno creme sutil para não sumirem.
  */
 export function drawTrailPreview(
   g: Phaser.GameObjects.Graphics,
@@ -66,10 +71,13 @@ export function drawTrailPreview(
   cx: number,
   cy: number,
   size: number,
+  opts?: { darkBackdrop?: boolean },
 ): void {
   const style = getTrailStyle(trailId)
   const count = 6
   const baseRadius = size * 0.11
+  const outline =
+    opts?.darkBackdrop === true && trailPreviewNeedsLightOutline(style.colors)
 
   for (let i = 0; i < count; i += 1) {
     const t = i / (count - 1)
@@ -79,6 +87,10 @@ export function drawTrailPreview(
     const alpha = Math.min(1, style.alpha * (0.45 + 0.55 * t) * (trailId === 'classic' ? 2.2 : 1))
     g.fillStyle(trailColorFor(style, i), alpha)
     g.fillCircle(x, y, radius)
+    if (outline) {
+      g.lineStyle(Math.max(1, size * 0.018), PALETTE.cream, Math.min(0.6, alpha + 0.2))
+      g.strokeCircle(x, y, radius + size * 0.012)
+    }
   }
 
   // Partículas extras para destacar sparks (faíscas curtas) e stardust (poeira).

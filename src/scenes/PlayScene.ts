@@ -101,6 +101,8 @@ import { isDarkScrim, themeAt, type ChapterTheme } from '../game/chapter-themes'
 import { ChapterHud } from '../ui/chapter-hud'
 import { ThemeBackdrop } from '../ui/theme-backdrop'
 import { ClutchZoneView } from '../ui/clutch-zone'
+import { DeathLineView } from '../ui/death-line'
+import { setPageAtmosphere } from '../ui/page-atmosphere'
 import { FeverVignette, feverAuraPulse, feverTrailTone } from '../ui/fever-fx'
 import { TouchMarkView } from '../ui/touch-mark'
 import { BestLine } from '../ui/best-line'
@@ -275,6 +277,7 @@ export class PlayScene extends Phaser.Scene {
   private feverAuraInner!: Phaser.GameObjects.Arc
   private feverVignette!: FeverVignette
   private clutchZone!: ClutchZoneView
+  private deathLine!: DeathLineView
   private clutchInZone = false
   private touchMark!: TouchMarkView
   private bestLine!: BestLine
@@ -536,8 +539,11 @@ export class PlayScene extends Phaser.Scene {
       this.bestLine.setVisible(false)
     }
 
-    // Faixa CLUTCH! (9.5) e vinheta de Fever (9.6): screen-space, sem scroll.
+    // Faixa CLUTCH! (9.5), vinheta de Fever (9.6) e linha de morte (9.4):
+    // screen-space, sem scroll; a linha/glow fica abaixo da barra de itens (102).
     this.clutchZone = new ClutchZoneView(this)
+    this.deathLine = new DeathLineView(this)
+    this.deathLine.update(this.screenYRatio(), this.ball.vy, this.time.now)
     this.feverVignette = new FeverVignette(this)
 
     // Scrim do topo: obstáculos somem atrás do HUD em vez de competir com ele.
@@ -1025,6 +1031,7 @@ export class PlayScene extends Phaser.Scene {
   private syncTheme(): void {
     const theme = themeAt(this.meters)
     const signature = [
+      theme.chapterId,
       theme.skyTop,
       theme.skyBottom,
       theme.stands,
@@ -1053,6 +1060,9 @@ export class PlayScene extends Phaser.Scene {
 
   private applySceneTheme(theme: ChapterTheme): void {
     const dark = isDarkScrim(theme.scrimColor)
+    // Desktop 16:9: o fundo externo acompanha o Golden Hour (C1–C3) e escurece
+    // em C4–C6. O GAME OVER também força `night` em `showDeath`.
+    setPageAtmosphere(dark ? 'night' : 'golden')
     const accent = toCss(theme.hudAccent)
     this.feverText.setColor(dark ? '#ffb05c' : CSS_PALETTE.fever)
     this.paceText.setColor(accent)
@@ -2578,6 +2588,7 @@ export class PlayScene extends Phaser.Scene {
       this.clutchInZone = false
     }
     this.clutchZone.update(ratio, this.ball.vy, this.time.now)
+    this.deathLine.update(ratio, this.ball.vy, this.time.now)
   }
 
   private isFever(): boolean {
@@ -2770,6 +2781,7 @@ export class PlayScene extends Phaser.Scene {
     this.touchMark.destroy()
     this.clutchInZone = false
     this.clutchZone.setVisible(false)
+    this.deathLine.setVisible(false)
     this.feverVignette.setActive(false)
     this.bestLine.setVisible(false)
     // Morte/retry não herdam zoom nem fase do chute anterior.
@@ -3017,6 +3029,7 @@ export class PlayScene extends Phaser.Scene {
 
   private showDeath(): void {
     if (!this.scene.isActive() || this.deathOverlay) return
+    setPageAtmosphere('night')
     const { width, height } = TUNING.world
     const save = this.registry.get('save') as SaveV1
     const layout = TUNING.gameOver.layout
