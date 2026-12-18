@@ -33,7 +33,7 @@ import { difficultyStageAt, fallSpeedLimitAt } from '../core/difficulty'
 import { InteractiveSpawner, interactiveRect } from '../core/interactive-spawner'
 import { computeKick, isInsideBall, type KickResult } from '../core/kick'
 import { rectFromBounds, type SpawnRect } from '../core/spawn-layout'
-import { ObstacleSpawner, obstacleRect } from '../core/spawner'
+import { ObstacleSpawner, mulberry32, obstacleRect } from '../core/spawner'
 import { isEmergencySave, StaminaMeter } from '../core/stamina'
 import { kickBoostFor, StreakTracker, labelForCount, type StreakLabel } from '../core/streak'
 import { StyleBonusTracker } from '../core/style-bonus'
@@ -43,6 +43,7 @@ import { POPUP_BASE_COLORS, popColors } from '../core/pop-contrast'
 import {
   emptyMissionCounters,
   evaluateMissions,
+  metersGained,
   newlyCompletedMissions,
   rankProgressForXp,
   resolveMissions,
@@ -51,20 +52,33 @@ import {
   type MissionResolution,
 } from '../core/missions'
 import { consume, equippedIds } from '../core/shop'
+import { cheapestUnownedPrice } from '../core/cosmetics'
+import {
+  DOUBLE_GOALS_GAP_MULTIPLIER,
+  LOW_GRAVITY_MULTIPLIER,
+  MEGA_CLUTCH_MULTIPLIER,
+  dailyModifierForDateKey,
+  formatDailyScore,
+  getModifier,
+  isKnownModifierId,
+  isValidDateKey,
+  seedForDateKey,
+  type DailyModifierId,
+} from '../core/daily'
 import {
   ACTIVATABLE_IDS,
   nextMagnetEndsAt,
   type ActivatableId,
   type ConsumableId,
 } from '../core/consumables'
-import { GoalSpawner } from '../core/goal'
+import { GoalSpawner, type GoalSpawn } from '../core/goal'
 import { audio } from '../fx/audio'
 import { BUILD_LABEL } from '../game/build-info'
 import { FONT_MONO, FONT_SANS } from '../game/config'
 import { DEBUG_STATE } from '../game/debug-state'
 import { FEATURES } from '../game/features'
 import { gameEvents } from '../game/events'
-import type { BallLike } from '../game/contracts'
+import type { BallLike, ObstacleSpawn } from '../game/contracts'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 import { createBallView, type BallView } from '../ui/ball'
@@ -90,8 +104,24 @@ import { ClutchZoneView } from '../ui/clutch-zone'
 import { FeverVignette, feverAuraPulse, feverTrailTone } from '../ui/fever-fx'
 import { TouchMarkView } from '../ui/touch-mark'
 import { BestLine } from '../ui/best-line'
+import { getTrailStyle, trailColorFor, type TrailStyle } from '../ui/trail'
 
 type BallState = BallLike
+
+/** Payload de navegação do Title para a run do Desafio Diário. */
+export interface DailyRunPayload {
+  dateKey: string
+  seed?: number
+  modifierId?: string
+}
+
+/** Estado normalizado da run diária (data, seed e modificador validados). */
+export interface DailyRunState {
+  dateKey: string
+  seed: number
+  modifierId: DailyModifierId
+  label: string
+}
 
 function toCss(color: number): string {
   return `#${(color & 0xffffff).toString(16).padStart(6, '0')}`
@@ -153,6 +183,10 @@ export interface DeathSummary {
   playAgainLabel: string
   shopLabel: string
   badgeVisible: boolean
+  /** Run diária: botão COPY SCORE, feedback e rótulo de share. */
+  daily: boolean
+  copyLabel: string
+  copyResult: string
 }
 
 /**
@@ -249,6 +283,13 @@ export class PlayScene extends Phaser.Scene {
   private newBestShown = false
   /** Altitude inicial do checkpoint desta run (0 em C1; chapter.start em C2/C3). */
   private startOffsetMeters = 0
+  /** Run diária atual (null = run normal). */
+  private daily: DailyRunState | null = null
+  /** Banner discreto com o modificador diário no HUD. */
+  private dailyBanner?: Phaser.GameObjects.Container
+  private dailyBannerText?: Phaser.GameObjects.Text
+  /** RNG determinístico do GLASS WORLD (derivado da seed diária). */
+  private glassRng: (() => number) | null = null
   /** Missões: ids já anunciados e pagos ao vivo nesta run (evita pagar 2×). */
   private clearedMissionIds = new Set<string>()
   /** Total de moedas de bônus de missão creditadas nesta run. */
@@ -267,6 +308,11 @@ export class PlayScene extends Phaser.Scene {
   deathPlayAgainRect = new Phaser.Geom.Rectangle(0, 0, 0, 0)
   /** Área do botão SHOP na tela de morte, em coordenadas de tela. */
   deathShopRect = new Phaser.Geom.Rectangle(0, 0, 0, 0)
+  /** Área do botão COPY SCORE (só em run diária; zerada fora dela). */
+  deathCopyRect = new Phaser.Geom.Rectangle(0, 0, 0, 0)
+  /** Feedback visual do último COPY SCORE ('COPIED!' / 'COPY FAILED'). */
+  deathCopyResult = ''
+  private deathCopyLabelText: Phaser.GameObjects.Text | null = null
   /** Guarda contra reentrada/cascata do pagamento de missões (addCoins → avaliação). */
   private checkingMissions = false
   /** Popups ativos recentes para empilhar sem sobrepor no mesmo chute. */
@@ -286,6 +332,8 @@ export class PlayScene extends Phaser.Scene {
   private trail: Phaser.GameObjects.Arc[] = []
   private trailIndex = 0
   private trailAt = 0
+  /** Estilo do rastro equipado (classic/chalk/sparks/sunset/stardust). */
+  private trailStyle: TrailStyle = getTrailStyle('classic')
   /** Próximo preenchimento de densidade permitido (evita spam). */
   private fillerAt = 0
   private pauseRect = new Phaser.Geom.Rectangle(0, 0, 0, 0)
@@ -324,23 +372,45 @@ export class PlayScene extends Phaser.Scene {
     super('Play')
   }
 
+  init(data?: { daily?: DailyRunPayload }): void {
+    this.daily = null
+    const raw = data?.daily
+    if (raw && typeof raw.dateKey === 'string' && isValidDateKey(raw.dateKey)) {
+      const dateKey = raw.dateKey
+      const seed =
+        typeof raw.seed === 'number' && Number.isFinite(raw.seed)
+          ? raw.seed >>> 0
+          : seedForDateKey(dateKey)
+      const modifierId = isKnownModifierId(raw.modifierId)
+        ? raw.modifierId
+        : dailyModifierForDateKey(dateKey).id
+      const label = getModifier(modifierId)?.label ?? modifierId
+      this.daily = { dateKey, seed, modifierId, label }
+    }
+  }
+
   create(): void {
     const { width } = TUNING.world
     const save = this.registry.get('save') as SaveV1
+    const daily = this.daily
 
     // Checkpoint (B3.3): lê o capítulo inicial salvo, valida contra as medalhas
-    // liberadas e cai para C1 se o pedido não estiver liberado.
-    const unlockedStarts = unlockedStartChapters(save.chapters ?? {})
-    const requestedStart = save.startChapter
-    const startChapterId =
-      typeof requestedStart === 'number' && unlockedStarts.includes(requestedStart)
-        ? requestedStart
-        : 1
+    // liberadas e cai para C1 se o pedido não estiver liberado. A run diária
+    // ignora o checkpoint e sempre começa em 0 m.
+    let startChapterId = 1
+    if (!daily) {
+      const unlockedStarts = unlockedStartChapters(save.chapters ?? {})
+      const requestedStart = save.startChapter
+      if (typeof requestedStart === 'number' && unlockedStarts.includes(requestedStart)) {
+        startChapterId = requestedStart
+      }
+    }
     const startChapter =
       CHAPTERS.find((chapter) => chapter.id === startChapterId) ?? (CHAPTERS[0] as ChapterDef)
-    const startOffsetMeters = Number.isFinite(startChapter.start)
-      ? Math.max(0, startChapter.start)
-      : 0
+    const startOffsetMeters =
+      daily || !Number.isFinite(startChapter.start)
+        ? 0
+        : Math.max(0, startChapter.start)
     this.startOffsetMeters = startOffsetMeters
     const spawnY = TUNING.run.spawnY
     const startWorldY = spawnY + startOffsetMeters * TUNING.physics.pxPerMeter
@@ -358,10 +428,15 @@ export class PlayScene extends Phaser.Scene {
     this.meters = startOffsetMeters
     this.coins = 0
     this.cameraY = 0
-    this.fallSpeedLimit = fallSpeedLimitAt(startOffsetMeters)
+    this.fallSpeedLimit = this.fallLimitAtForRun(startOffsetMeters)
     this.difficultyStage = difficultyStageAt(startOffsetMeters)
     this.lastWholeMeters = Math.floor(startOffsetMeters)
-    const seed = (Math.random() * 0xffffffff) >>> 0
+    // Run normal sorteia a seed; a diária usa a seed determinística da data.
+    const seed = daily ? daily.seed : (Math.random() * 0xffffffff) >>> 0
+    this.glassRng =
+      daily && daily.modifierId === 'glass_world'
+        ? mulberry32((daily.seed ^ 0x51ed270b) >>> 0)
+        : null
     this.spawner.reset(seed)
     this.obstacles = []
     this.interactiveSpawner.reset(seed ^ 0x9e3779b9)
@@ -395,6 +470,9 @@ export class PlayScene extends Phaser.Scene {
     this.deathBadgeVisible = false
     this.deathPlayAgainRect.setTo(0, 0, 0, 0)
     this.deathShopRect.setTo(0, 0, 0, 0)
+    this.deathCopyRect.setTo(0, 0, 0, 0)
+    this.deathCopyResult = ''
+    this.deathCopyLabelText = null
     this.checkingMissions = false
     this.popupStack = []
     this.stamina.reset()
@@ -406,6 +484,9 @@ export class PlayScene extends Phaser.Scene {
     this.trail = []
     this.trailIndex = 0
     this.trailAt = 0
+    this.trailStyle = getTrailStyle(save.equippedTrail)
+    this.dailyBanner = undefined
+    this.dailyBannerText = undefined
     this.fillerAt = 0
     this.bufferedTap = null
     const equipped = equippedIds(save)
@@ -476,7 +557,7 @@ export class PlayScene extends Phaser.Scene {
         this.add.circle(0, 0, 5, PALETTE.sweet, 1),
       ])
       .setVisible(false)
-    this.ballArt = createBallView(this, TUNING.ball.radius)
+    this.ballArt = createBallView(this, TUNING.ball.radius, save.equippedBall)
     this.ballView.add([glow, this.ballArt, this.sweetMarker])
     this.contentFront.add(this.ballView)
 
@@ -600,10 +681,50 @@ export class PlayScene extends Phaser.Scene {
       .setDepth(100)
       .setAlpha(0)
 
+    // Banner discreto do modificador na run diária (canto superior esquerdo,
+    // abaixo do BEST, longe do pause e do HUD central).
+    if (daily) {
+      const margin = TUNING.ui.hudMargin
+      const banner = this.add
+        .container(margin, TUNING.daily.bannerY)
+        .setScrollFactor(0)
+        .setDepth(100)
+      const text = this.add
+        .text(8, 0, `DAILY · ${daily.label}`, {
+          fontFamily: FONT_SANS,
+          fontSize: '11px',
+          color: CSS_PALETTE.accent,
+          fontStyle: 'bold',
+        })
+        .setOrigin(0, 0.5)
+        .setLetterSpacing(1.6)
+      const plate = this.add.graphics()
+      plate.fillStyle(PALETTE.bgSoft, 0.72)
+      plate.fillRoundedRect(0, -11, text.width + 16, 22, 7)
+      plate.lineStyle(1, PALETTE.accent, 0.35)
+      plate.strokeRoundedRect(0, -11, text.width + 16, 22, 7)
+      banner.add([plate, text])
+      banner.setAlpha(0)
+      this.dailyBanner = banner
+      this.dailyBannerText = text
+      this.tweens.add({
+        targets: banner,
+        alpha: TUNING.daily.bannerAlpha,
+        duration: TUNING.daily.bannerFadeMs,
+        ease: 'Quad.out',
+      })
+    }
+
     // Rastro curto: leitura de velocidade sem custo por frame.
-    for (let i = 0; i < 6; i += 1) {
+    for (let i = 0; i < TUNING.trail.ghostCount; i += 1) {
       const ghost = this.add
-        .circle(0, 0, TUNING.ball.radius * 0.75, PALETTE.ballPatch, 0)
+        .circle(
+          0,
+          0,
+          TUNING.ball.radius * TUNING.trail.ghostRadiusFactor,
+          PALETTE.ballPatch,
+          0,
+        )
         .setDepth(9)
       this.contentFront.add(ghost)
       this.trail.push(ghost)
@@ -761,9 +882,12 @@ export class PlayScene extends Phaser.Scene {
     const wall = 14
 
     const slowFall = this.slowFallUntil > this.time.now ? TUNING.powerup.featherFallScale : 1
+    const dailyGravity =
+      this.daily?.modifierId === 'low_gravity' ? LOW_GRAVITY_MULTIPLIER : 1
     b.vy = Math.min(
       b.vy +
         TUNING.physics.gravity *
+          dailyGravity *
           (this.started ? 1 : TUNING.run.serveGravityScale) *
           slowFall *
           dt,
@@ -935,6 +1059,7 @@ export class PlayScene extends Phaser.Scene {
     this.buildLabel.setColor(toCss(theme.hudInkDim))
     this.buildLabel.setBackgroundColor(toCssRgba(theme.hudPlate, 0.82))
     if (this.hint) this.hint.setColor(toCss(theme.hudInkDim))
+    if (this.dailyBannerText) this.dailyBannerText.setColor(toCss(theme.hudAccent))
     if (this.streak.count > 0) this.updateStreakHud()
     else this.streakText.setColor(toCss(theme.hudInkDim))
   }
@@ -1019,11 +1144,24 @@ export class PlayScene extends Phaser.Scene {
     const stage = difficultyStageAt(this.meters)
     if (stage === this.difficultyStage) return
 
-    const limit = fallSpeedLimitAt(this.meters)
+    const limit = this.fallLimitAtForRun(this.meters)
     const increased = limit > this.fallSpeedLimit
     this.difficultyStage = stage
     this.fallSpeedLimit = limit
     if (increased) this.showPaceStep()
+  }
+
+  /**
+   * Teto de queda do estágio. TURBO FALLS eleva o teto BASE desde 0 m e
+   * mantém os degraus normais (1050 → 1125 → 1200 no teto global). [TESTE]
+   */
+  private fallLimitAtForRun(meters: number): number {
+    if (this.daily?.modifierId !== 'turbo_falls') return fallSpeedLimitAt(meters)
+    const stage = difficultyStageAt(meters)
+    return Math.min(
+      TUNING.daily.turboFallSpeedLimit + stage * TUNING.difficulty.fallSpeedStep,
+      TUNING.difficulty.fallSpeedLimit,
+    )
   }
 
   private showPaceStep(): void {
@@ -1067,7 +1205,8 @@ export class PlayScene extends Phaser.Scene {
       occupied,
     )
 
-    for (const spec of specs) {
+    for (const rawSpec of specs) {
+      const spec = this.applyDailyObstacle(rawSpec)
       occupied.push(obstacleRect(spec))
       const obstacle = createObstacle(this, spec)
       if (obstacle) {
@@ -1101,6 +1240,58 @@ export class PlayScene extends Phaser.Scene {
         obstacle.destroy()
         this.obstacles.splice(i, 1)
       }
+    }
+  }
+
+  /**
+   * GLASS WORLD: aumenta o peso efetivo de breakables/vaults convertendo
+   * obstáculos comuns em breakable (e promovendo breakables a vault), com
+   * sorteio determinístico pela seed diária. Birds ficam como estão porque
+   * nascem fora da tela e atravessam em bando.
+   */
+  private applyDailyObstacle(spec: ObstacleSpawn): ObstacleSpawn {
+    if (this.daily?.modifierId !== 'glass_world' || !this.glassRng) return spec
+    const { glassWorldConvertChance, glassWorldVaultChance } = TUNING.daily
+
+    if (spec.kind === 'breakable') {
+      if (spec.variant === 'reinforced') return spec
+      if (this.glassRng() >= glassWorldVaultChance) return spec
+      return {
+        ...spec,
+        variant: 'vault',
+        breakSpeed: TUNING.obstacle.vaultBreakSpeed,
+        bonusCoins: TUNING.obstacle.vaultCoins,
+      }
+    }
+    if (spec.kind === 'bird') return spec
+    if (this.glassRng() >= glassWorldConvertChance) return spec
+
+    const vault = this.glassRng() < glassWorldVaultChance
+    return {
+      ...spec,
+      kind: 'breakable',
+      width: TUNING.obstacle.breakableWidth,
+      height: TUNING.obstacle.breakableHeight,
+      direction: 1,
+      variant: vault ? 'vault' : undefined,
+      breakSpeed: vault ? TUNING.obstacle.vaultBreakSpeed : undefined,
+      bonusCoins: vault ? TUNING.obstacle.vaultCoins : undefined,
+      flockSize: undefined,
+      moveAmplitude: undefined,
+      moveSpeed: undefined,
+      forceX: undefined,
+      forceY: undefined,
+    }
+  }
+
+  /** DOUBLE GOALS: reduz o vão do gol pela metade, mantendo centro e postes. */
+  private applyDailyGoal(spec: GoalSpawn): GoalSpawn {
+    if (this.daily?.modifierId !== 'double_goals') return spec
+    const gapWidth = (spec.gapWidth ?? TUNING.goal.gapWidth) * DOUBLE_GOALS_GAP_MULTIPLIER
+    return {
+      ...spec,
+      gapWidth,
+      width: gapWidth + TUNING.goal.postThickness * 2,
     }
   }
 
@@ -1336,13 +1527,14 @@ export class PlayScene extends Phaser.Scene {
       occupied,
     )
     if (spec) {
+      const goalSpec = this.applyDailyGoal(spec)
       occupied.push({
-        cx: spec.x,
-        cy: spec.y,
-        width: spec.width,
-        height: spec.height,
+        cx: goalSpec.x,
+        cy: goalSpec.y,
+        width: goalSpec.width,
+        height: goalSpec.height,
       })
-      const goal = createGoal(this, spec)
+      const goal = createGoal(this, goalSpec)
       this.contentBack.add(goal.root)
       this.contentBack.sort('depth')
       this.goals.push(goal)
@@ -1473,7 +1665,7 @@ export class PlayScene extends Phaser.Scene {
   /** Contadores das missões montados ao vivo do estado da run atual. */
   private missionCounters(): MissionCounters {
     const counters = emptyMissionCounters()
-    counters.meters = Number.isFinite(this.meters) ? Math.max(0, this.meters) : 0
+    counters.meters = metersGained(this.meters, this.startOffsetMeters)
     counters.perfects = this.runStats.perfects
     counters.maxStreak = Math.max(this.runStats.maxStreak, this.streak.count)
     counters.clutchKicks = this.runStats.clutchKicks
@@ -1598,6 +1790,7 @@ export class PlayScene extends Phaser.Scene {
     if (this.dead) {
       if (this.retryReady) {
         if (Phaser.Geom.Rectangle.Contains(this.deathShopRect, screenX, screenY)) return
+        if (Phaser.Geom.Rectangle.Contains(this.deathCopyRect, screenX, screenY)) return
         this.retry()
       }
       return
@@ -2156,7 +2349,9 @@ export class PlayScene extends Phaser.Scene {
     // CLUTCH!: zona de risco nos últimos 20% da tela, com a bola em queda.
     if (clutchKick) {
       this.runStats.clutchKicks += 1
-      this.addCoins(TUNING.clutch.bonusCoins)
+      const clutchMultiplier =
+        this.daily?.modifierId === 'mega_clutch' ? MEGA_CLUTCH_MULTIPLIER : 1
+      this.addCoins(TUNING.clutch.bonusCoins * clutchMultiplier)
       // Hit-stop extra somado ao do PERFECT (se houver neste mesmo chute).
       this.hitStopUntil = Math.max(this.hitStopUntil, now) + TUNING.clutch.extraHitStopMs
       this.popLabel('CLUTCH!', POPUP_BASE_COLORS.clutch, true, 150)
@@ -2407,29 +2602,52 @@ export class PlayScene extends Phaser.Scene {
   private updateTrail(): void {
     const speed = Math.hypot(this.ball.vx, this.ball.vy)
     const now = this.time.now
-    if (speed < 900 || now < this.trailAt) return
+    if (speed < TUNING.trail.spawnMinSpeed || now < this.trailAt) return
 
-    this.trailAt = now + 45
+    this.trailAt = now + TUNING.trail.spawnIntervalMs
     const ghostIndex = this.trailIndex
     const ghost = this.trail[ghostIndex]
     this.trailIndex = (this.trailIndex + 1) % this.trail.length
     if (!ghost) return
 
-    // Fever: rastro em tons quentes (creme → ouro → âmbar → coral); fora dele,
-    // cada disparo restaura a cor/alpha/escala originais do fantasma reutilizado.
+    // Fever: rastro em tons quentes (creme → ouro → âmbar → coral) se sobrepõe
+    // ao estilo normal. Fora do Fever, o rastro equipado define cor, raio,
+    // alpha, escala e duração; cada disparo reseta o fantasma reutilizado.
     const fever = this.isFever()
+    const baseRadius = TUNING.ball.radius * TUNING.trail.ghostRadiusFactor
     this.tweens.killTweensOf(ghost)
+    if (fever) {
+      const f = TUNING.trail.fever
+      ghost
+        .setFillStyle(feverTrailTone(ghostIndex), 1)
+        .setRadius(baseRadius * f.radiusFactor)
+        .setPosition(this.ball.x, this.ball.y)
+        .setAlpha(f.alpha)
+        .setScale(f.startScale)
+        .setVisible(true)
+      this.tweens.add({
+        targets: ghost,
+        alpha: 0,
+        scale: f.endScale,
+        duration: f.durationMs,
+        ease: 'Quad.out',
+      })
+      return
+    }
+
+    const style = this.trailStyle
     ghost
-      .setFillStyle(fever ? feverTrailTone(ghostIndex) : PALETTE.ballPatch, 1)
+      .setFillStyle(trailColorFor(style, ghostIndex), 1)
+      .setRadius(baseRadius * style.radiusFactor)
       .setPosition(this.ball.x, this.ball.y)
-      .setAlpha(fever ? 0.26 : 0.16)
-      .setScale(fever ? 0.95 : 0.9)
+      .setAlpha(style.alpha)
+      .setScale(style.startScale)
       .setVisible(true)
     this.tweens.add({
       targets: ghost,
       alpha: 0,
-      scale: fever ? 0.4 : 0.45,
-      duration: fever ? 260 : 220,
+      scale: style.endScale,
+      duration: style.durationMs,
       ease: 'Quad.out',
     })
   }
@@ -2589,6 +2807,10 @@ export class PlayScene extends Phaser.Scene {
     this.hud.setVisible(false)
     this.tweens.killTweensOf(this.paceText)
     this.paceText.setVisible(false).setAlpha(0)
+    if (this.dailyBanner) {
+      this.tweens.killTweensOf(this.dailyBanner)
+      this.dailyBanner.setVisible(false).setAlpha(0)
+    }
     this.pauseZone.setVisible(false)
     this.pauseZone.disableInteractive()
     this.pauseIcon.setVisible(false)
@@ -2675,12 +2897,34 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
+    // Desafio Diário: guarda o melhor score local do dia (nunca sobrescreve
+    // com score menor do mesmo dia). A run diária mantém o fluxo normal de
+    // best/missões/capítulos desta run; só o início em 0 m e a seed mudam.
+    let dailyBest = save.dailyBest ?? null
+    if (this.daily) {
+      // Mesmo arredondamento de `formatDailyScore`/`sanitizeDailyBest` (inteiro
+      // mais próximo) para o BEST do Title bater com o texto compartilhado.
+      const score = Number.isFinite(this.meters)
+        ? Math.max(0, Math.round(this.meters))
+        : 0
+      const previousDaily = dailyBest
+      const sameDay = previousDaily !== null && previousDaily.date === this.daily.dateKey
+      if (!sameDay || previousDaily === null || score > previousDaily.meters) {
+        dailyBest = {
+          date: this.daily.dateKey,
+          meters: score,
+          modifierId: this.daily.modifierId,
+        }
+      }
+    }
+
     const next: SaveV1 = {
       ...save,
       bestMeters,
       totalCoins,
       chapters,
       missions: resolution.missions,
+      dailyBest,
     }
     this.registry.set('save', next)
     if (bestMeters > save.bestMeters) this.hud.setBest(bestMeters)
@@ -2804,7 +3048,11 @@ export class PlayScene extends Phaser.Scene {
     }
     const progress = this.deathNextGoal(save)
     const doneCount = this.deathMissionResults.filter((mission) => mission.completed).length
-    const badgeVisible = save.totalCoins >= TUNING.gameOver.shopBadgeMinPrice
+    const cheapest = cheapestUnownedPrice(save)
+    const badgeVisible = cheapest !== null && save.totalCoins >= cheapest
+    const isDaily = this.daily !== null
+    this.deathCopyResult = ''
+    this.deathCopyLabelText = null
 
     const overlay = this.add.container(0, 0).setDepth(120).setScrollFactor(0)
     this.deathOverlay = overlay
@@ -3094,6 +3342,19 @@ export class PlayScene extends Phaser.Scene {
           .setOrigin(0.5)
           .setScrollFactor(0)
       : null
+    const copyLabelText = isDaily
+      ? this.add
+          .text(width / 2, layout.copyScoreY, 'COPY SCORE', {
+            fontFamily: FONT_SANS,
+            fontSize: '14px',
+            color: CSS_PALETTE.cream,
+            fontStyle: 'bold',
+          })
+          .setOrigin(0.5)
+          .setLetterSpacing(2)
+          .setScrollFactor(0)
+      : null
+    this.deathCopyLabelText = copyLabelText
 
     // Cards das micro-estatísticas.
     for (let i = 0; i < 3; i += 1) {
@@ -3174,6 +3435,18 @@ export class PlayScene extends Phaser.Scene {
       ui.strokeCircle(badgeX, badgeY, layout.badgeRadius)
     }
 
+    // Botão COPY SCORE (somente run diária), abaixo do SHOP sem sobrepor.
+    const copyX = width / 2 - layout.copyScoreWidth / 2
+    const copyY = layout.copyScoreY - layout.copyScoreHeight / 2
+    if (copyLabelText) {
+      ui.fillStyle(PALETTE.skyDeep, 0.7)
+      ui.fillRoundedRect(copyX, copyY + 3, layout.copyScoreWidth, layout.copyScoreHeight, 12)
+      ui.fillStyle(PALETTE.inkNavy, 1)
+      ui.fillRoundedRect(copyX, copyY, layout.copyScoreWidth, layout.copyScoreHeight, 12)
+      ui.lineStyle(2, PALETTE.cream, 0.42)
+      ui.strokeRoundedRect(copyX, copyY, layout.copyScoreWidth, layout.copyScoreHeight, 12)
+    }
+
     const allTexts: Phaser.GameObjects.Text[] = [
       title,
       altitude,
@@ -3190,6 +3463,7 @@ export class PlayScene extends Phaser.Scene {
       playAgainText,
       shopText,
       ...(badgeText ? [badgeText] : []),
+      ...(copyLabelText ? [copyLabelText] : []),
     ]
     overlay.add([dim, decor, ui, ...allTexts])
 
@@ -3213,8 +3487,20 @@ export class PlayScene extends Phaser.Scene {
     shopZone.on('pointerup', () => {
       if (!this.retryReady) return
       audio.play('ui')
-      this.scene.start('Shop')
+      this.scene.start('Shop', {})
     })
+    if (copyLabelText) {
+      const copyZone = this.add
+        .zone(width / 2, layout.copyScoreY, layout.copyScoreWidth, layout.copyScoreHeight)
+        .setScrollFactor(0)
+        .setDepth(121)
+        .setInteractive({ useHandCursor: true })
+      copyZone.on('pointerup', () => {
+        if (!this.dead || !this.retryReady) return
+        audio.play('ui')
+        void this.copyDailyScore()
+      })
+    }
 
     this.deathPlayAgainRect.setTo(
       playX,
@@ -3223,6 +3509,16 @@ export class PlayScene extends Phaser.Scene {
       layout.playAgainHeight,
     )
     this.deathShopRect.setTo(shopX, shopY, layout.shopWidth, layout.shopHeight)
+    if (copyLabelText) {
+      this.deathCopyRect.setTo(
+        copyX,
+        copyY,
+        layout.copyScoreWidth,
+        layout.copyScoreHeight,
+      )
+    } else {
+      this.deathCopyRect.setTo(0, 0, 0, 0)
+    }
     this.deathBadgeVisible = badgeVisible
     this.deathSummary = {
       title: titleText,
@@ -3241,6 +3537,9 @@ export class PlayScene extends Phaser.Scene {
       playAgainLabel: 'PLAY AGAIN',
       shopLabel: 'SHOP',
       badgeVisible,
+      daily: isDaily,
+      copyLabel: copyLabelText?.text ?? '',
+      copyResult: '',
     }
     this.retryReady = true
 
@@ -3249,10 +3548,69 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
+  /** Copia o texto de share da run diária com fallback seguro (sem lançar). */
+  private async copyDailyScore(): Promise<boolean> {
+    if (!this.daily) return false
+    const text = formatDailyScore(this.daily.dateKey, this.meters, this.daily.modifierId)
+    let ok = false
+    try {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === 'function'
+      ) {
+        await navigator.clipboard.writeText(text)
+        ok = true
+      }
+    } catch {
+      ok = false
+    }
+    if (!ok) ok = this.copyTextFallback(text)
+    this.deathCopyResult = ok ? 'COPIED!' : 'COPY FAILED'
+    this.deathCopyLabelText?.setText(this.deathCopyResult)
+    if (this.deathSummary) {
+      this.deathSummary.copyLabel = this.deathCopyResult
+      this.deathSummary.copyResult = this.deathCopyResult
+    }
+    return ok
+  }
+
+  /** Fallback de clipboard: textarea temporário + execCommand('copy'). */
+  private copyTextFallback(text: string): boolean {
+    try {
+      if (typeof document === 'undefined' || typeof document.execCommand !== 'function') {
+        return false
+      }
+      const textarea = document.createElement('textarea')
+      textarea.value = text
+      textarea.setAttribute('readonly', '')
+      textarea.style.position = 'fixed'
+      textarea.style.top = '0'
+      textarea.style.left = '0'
+      textarea.style.opacity = '0'
+      textarea.style.pointerEvents = 'none'
+      document.body.appendChild(textarea)
+      try {
+        textarea.select()
+        textarea.setSelectionRange(0, textarea.value.length)
+        return document.execCommand('copy')
+      } finally {
+        if (textarea.parentNode) textarea.parentNode.removeChild(textarea)
+      }
+    } catch {
+      return false
+    }
+  }
+
   private retry(): void {
     if (!this.retryReady) return
     this.retryReady = false
-    this.scene.restart()
+    const daily = this.daily
+    this.scene.restart(
+      daily
+        ? { daily: { dateKey: daily.dateKey, seed: daily.seed, modifierId: daily.modifierId } }
+        : {},
+    )
   }
 
   private drawGrid(theme: ChapterTheme): void {

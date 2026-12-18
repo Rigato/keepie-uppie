@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { BALLS, DEFAULT_BALL_ID, ballAssetPath } from '../core/cosmetics'
 import { PALETTE } from '../game/palette'
 
 /**
@@ -12,7 +13,33 @@ import { PALETTE } from '../game/palette'
  * estático), padrão (gomos e costuras, a única que gira) e acabamento (sombra,
  * brilho e contorno, estático). O caller posiciona/escala o container à
  * vontade e gira `pattern` para a bola rolar sem o brilho girar junto.
+ *
+ * Onda 4 (B4.2): as bolas cosméticas usam PNGs 192×192 (caminhos relativos
+ * `./assets/balls/<id>.png`), como uma única camada `pattern` — sem a base
+ * procedural atrás (zero halo nas bordas transparentes). Se a textura não
+ * existir, o id for desconhecido ou for `classic`, cai automaticamente na bola
+ * procedural acima.
  */
+
+/** Chave estável da textura PNG de uma bola cosmética no TextureManager. */
+export function ballTextureKey(id: string): string {
+  return `keepie-ball-asset-${id}`
+}
+
+/**
+ * Pré-carrega os PNGs das bolas cosméticas com caminhos relativos. Chamado no
+ * `preload` do BootScene; uma falha de imagem não interrompe o boot — a bola
+ * simplesmente faz fallback para a procedural.
+ */
+export function preloadBallAssets(scene: Phaser.Scene): void {
+  for (const ball of BALLS) {
+    const path = ballAssetPath(ball.id)
+    if (!path) continue
+    const key = ballTextureKey(ball.id)
+    if (scene.textures.exists(key)) continue
+    scene.load.image(key, path)
+  }
+}
 
 const PHI = (1 + Math.sqrt(5)) / 2
 const SUPERSAMPLE = 4
@@ -454,11 +481,29 @@ function ensureBallTextures(scene: Phaser.Scene, radius: number): BallTextureKey
  * junto com os gomos. O chamador posiciona/escala o container e aplica
  * squash/stretch nele sem tocar na rotação do padrão.
  */
+/** Devolve a chave PNG disponível para a bola, ou null (fallback procedural). */
+function pngBallTextureKey(scene: Phaser.Scene, ballId: string): string | null {
+  if (!ballAssetPath(ballId)) return null
+  const key = ballTextureKey(ballId)
+  return scene.textures.exists(key) ? key : null
+}
+
 export class BallView extends Phaser.GameObjects.Container {
-  /** Camada dos gomos e costuras; recebe a rotação visual da bola. */
+  /** Camada dos gomos/costuras (procedural) ou arte PNG; recebe a rotação visual da bola. */
   readonly pattern: Phaser.GameObjects.Image
 
-  constructor(scene: Phaser.Scene, radius: number) {
+  constructor(scene: Phaser.Scene, radius: number, ballId: string = DEFAULT_BALL_ID) {
+    const pngKey = pngBallTextureKey(scene, ballId)
+    if (pngKey) {
+      // PNG já traz a arte completa com transparência: uma única camada, sem o
+      // disco procedural atrás, para não vazar cor nas bordas/transparência.
+      const pattern = scene.add.image(0, 0, pngKey).setDisplaySize(radius * 2, radius * 2)
+      super(scene, 0, 0, [pattern])
+      this.pattern = pattern
+      scene.add.existing(this)
+      return
+    }
+
     const keys = ensureBallTextures(scene, radius)
     const displayScale = 1 / SUPERSAMPLE
     const base = scene.add.image(0, 0, keys.base).setScale(displayScale)
@@ -470,9 +515,13 @@ export class BallView extends Phaser.GameObjects.Container {
   }
 }
 
-/** Cria a bola centrada na origem do container. */
-export function createBallView(scene: Phaser.Scene, radius: number): BallView {
-  return new BallView(scene, radius)
+/** Cria a bola centrada na origem do container (com fallback para a classic). */
+export function createBallView(
+  scene: Phaser.Scene,
+  radius: number,
+  ballId: string = DEFAULT_BALL_ID,
+): BallView {
+  return new BallView(scene, radius, ballId)
 }
 
 /** Variante opcional para telas de preview/dev. */
@@ -481,8 +530,9 @@ export function createBallPreview(
   x: number,
   y: number,
   radius: number,
+  ballId: string = DEFAULT_BALL_ID,
 ): BallView {
-  const view = createBallView(scene, radius)
+  const view = createBallView(scene, radius, ballId)
   view.setPosition(x, y)
   return view
 }

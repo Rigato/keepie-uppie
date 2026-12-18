@@ -58,8 +58,8 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 |---|---|---|---|---|
 | **Onda 1** | Correções rápidas, Legibilidade, Tema Escuro & Inglês 100% | Spec fechada + proposta de gíria para `Chutão` + prompt | Código, testes, smoke, release note, commit/push | **Concluída (`642274a`, `0.12.1-mvp1`)** |
 | **Onda 2** | Core v2, Game Feel & Risco-Recompensa | Spec `B2.0–B2.8` + guia `docs/direcao-de-arte.md` + prompt | Safeguard de estamina, `CLUTCH!`, `VOLLEY!`/`BANK!`, Fever espetacular, marca de toque, linha `BEST`, áudio pentatônico | **Concluída (`5a968bf`, `0.12.2-mvp1`)** |
-| **Onda 3** | Gancho de "Só Mais Uma Run" | Spec `B3.0–B3.4` (15 missões, Game Over, checkpoint) + prompt | Missões rotativas, rank, redesign Game Over, Start Checkpoint `C1–C3`, badge `SHOP` | **Próxima (pronta p/ iniciar)** |
-| **Onda 4** | Retenção de Longo Prazo (Cosméticos & Diário) | Arte PNG de bolas cosméticas/ícones + spec do Desafio Diário | Loja em 2 abas (Gear vs Boosts), skins permanentes, Desafio Diário (seed + modificador + share) | Aguardando direção de arte + Onda 3 |
+| **Onda 3** | Gancho de "Só Mais Uma Run" | Spec `B3.0–B3.4` (15 missões, Game Over, checkpoint) + prompt | Missões rotativas, rank, redesign Game Over, Start Checkpoint `C1–C3`, badge `SHOP` | **Concluída (`94e80b4`, `0.12.3-mvp1`)** |
+| **Onda 4** | Retenção de Longo Prazo (Cosméticos & Diário) | Conceitos PNG das 6 bolas (`Golden Hour Pelada`) + spec `B4.0–B4.5` + prompt | Fix altitude em checkpoint, loja `GEAR`/`BOOSTS`, bolas/rastros permanentes, Desafio Diário (seed + modificador + share) | **Arte em aprovação + pronta p/ especificar** |
 | **Onda 5** | Identidade Visual Completa & Pré-Portais | Assets PNG finais por capítulo, capas/screenshots para portais | Integração da arte por capítulo, linha de morte pulsante, ajustes de iframe desktop e `npm run package` | Aguardando direção de arte + Onda 4 |
 
 ---
@@ -229,11 +229,44 @@ Decisão confirmada pelo usuário: **pipeline híbrido**:
 ---
 
 ### Onda 4 — Retenção de Longo Prazo (Cosméticos & Desafio Diário)
-- **Loja em 2 abas:** `GEAR` (desbloqueios permanentes — sink principal) vs `BOOSTS` (consumíveis atuais).
-- **Coleção cosmética permanente:** bolas estilizadas (ex.: Classic, Street Beat, Gold, Fire, Cosmic, Retro 70s, Neon), rastros e efeitos de Perfect.
-- **Desafio Diário (N15):** run com seed fixa do dia + 1 modificador (ex.: *Low Gravity*, *Glass World*, *Double Goals*, *Mega Clutch*), placar diário local e resumo copiável/compartilhável.
+**Versão alvo:** `0.13.0-dev` (empacotamento `0.13.0-mvp1`; label `W4 · 0.13.0-mvp1 · <sha>`).
+**Primeira onda com assets PNG híbridos** (após aprovação do usuário do concept sheet de bolas `Golden Hour Pelada` produzido pelo Antigravity!).
 
-*Divisão:* Antigravity gera **assets PNG híbridos** das bolas/ícones/badges (seguindo a direção de arte aprovada!) + spec do Diário → OpenCode integra assets, lógica, save versionado aditivo e testes.
+#### Escopo planejado (Blocos `B4.0–B4.5`)
+- **B4.0 — Higiene rápida pós-Onda 3:**
+  - Missões de altitude (`reach_200m`, `reach_400m`, `reach_750m`) passam a medir **ganho dentro da run** (`meters - startOffset`), evitando conclusão instantânea ao nascer em checkpoint `C2`/`C3`. *(Manter `[TESTE]` para recalibrar distâncias se parecerem fáceis no playtest.)*
+  - `"Score 1 Goal"` padronizada como `mode: 'run'` (funcionalmente igual a `total` para 1 gol, mais limpo ao lado de `"Score 3 Goals total"`).
+- **B4.1 — Loja em 2 abas (`GEAR` vs `BOOSTS`):**
+  - `BOOSTS`: os 4 consumíveis atuais (`SAFETY NET`, `MAGNET`, `POWER KICK`, `STREAK SAVER`) e loadout de 3 slots.
+  - `GEAR`: **sink permanente de moedas** — coleção de **7 bolas** (`CLASSIC` procedural grátis + 6 PNGs aprovados abaixo) e **5 rastros procedurais**:
+    - Bolas (`public/assets/balls/*.png`, `192×192` RGBA transparente, ~319 KB total):
+      - `classic` — `CLASSIC` (`0`, procedural atual)
+      - `street_beat` — `STREET BEAT` (`200`, `./assets/balls/street_beat.png`)
+      - `golden_sunset` — `GOLDEN SUNSET` (`350`, `./assets/balls/golden_sunset.png`)
+      - `fireball` — `FIREBALL` (`500`, `./assets/balls/fireball.png`)
+      - `retro_70s` — `RETRO 70S` (`650`, `./assets/balls/retro_70s.png`)
+      - `cosmic_orb` — `COSMIC ORB` (`900`, `./assets/balls/cosmic_orb.png`)
+      - `legend_gold` — `LEGEND GOLD` (`1500`, `./assets/balls/legend_gold.png`)
+    - Rastros procedurais (`[CONFIRMAR]` nomes/preços):
+      - `classic` — `CLASSIC` (`0`)
+      - `chalk` — `CHALK DUST` (`150`)
+      - `sparks` — `SPARKS` (`300`)
+      - `sunset` — `SUNSET RIBBON` (`450`)
+      - `stardust` — `STARDUST` (`700`)
+  - Comprar desbloqueia para sempre; equipar aplica imediatamente no `TitleScene` e na `PlayScene`. Badge `!` do `SHOP` no `GAME OVER` considera o menor item comprável ainda não possuído (entre consumíveis ou `GEAR`).
+- **B4.2 — Integração híbrida das 6 bolas PNG (`Golden Hour Pelada`):**
+  - Assets já exportados e aprovados em `public/assets/balls/` (caminhos **relativos** `./assets/balls/<id>.png` — compatível com GitHub Pages e ZIP de portais!).
+  - `src/ui/ball.ts`: manter a bola procedural (`classic`) e suportar textura PNG carregada no boot/preload (com fallback seguro para `classic` se falhar), **mantendo rotação livre**, `touchMark`, `Fever` e `contentAnchor`.
+- **B4.3 — Desafio Diário (`N15`):**
+  - Novo módulo puro `src/core/daily.ts` (seed determinística baseada em `YYYY-MM-DD`, zero backend!).
+  - **5 modificadores rotativos**: `LOW GRAVITY` (gravidade ×0,8), `GLASS WORLD` (maior peso de breakables/vaults), `DOUBLE GOALS` (gols mais frequentes), `MEGA CLUTCH` (CLUTCH ×3 moedas), `TURBO FALLS` (queda mais rápida desde o início).
+  - Botão compacto `DAILY` no `TitleScene` mostrando o modificador do dia + melhor score local do dia + botão `COPY SCORE` (`"Keepie-Uppie Daily 2026-12-18 · 640 m · GLASS WORLD"`).
+- **B4.4 — Save aditivo (`SaveV1`):**
+  - Adicionar `unlockedBalls`, `equippedBall`, `unlockedTrails`, `equippedTrail` e `dailyBest` (`{ date, meters, modifierId }`), todos sanitizados com defaults seguros (saves antigos `0.12.x` seguem 100% válidos).
+- **B4.5 — Versão, testes, smoke, verificação visual, release note e push:**
+  - `package.json` / `package-lock.json` → `0.13.0-dev`; `src/game/build-info.ts` → `W4` / `0.13.0-mvp1`.
+  - Testes unitários em `tests/cosmetics.test.ts`, `tests/daily.test.ts`, `tests/missions.test.ts` (ganho relativo) e `tests/storage.test.ts`.
+  - Smoke E2E atualizado e verde + verificação de `npm run package` (caminhos relativos e tamanho total leve).
 
 ---
 

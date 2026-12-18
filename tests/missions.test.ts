@@ -6,6 +6,7 @@ import {
   emptyMissionCounters,
   evaluateMissions,
   isMissionId,
+  metersGained,
   missionById,
   newlyCompletedMissions,
   rankForXp,
@@ -70,7 +71,7 @@ describe('pool de missões', () => {
       ['volleys_2_run', 'Land 2 Volleys in one run', 'run', 'volleys', 2, 45],
       ['bank_shots_3_total', 'Land 3 Bank Shots total', 'total', 'bankShots', 3, 35],
       ['shatters_4_run', 'Shatter 4 Breakables in one run', 'run', 'shatters', 4, 40],
-      ['goals_1_total', 'Score 1 Goal', 'total', 'goals', 1, 45],
+      ['goals_1_total', 'Score 1 Goal', 'run', 'goals', 1, 45],
       ['goals_3_total', 'Score 3 Goals total', 'total', 'goals', 3, 80],
       ['coins_40_run', 'Collect 40 coins in one run', 'run', 'coins', 40, 45],
     ] as const
@@ -195,12 +196,24 @@ describe('avaliação ao vivo por métrica', () => {
     })
   })
 
-  it('breakables e goals (Score 1 Goal é total)', () => {
+  it('breakables e goals (Score 1 Goal é run; Score 3 Goals total)', () => {
     expect(evaluateOne('shatters_4_run', counters({ shatters: 3 })).completed).toBe(false)
     expect(evaluateOne('shatters_4_run', counters({ shatters: 4 })).completed).toBe(true)
 
     expect(evaluateOne('goals_1_total', counters({ goals: 1 }), 0)).toMatchObject({
+      mode: 'run',
       progress: 1,
+      completed: true,
+    })
+    // Missão `run` ignora progresso persistente do slot.
+    expect(evaluateOne('goals_1_total', counters({ goals: 0 }), 5)).toMatchObject({
+      progress: 0,
+      baseProgress: 0,
+      completed: false,
+    })
+    expect(evaluateOne('goals_1_total', counters({ goals: 1 }), 5)).toMatchObject({
+      progress: 1,
+      baseProgress: 0,
       completed: true,
     })
     expect(evaluateOne('goals_3_total', counters({ goals: 2 }), 0)).toMatchObject({
@@ -209,6 +222,52 @@ describe('avaliação ao vivo por métrica', () => {
       completed: false,
     })
     expect(evaluateOne('goals_3_total', counters({ goals: 2 }), 1).completed).toBe(true)
+  })
+
+  it('altitude mede o ganho na run e não completa ao nascer em checkpoint', () => {
+    expect(metersGained(300 + 150, 300)).toBe(150)
+    expect(metersGained(300, 300)).toBe(0)
+    expect(metersGained(600, 600)).toBe(0)
+    expect(metersGained(200, 600)).toBe(0)
+    expect(metersGained(Number.NaN, 300)).toBe(0)
+    expect(metersGained(400, Number.NaN)).toBe(400)
+    expect(metersGained(400, -100)).toBe(500)
+
+    // Início em C2/C3 (offset 300/600): ganho 0 não conclui reach_200m.
+    expect(evaluateOne('reach_200m', counters({ meters: metersGained(300, 300) }))).toMatchObject({
+      progress: 0,
+      completed: false,
+    })
+    expect(evaluateOne('reach_200m', counters({ meters: metersGained(600, 600) }))).toMatchObject({
+      progress: 0,
+      completed: false,
+    })
+    expect(evaluateOne('reach_400m', counters({ meters: metersGained(600, 600) }))).toMatchObject({
+      progress: 0,
+      completed: false,
+    })
+    expect(evaluateOne('reach_750m', counters({ meters: metersGained(600, 600) }))).toMatchObject({
+      progress: 0,
+      completed: false,
+    })
+
+    // Ganho parcial no meio da run e conclusão quando o ganho atinge o alvo.
+    expect(evaluateOne('reach_200m', counters({ meters: metersGained(450, 300) }))).toMatchObject(
+      { progress: 150, completed: false },
+    )
+    expect(evaluateOne('reach_200m', counters({ meters: metersGained(500, 300) }))).toMatchObject(
+      { progress: 200, completed: true },
+    )
+    expect(evaluateOne('reach_750m', counters({ meters: metersGained(600 + 750, 600) }))).toMatchObject(
+      { progress: 750, completed: true },
+    )
+
+    // Com o contador relativo correto, evaluateMissions não completa no início.
+    const atCheckpoint = evaluateMissions(
+      [{ id: 'reach_400m', progress: 0 }],
+      counters({ meters: metersGained(600, 600) }),
+    )
+    expect(atCheckpoint[0]?.completed).toBe(false)
   })
 
   it('moedas', () => {

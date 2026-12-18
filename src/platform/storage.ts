@@ -7,6 +7,15 @@ import {
 } from '../core/consumables'
 import type { Medal } from '../core/chapters'
 import {
+  DEFAULT_BALL_ID,
+  DEFAULT_TRAIL_ID,
+  sanitizeEquippedBall,
+  sanitizeEquippedTrail,
+  sanitizeUnlockedBalls,
+  sanitizeUnlockedTrails,
+} from '../core/cosmetics'
+import { isValidDateKey, isKnownModifierId, type DailyBest } from '../core/daily'
+import {
   createMissionsSave,
   sanitizeMissionsSave,
   type MissionsSave,
@@ -39,9 +48,19 @@ export interface SaveV1 {
   missions: MissionsSave
   /** Capítulo inicial escolhido (1..6). Ausente = C1 na próxima run. */
   startChapter?: number
+  /** Bolas desbloqueadas permanentemente; sempre contém `classic`. */
+  unlockedBalls: string[]
+  /** Bola equipada; precisa estar em `unlockedBalls`. */
+  equippedBall: string
+  /** Rastros desbloqueados permanentemente; sempre contém `classic`. */
+  unlockedTrails: string[]
+  /** Rastro equipado; precisa estar em `unlockedTrails`. */
+  equippedTrail: string
+  /** Melhor score local do Desafio Diário (Onda 4), ou `null` se nunca jogou. */
+  dailyBest: DailyBest | null
 }
 
-/** Save novo, com inventário, loadout e missões próprios (sem objetos compartilhados). */
+/** Save novo, com inventário, loadout, missões e cosméticos próprios (sem objetos compartilhados). */
 export function createDefaultSave(): SaveV1 {
   return {
     version: SAVE_VERSION,
@@ -52,6 +71,11 @@ export function createDefaultSave(): SaveV1 {
     loadout: [],
     chapters: {},
     missions: createMissionsSave(),
+    unlockedBalls: sanitizeUnlockedBalls([]),
+    equippedBall: DEFAULT_BALL_ID,
+    unlockedTrails: sanitizeUnlockedTrails([]),
+    equippedTrail: DEFAULT_TRAIL_ID,
+    dailyBest: null,
   }
 }
 
@@ -119,16 +143,38 @@ function sanitizeStartChapter(raw: unknown): number | undefined {
 }
 
 /**
+ * `dailyBest` válido exige data `YYYY-MM-DD` de calendário, metros finitos
+ * >= 0 (arredondados para inteiro, teto de 100 km como os demais metros) e
+ * modificador conhecido. Qualquer campo inválido invalida o objeto inteiro.
+ */
+function sanitizeDailyBest(raw: unknown): DailyBest | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const entry = raw as Record<string, unknown>
+  if (!isValidDateKey(entry.date)) return null
+  if (typeof entry.meters !== 'number' || !Number.isFinite(entry.meters)) return null
+  if (entry.meters < 0) return null
+  if (!isKnownModifierId(entry.modifierId)) return null
+  return {
+    date: entry.date,
+    meters: Math.min(100_000, Math.round(entry.meters)),
+    modifierId: entry.modifierId,
+  }
+}
+
+/**
  * Aceita qualquer coisa vinda do storage e devolve um save válido.
  * Save desconhecido/corrompido não derruba o jogo: começa do zero.
- * Saves da 0.2.0 (sem inventário/loja), da 0.11.1 (sem capítulos) e da
- * 0.12.2 (sem missões/startChapter) viram um save com os campos aditivos
- * novos nos defaults seguros, sem perder os campos existentes.
+ * Saves da 0.2.0 (sem inventário/loja), da 0.11.1 (sem capítulos), da
+ * 0.12.2 (sem missões/startChapter) e da 0.12.x (sem cosméticos/dailyBest)
+ * viram um save com os campos aditivos novos nos defaults seguros, sem perder
+ * os campos existentes.
  */
 export function sanitizeSave(raw: unknown): SaveV1 {
   if (!raw || typeof raw !== 'object') return createDefaultSave()
   const obj = raw as Record<string, unknown>
   const inventory = sanitizeInventory(obj.inventory)
+  const unlockedBalls = sanitizeUnlockedBalls(obj.unlockedBalls)
+  const unlockedTrails = sanitizeUnlockedTrails(obj.unlockedTrails)
   const save: SaveV1 = {
     version: SAVE_VERSION,
     bestMeters: clampNumber(obj.bestMeters, 0, 100_000, 0),
@@ -138,6 +184,11 @@ export function sanitizeSave(raw: unknown): SaveV1 {
     loadout: sanitizeLoadout(obj.loadout, inventory),
     chapters: sanitizeChapters(obj.chapters),
     missions: sanitizeMissionsSave(obj.missions),
+    unlockedBalls,
+    equippedBall: sanitizeEquippedBall(obj.equippedBall, unlockedBalls),
+    unlockedTrails,
+    equippedTrail: sanitizeEquippedTrail(obj.equippedTrail, unlockedTrails),
+    dailyBest: sanitizeDailyBest(obj.dailyBest),
   }
   const startChapter = sanitizeStartChapter(obj.startChapter)
   if (startChapter !== undefined) save.startChapter = startChapter

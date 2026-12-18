@@ -79,6 +79,22 @@ describe('SaveStore', () => {
     await expect(store.save(DEFAULT_SAVE)).resolves.toBeUndefined()
   })
 
+  it('faz roundtrip de cosméticos e dailyBest', async () => {
+    const storage = new MemoryStorage()
+    const store = new SaveStore(storage)
+    const save: SaveV1 = {
+      ...createDefaultSave(),
+      totalCoins: 250,
+      unlockedBalls: ['classic', 'golden_sunset'],
+      equippedBall: 'golden_sunset',
+      unlockedTrails: ['classic', 'sparks'],
+      equippedTrail: 'sparks',
+      dailyBest: { date: '2026-12-18', meters: 640, modifierId: 'glass_world' },
+    }
+    await store.save(save)
+    expect(await store.load()).toEqual(save)
+  })
+
   it('faz roundtrip de missões e startChapter', async () => {
     const storage = new MemoryStorage()
     const store = new SaveStore(storage)
@@ -102,6 +118,133 @@ describe('SaveStore', () => {
 })
 
 describe('sanitizeSave', () => {
+  it('defaults dos cosméticos e dailyBest em save novo', () => {
+    const save = createDefaultSave()
+    expect(save.unlockedBalls).toEqual(['classic'])
+    expect(save.equippedBall).toBe('classic')
+    expect(save.unlockedTrails).toEqual(['classic'])
+    expect(save.equippedTrail).toBe('classic')
+    expect(save.dailyBest).toBeNull()
+    expect(DEFAULT_SAVE.unlockedBalls).toEqual(['classic'])
+    expect(DEFAULT_SAVE.dailyBest).toBeNull()
+  })
+
+  it('save 0.12.x sem cosméticos/dailyBest migra sem perder o resto', () => {
+    const save = sanitizeSave({
+      version: 1,
+      bestMeters: 820,
+      totalCoins: 140,
+      muted: true,
+      inventory: { net: 1, magnet: 0, chutao: 1, streak: 0 },
+      loadout: ['net', 'chutao'],
+      chapters: { '2': { bestMeters: 320, medal: 'silver' } },
+      missions: {
+        active: [
+          { id: 'clutch_5_total', progress: 3 },
+          { id: 'reach_200m', progress: 0 },
+          { id: 'goals_3_total', progress: 2 },
+        ],
+        completedCount: 4,
+        rankXp: 230,
+        nextSeed: 4242,
+      },
+      startChapter: 2,
+    })
+    expect(save.unlockedBalls).toEqual(['classic'])
+    expect(save.equippedBall).toBe('classic')
+    expect(save.unlockedTrails).toEqual(['classic'])
+    expect(save.equippedTrail).toBe('classic')
+    expect(save.dailyBest).toBeNull()
+    expect(save.chapters).toEqual({ '2': { bestMeters: 320, medal: 'silver' } })
+    expect(save.missions.rankXp).toBe(230)
+    expect(save.startChapter).toBe(2)
+    expect(save.totalCoins).toBe(140)
+  })
+
+  it('sanitiza inválidos/duplicados em unlocked e clampa equipados não desbloqueados', () => {
+    const save = sanitizeSave({
+      unlockedBalls: ['legend_gold', 'bogus', 'legend_gold', 'classic', 42],
+      equippedBall: 'fireball',
+      unlockedTrails: ['chalk', 'chalk', 'street_beat', 'classic'],
+      equippedTrail: 'chalk',
+    })
+    expect(save.unlockedBalls).toEqual(['classic', 'legend_gold'])
+    expect(save.equippedBall).toBe('classic')
+    expect(save.unlockedTrails).toEqual(['classic', 'chalk'])
+    expect(save.equippedTrail).toBe('chalk')
+
+    const equipValid = sanitizeSave({
+      unlockedBalls: ['classic', 'fireball'],
+      equippedBall: 'fireball',
+      unlockedTrails: ['classic', 'chalk'],
+      equippedTrail: 'chalk',
+    })
+    expect(equipValid.equippedBall).toBe('fireball')
+    expect(equipValid.equippedTrail).toBe('chalk')
+
+    const corruptLists = sanitizeSave({
+      unlockedBalls: 'classic',
+      equippedBall: 'fireball',
+      unlockedTrails: { 0: 'chalk' },
+      equippedTrail: 'chalk',
+    })
+    expect(corruptLists.unlockedBalls).toEqual(['classic'])
+    expect(corruptLists.equippedBall).toBe('classic')
+    expect(corruptLists.unlockedTrails).toEqual(['classic'])
+    expect(corruptLists.equippedTrail).toBe('classic')
+  })
+
+  it('não compartilha listas de cosméticos entre saves', () => {
+    const first = createDefaultSave()
+    const second = createDefaultSave()
+    first.unlockedBalls.push('legend_gold')
+    first.unlockedTrails.push('stardust')
+    expect(second.unlockedBalls).toEqual(['classic'])
+    expect(second.unlockedTrails).toEqual(['classic'])
+    expect(DEFAULT_SAVE.unlockedBalls).toEqual(['classic'])
+    expect(DEFAULT_SAVE.unlockedTrails).toEqual(['classic'])
+  })
+
+  it('aceita dailyBest válido e arredonda metros', () => {
+    expect(
+      sanitizeSave({
+        dailyBest: { date: '2026-12-18', meters: 640.4, modifierId: 'glass_world' },
+      }).dailyBest,
+    ).toEqual({ date: '2026-12-18', meters: 640, modifierId: 'glass_world' })
+    expect(
+      sanitizeSave({
+        dailyBest: { date: '2024-02-29', meters: 0, modifierId: 'low_gravity' },
+      }).dailyBest,
+    ).toEqual({ date: '2024-02-29', meters: 0, modifierId: 'low_gravity' })
+    expect(
+      sanitizeSave({
+        dailyBest: { date: '2026-12-18', meters: 999_999, modifierId: 'turbo_falls' },
+      }).dailyBest,
+    ).toEqual({ date: '2026-12-18', meters: 100_000, modifierId: 'turbo_falls' })
+  })
+
+  it('rejeita dailyBest inválido, parcial ou com lixo', () => {
+    const invalidEntries: unknown[] = [
+      null,
+      undefined,
+      'x',
+      123,
+      [],
+      { date: '2026-02-30', meters: 100, modifierId: 'low_gravity' },
+      { date: '2026-12-18', meters: -1, modifierId: 'low_gravity' },
+      { date: '2026-12-18', meters: Number.NaN, modifierId: 'low_gravity' },
+      { date: '2026-12-18', meters: Infinity, modifierId: 'low_gravity' },
+      { date: '2026-12-18', meters: '640', modifierId: 'low_gravity' },
+      { date: '2026-12-18', meters: 640, modifierId: 'nope' },
+      { date: '2026-12-18', meters: 640 },
+      { date: '2026-12-18', modifierId: 'low_gravity' },
+      { meters: 640, modifierId: 'low_gravity' },
+    ]
+    for (const dailyBest of invalidEntries) {
+      expect(sanitizeSave({ dailyBest }).dailyBest).toBeNull()
+    }
+  })
+
   it('limita números inválidos e negativos', () => {
     const save = sanitizeSave({ bestMeters: -50, totalCoins: Number.NaN })
     expect(save.bestMeters).toBe(0)

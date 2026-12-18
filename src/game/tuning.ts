@@ -640,6 +640,117 @@ export const TUNING = {
       shopWidth: 180,
       shopHeight: 50,
       badgeRadius: 12,
+      /** Botão COPY SCORE do GAME OVER em run diária (abaixo do SHOP). */
+      copyScoreY: 1002,
+      copyScoreWidth: 248,
+      copyScoreHeight: 40,
+    },
+  },
+
+  /**
+   * Desafio Diário (Onda 4 / B4.3): parâmetros visuais e ajustes de spawner
+   * que não são multiplicadores puros de core/daily.
+   */
+  daily: {
+    /** Banner discreto do modificador no HUD (u de mundo, canto superior esquerdo). */
+    bannerY: 116,
+    bannerAlpha: 0.92,
+    bannerFadeMs: 260,
+    /** Teto de queda inicial do TURBO FALLS (u/s) já em 0 m. [TESTE] */
+    turboFallSpeedLimit: 1050,
+    /**
+     * GLASS WORLD: chance de converter um obstáculo comum em breakable e
+     * chance de a variante breakable (inclusive convertida) ser vault; o peso
+     * efetivo de breakables/vaults fica bem acima do normal. [TESTE]
+     */
+    glassWorldConvertChance: 0.65,
+    glassWorldVaultChance: 0.4,
+    /** Card compacto DAILY no Title (razão da altura e dimensões). */
+    titleCard: {
+      yRatio: 0.618,
+      width: 344,
+      height: 68,
+      radius: 12,
+    },
+  },
+
+  /** Loja em abas BOOSTS/GEAR (Onda 4 / B4.1). */
+  shop: {
+    titleY: 70,
+    balanceY: 116,
+    tabsY: 156,
+    tabWidth: 210,
+    tabHeight: 32,
+    tabGap: 12,
+    boostsSubtitleY: 186,
+    boostsRuleY: 202,
+    gearSubY: 186,
+    gearSubWidth: 150,
+    gearSubHeight: 28,
+    gearSubGap: 12,
+    gearMarginX: 28,
+    gearGridTop: 214,
+    gearCardWidth: 236,
+    gearCardHeight: 152,
+    gearCardGapX: 12,
+    gearCardGapY: 10,
+    gearHintY: 886,
+    gearPreviewTile: 80,
+    gearPreviewRadius: 27,
+    gearButtonWidth: 132,
+    gearButtonHeight: 34,
+  },
+
+  /**
+   * Rastros cosméticos (Onda 4 / B4.2): parâmetros visuais dos fantasmas.
+   * Cores por estilo ficam em ui/trail.ts; escalas/durações/alpha aqui.
+   */
+  trail: {
+    ghostCount: 6,
+    ghostRadiusFactor: 0.75,
+    spawnMinSpeed: 900,
+    spawnIntervalMs: 45,
+    fever: {
+      radiusFactor: 1,
+      alpha: 0.26,
+      startScale: 0.95,
+      endScale: 0.4,
+      durationMs: 260,
+    },
+    classic: {
+      radiusFactor: 1,
+      alpha: 0.16,
+      startScale: 0.9,
+      endScale: 0.45,
+      durationMs: 220,
+    },
+    chalk: {
+      radiusFactor: 1.05,
+      alpha: 0.34,
+      startScale: 0.7,
+      endScale: 1.25,
+      durationMs: 360,
+    },
+    sparks: {
+      radiusFactor: 0.45,
+      alpha: 0.9,
+      startScale: 1,
+      endScale: 0.15,
+      durationMs: 170,
+    },
+    sunset: {
+      radiusFactor: 1.15,
+      alpha: 0.26,
+      startScale: 0.95,
+      endScale: 0.55,
+      durationMs: 340,
+    },
+    stardust: {
+      radiusFactor: 0.4,
+      alpha: 0.85,
+      startScale: 1,
+      endScale: 0.2,
+      durationMs: 420,
     },
   },
 

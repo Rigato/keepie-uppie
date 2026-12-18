@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { normalizeAngle } from '../core/ball-spin'
 import { CHAPTERS, unlockedStartChapters } from '../core/chapters'
+import { dailyInfoForDate } from '../core/daily'
 import { rankForXp } from '../core/missions'
 import { audio } from '../fx/audio'
 import { BUILD_LABEL } from '../game/build-info'
@@ -9,12 +10,17 @@ import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 import type { PlatformService } from '../platform/types'
 import { formatMeters, type SaveStore, type SaveV1 } from '../platform/storage'
-import { createBallView, type BallView } from '../ui/ball'
+import { createBallView, preloadBallAssets, type BallView } from '../ui/ball'
 import { Parallax } from '../ui/parallax'
 
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot')
+  }
+
+  /** Pré-carrega os PNGs das bolas cosméticas (caminhos relativos, sem bloquear o boot). */
+  preload(): void {
+    preloadBallAssets(this)
   }
 
   create(): void {
@@ -56,7 +62,7 @@ export class TitleScene extends Phaser.Scene {
     this.parallax.update(0, this.time.now)
 
     this.add.circle(width / 2, height * 0.24, 132, PALETTE.accent, 0.08)
-    this.ballArt = createBallView(this, 58)
+    this.ballArt = createBallView(this, 58, save.equippedBall)
     this.ballArt.setPosition(width / 2, height * 0.24)
 
     this.add
@@ -87,6 +93,54 @@ export class TitleScene extends Phaser.Scene {
       })
       .setOrigin(0.5)
       .setLetterSpacing(5)
+
+    // Desafio Diário (B4.3): card compacto com o modificador de hoje e o
+    // melhor score local do mesmo dia. Clicar inicia a run diária em 0 m.
+    const daily = dailyInfoForDate()
+    const dailyCard = TUNING.daily.titleCard
+    const dailyBest = save.dailyBest
+    const dailyBestLabel =
+      dailyBest && dailyBest.date === daily.dateKey
+        ? `BEST ${formatMeters(dailyBest.meters)}`
+        : 'BEST —'
+    const dailyCardY = height * dailyCard.yRatio
+    const dailyLeft = width / 2 - dailyCard.width / 2
+    const dailyTop = dailyCardY - dailyCard.height / 2
+    const dailyBg = this.add.graphics()
+    dailyBg.fillStyle(PALETTE.bgSoft, 0.72)
+    dailyBg.fillRoundedRect(dailyLeft, dailyTop, dailyCard.width, dailyCard.height, dailyCard.radius)
+    dailyBg.lineStyle(2, PALETTE.accent, 0.55)
+    dailyBg.strokeRoundedRect(dailyLeft, dailyTop, dailyCard.width, dailyCard.height, dailyCard.radius)
+    this.add
+      .text(dailyLeft + 20, dailyTop + 14, 'DAILY', {
+        fontFamily: FONT_SANS,
+        fontSize: '16px',
+        color: CSS_PALETTE.accent,
+        fontStyle: 'bold',
+      })
+      .setLetterSpacing(2)
+    this.add
+      .text(dailyLeft + 20, dailyTop + 40, daily.modifier.label, {
+        fontFamily: FONT_SANS,
+        fontSize: '12px',
+        color: CSS_PALETTE.ink,
+        fontStyle: 'bold',
+      })
+      .setLetterSpacing(1.5)
+    this.add
+      .text(dailyLeft + dailyCard.width - 20, dailyCardY, dailyBestLabel, {
+        fontFamily: FONT_MONO,
+        fontSize: '13px',
+        color: CSS_PALETTE.ball,
+        fontStyle: 'bold',
+      })
+      .setOrigin(1, 0.5)
+      .setLetterSpacing(1)
+    const dailyZone = this.add
+      .zone(width / 2, dailyCardY, dailyCard.width, dailyCard.height)
+      .setOrigin(0.5)
+      .setInteractive({ useHandCursor: true })
+    dailyZone.on('pointerdown', () => this.startDailyRun())
 
     const tap = this.add
       .text(width / 2, height * 0.74, 'TAP TO PLAY', {
@@ -341,13 +395,32 @@ export class TitleScene extends Phaser.Scene {
     this.starting = true
     void audio.unlock()
     audio.play('ui')
-    this.scene.start('Play')
+    // Objeto explícito: o Phaser mantém `settings.data` antigo se `data` for
+    // omitido, e a run normal herdaria o payload `daily` da última run diária.
+    this.scene.start('Play', {})
+  }
+
+  /** Inicia o Desafio Diário: sempre 0 m, seed e modificador determinísticos do dia. */
+  private startDailyRun(): void {
+    if (this.starting || this.time.now < this.inputLockUntil) return
+    this.starting = true
+    void audio.unlock()
+    audio.play('ui')
+    const daily = dailyInfoForDate()
+    this.scene.start('Play', {
+      daily: {
+        dateKey: daily.dateKey,
+        seed: daily.seed,
+        modifierId: daily.modifier.id,
+      },
+    })
   }
 
   private openShop(): void {
     if (this.starting || this.time.now < this.inputLockUntil) return
     audio.play('ui')
-    this.scene.start('Shop')
+    // `{}` explícito limpa o data antigo do Phaser: a loja sempre abre em BOOSTS.
+    this.scene.start('Shop', {})
   }
 
   /** Persiste o capítulo inicial escolhido no título (sem iniciar a run). */

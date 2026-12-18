@@ -33,6 +33,9 @@ export type MissionMetric =
   | 'coins'
 
 const MISSION_DEFS = [
+  // [TESTE] Missões de altitude medem o GANHO na run (`meters - startOffset`),
+  // não a altitude absoluta — ver `metersGained`. Recalibrar distâncias se
+  // parecerem fáceis no playtest depois dos checkpoints C1–C3.
   {
     id: 'reach_200m',
     title: 'Reach 200 m in one run',
@@ -130,10 +133,11 @@ const MISSION_DEFS = [
     reward: 40,
   },
   {
-    // Texto não diz "in one run": acumula entre runs como as demais 'total'.
+    // B4.0: padronizada como `run` (ao lado de "Score 3 Goals total").
+    // O id `goals_1_total` é mantido para compatibilidade com saves existentes.
     id: 'goals_1_total',
     title: 'Score 1 Goal',
-    mode: 'total',
+    mode: 'run',
     metric: 'goals',
     target: 1,
     reward: 45,
@@ -208,6 +212,7 @@ export interface MissionsSave {
 }
 
 export interface MissionCounters {
+  /** Altitude ganha na run (`metersGained(meters, startOffsetMeters)`). */
   meters: number
   perfects: number
   /** Maior streak atingido na run atual. */
@@ -218,6 +223,20 @@ export interface MissionCounters {
   shatters: number
   goals: number
   coins: number
+}
+
+/**
+ * Ganho de altitude dentro da run (B4.0): desconta o offset do checkpoint
+ * inicial para missões de altitude não concluírem ao nascer em C2/C3.
+ * Valores não finitos/negativos são tratados como 0.
+ */
+export function metersGained(meters: number, startOffsetMeters: number): number {
+  const current = typeof meters === 'number' && Number.isFinite(meters) ? meters : 0
+  const start =
+    typeof startOffsetMeters === 'number' && Number.isFinite(startOffsetMeters)
+      ? startOffsetMeters
+      : 0
+  return Math.max(0, current - start)
 }
 
 /** Contadores zerados para o início de uma run (sempre um objeto novo). */

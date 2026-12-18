@@ -192,7 +192,7 @@ function consoleErrorsHeader(count) {
   return count === 0 ? 'Erros de console (0)' : `Erros de console (${count})`
 }
 
-async function printSummary(url, consoleErrors) {
+async function printSummary(url, consoleErrors, assetErrors = []) {
   console.log('')
   console.log(`Keepie-Uppie smoke · ${url}`)
   console.log(`Chromium: ${CHROME_PATH} · viewport ${VIEWPORT.width}x${VIEWPORT.height} @${DEVICE_SCALE_FACTOR}x`)
@@ -208,8 +208,15 @@ async function printSummary(url, consoleErrors) {
   for (const error of consoleErrors) {
     console.log(`  - ${error}`)
   }
+  if (assetErrors.length > 0) {
+    console.log(`Erros de asset/HTTP (${assetErrors.length})`)
+    for (const error of assetErrors) console.log(`  - ${error}`)
+  }
 
-  const failed = results.filter((r) => r.status === 'FAIL').length + (consoleErrors.length > 0 ? 1 : 0)
+  const failed =
+    results.filter((r) => r.status === 'FAIL').length +
+    (consoleErrors.length > 0 ? 1 : 0) +
+    (assetErrors.length > 0 ? 1 : 0)
   const passed = results.filter((r) => r.status === 'PASS').length
   const ok = failed === 0 && results.every((r) => r.status !== 'SKIP')
 
@@ -221,6 +228,7 @@ async function printSummary(url, consoleErrors) {
 async function main() {
   const url = buildUrl()
   const consoleErrors = []
+  const assetErrors = []
 
   if (!existsSync(CHROME_PATH)) {
     console.error(
@@ -251,6 +259,19 @@ async function main() {
     page.on('pageerror', (error) => {
       consoleErrors.push(`pageerror: ${error.stack || error.message}`)
     })
+    page.on('response', (response) => {
+      if (response.status() >= 400) {
+        assetErrors.push(`HTTP ${response.status()} ${response.url()}`)
+      }
+    })
+    page.on('requestfailed', (request) => {
+      const requestUrl = request.url()
+      if (!/^https?:/i.test(requestUrl)) return
+      const failure = request.failure()
+      assetErrors.push(
+        `requestfailed ${requestUrl}${failure?.errorText ? ` (${failure.errorText})` : ''}`,
+      )
+    })
 
     let playState
 
@@ -271,10 +292,33 @@ async function main() {
         { timeout: TIMEOUT.boot, label: 'cena Title ativa' },
       )
 
-      return `canvas CSS ${boot.width}x${boot.height} · cena Title ativa`
+      const textures = await page.evaluate(() => {
+        const manager = window.keepie?.game?.textures
+        const ids = ['street_beat', 'golden_sunset', 'fireball', 'retro_70s', 'cosmic_orb', 'legend_gold']
+        if (!manager) return null
+        return ids.map((id) => {
+          const key = `keepie-ball-asset-${id}`
+          const exists = manager.exists(key)
+          const source = exists ? manager.get(key)?.getSourceImage?.() : null
+          return { id, exists, width: source?.width ?? 0, height: source?.height ?? 0 }
+        })
+      })
+      if (!textures) throw new Error('TextureManager indisponível no window.keepie.game')
+      const badTextures = textures.filter(
+        (entry) => !entry.exists || entry.width !== 192 || entry.height !== 192,
+      )
+      if (badTextures.length > 0) {
+        throw new Error(
+          `texturas PNG de bolas ausentes/inválidas: ${badTextures
+            .map((entry) => `${entry.id}(${entry.exists ? `${entry.width}x${entry.height}` : 'missing'})`)
+            .join(', ')}`,
+        )
+      }
+
+      return `canvas CSS ${boot.width}x${boot.height} · cena Title ativa · 6 PNGs de bolas 192×192 carregados`
     })
 
-    await runStep('Loja: BACK não reabre a loja', async () => {
+    await runStep('Loja: abas BOOSTS/GEAR e BACK não reabre a loja', async () => {
       // A loja volta ao título no release do BACK, que fica na mesma
       // coordenada do botão SHOP do título. Este passo é a regressão do bug.
       await sleep(400)
@@ -302,6 +346,51 @@ async function main() {
         { timeout: TIMEOUT.play, interval: 40, label: 'cena Shop ativa' },
       )
 
+      const boosts = await poll(
+        () =>
+          page.evaluate(() => {
+            const scene = window.keepie?.game?.scene?.getScene('Shop')
+            if (!scene || scene.scene?.isActive?.() !== true) return null
+            return scene.activeTab === 'boosts' && scene.cards?.size === 4
+              ? { tab: scene.activeTab, count: scene.cards.size }
+              : null
+          }),
+        { timeout: TIMEOUT.play, interval: 40, label: 'aba BOOSTS com 4 consumíveis' },
+      )
+
+      // Aba GEAR: 7 bolas na sub-aba BALLS e 5 rastros na sub-aba TRAILS.
+      const gearTab = toCss(381, 156)
+      await page.mouse.click(gearTab.x, gearTab.y)
+      const balls = await poll(
+        () =>
+          page.evaluate(() => {
+            const scene = window.keepie?.game?.scene?.getScene('Shop')
+            if (!scene || scene.scene?.isActive?.() !== true) return null
+            return scene.activeTab === 'gear' &&
+              scene.gearSubTab === 'balls' &&
+              scene.gearCards?.length === 7
+              ? { sub: scene.gearSubTab, count: scene.gearCards.length }
+              : null
+          }),
+        { timeout: TIMEOUT.play, interval: 40, label: 'GEAR/BALLS com 7 bolas' },
+      )
+
+      const trailsTab = toCss(351, 186)
+      await page.mouse.click(trailsTab.x, trailsTab.y)
+      const trails = await poll(
+        () =>
+          page.evaluate(() => {
+            const scene = window.keepie?.game?.scene?.getScene('Shop')
+            if (!scene || scene.scene?.isActive?.() !== true) return null
+            return scene.activeTab === 'gear' &&
+              scene.gearSubTab === 'trails' &&
+              scene.gearCards?.length === 5
+              ? { sub: scene.gearSubTab, count: scene.gearCards.length }
+              : null
+          }),
+        { timeout: TIMEOUT.play, interval: 40, label: 'GEAR/TRAILS com 5 rastros' },
+      )
+
       const backButton = toCss(270, 976)
       await page.mouse.click(backButton.x, backButton.y)
       await sleep(500)
@@ -318,7 +407,10 @@ async function main() {
           `esperava Title ativo e Shop inativo; recebi ${JSON.stringify(afterBack)}`,
         )
       }
-      return 'Shop → BACK → Title, sem reabrir a loja'
+      return (
+        `BOOSTS ${boosts.count} consumíveis → GEAR/BALLS ${balls.count} bolas → ` +
+        `GEAR/TRAILS ${trails.count} rastros → BACK → Title, sem reabrir a loja`
+      )
     })
 
     await runStep('Save: loadout de teste', async () => {
@@ -613,7 +705,9 @@ async function main() {
               scene.deathShopRect?.width === 0 &&
               scene.deathShopRect?.height === 0 &&
               scene.deathPlayAgainRect?.width === 0 &&
-              scene.deathPlayAgainRect?.height === 0
+              scene.deathPlayAgainRect?.height === 0 &&
+              scene.deathCopyRect?.width === 0 &&
+              scene.deathCopyRect?.height === 0
             return clean
               ? {
                   started: scene.started,
@@ -1370,15 +1464,18 @@ async function main() {
       )
     })
 
-    await runStep('Console sem erros', async () => {
+    await runStep('Console e assets sem erros', async () => {
       await sleep(TIMEOUT.settle)
       if (consoleErrors.length > 0) {
         throw new Error(`${consoleErrors.length} erro(s) de console/pageerror`)
       }
-      return 'nenhum pageerror ou console.error'
+      if (assetErrors.length > 0) {
+        throw new Error(`${assetErrors.length} erro(s) de asset/HTTP: ${assetErrors.join(' · ')}`)
+      }
+      return 'nenhum pageerror, console.error ou resposta HTTP >= 400 / requestfailed'
     })
 
-    const ok = await printSummary(url, consoleErrors)
+    const ok = await printSummary(url, consoleErrors, assetErrors)
 
     if (!ok) {
       try {
@@ -1396,7 +1493,7 @@ async function main() {
       status: 'FAIL',
       detail: error instanceof Error ? error.message : String(error),
     })
-    await printSummary(url, consoleErrors)
+    await printSummary(url, consoleErrors, assetErrors)
     if (page) {
       try {
         await page.screenshot({ path: SCREENSHOT_PATH, timeout: 5_000 })
