@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { interactiveStepAt } from '../src/core/chapters'
 import { buildCoinOffsets, type CoinPatternId } from '../src/core/coin-patterns'
-import { sampleAnchors, smoothstep } from '../src/core/math'
+import { sampleAnchors } from '../src/core/math'
 import { InteractiveSpawner, interactiveRect } from '../src/core/interactive-spawner'
 import { overlaps } from '../src/core/spawn-layout'
 import { TUNING } from '../src/game/tuning'
@@ -270,16 +271,33 @@ describe('InteractiveSpawner', () => {
     expect(count('pickupMagnet')).toBeGreaterThanOrEqual(count('pickupFeather'))
   })
 
-  it('passo dos interativos é suave (0/500/1000/2000 m)', () => {
-    const { startStepMeters, minStepMeters, stepAtMeters } = TUNING.interactive
-    const stepAt = (meters: number): number =>
-      startStepMeters +
-      (minStepMeters - startStepMeters) * smoothstep(0, stepAtMeters, meters)
-    expect(stepAt(0)).toBeCloseTo(70, 5)
-    expect(stepAt(500)).toBeCloseTo(57.2, 1)
-    expect(stepAt(1000)).toBeCloseTo(38.5, 1)
-    expect(stepAt(2000)).toBeCloseTo(36, 5)
-    expect(Math.abs(stepAt(599) - stepAt(601))).toBeLessThan(0.5)
+  it('passo dos interativos segue a curva unificada de interactiveStepAt', () => {
+    expect(interactiveStepAt(0)).toBeCloseTo(70, 5)
+    expect(interactiveStepAt(100)).toBeCloseTo(67.184, 3)
+    expect(interactiveStepAt(250)).toBeCloseTo(62, 5)
+    expect(interactiveStepAt(300)).toBeCloseTo(61.168, 3)
+    expect(interactiveStepAt(500)).toBeCloseTo(54, 5)
+    expect(interactiveStepAt(1000)).toBeCloseTo(44, 5)
+    expect(interactiveStepAt(1500)).toBeCloseTo(36, 5)
+    expect(interactiveStepAt(2000)).toBeCloseTo(34, 5)
+    // Sem degrau nas fronteiras de capítulo.
+    expect(Math.abs(interactiveStepAt(249) - interactiveStepAt(251))).toBeLessThan(0.1)
+    expect(Math.abs(interactiveStepAt(499) - interactiveStepAt(501))).toBeLessThan(0.1)
+    expect(Math.abs(interactiveStepAt(999) - interactiveStepAt(1001))).toBeLessThan(0.1)
+    expect(Math.abs(interactiveStepAt(1499) - interactiveStepAt(1501))).toBeLessThan(0.1)
+  })
+
+  it('o passo agendado pelo spawner coincide com interactiveStepAt', () => {
+    for (const meters of [0, 100, 300, 500, 1000, 1200, 1500, 2000]) {
+      const spawner = new InteractiveSpawner(9)
+      const internals = spawner as unknown as { nextAt: number }
+      internals.nextAt = meters
+      spawner.update({
+        cameraTop: -meters * TUNING.physics.pxPerMeter,
+        meters,
+      })
+      expect(internals.nextAt - meters).toBeCloseTo(interactiveStepAt(meters), 8)
+    }
   })
 
   it('a fatia de moedas cresce suavemente com a altitude', () => {

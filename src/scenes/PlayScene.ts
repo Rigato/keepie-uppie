@@ -68,11 +68,30 @@ import { Parallax } from '../ui/parallax'
 import { PowerupHud } from '../ui/powerup-hud'
 import { StaminaBar } from '../ui/stamina-bar'
 import { BACKDROP_BLEED } from '../ui/backdrop'
-import { themeAt, type ChapterTheme } from '../game/chapter-themes'
+import { isDarkScrim, themeAt, type ChapterTheme } from '../game/chapter-themes'
 import { ChapterHud } from '../ui/chapter-hud'
 import { ThemeBackdrop } from '../ui/theme-backdrop'
 
 type BallState = BallLike
+
+function toCss(color: number): string {
+  return `#${(color & 0xffffff).toString(16).padStart(6, '0')}`
+}
+
+function toCssRgba(color: number, alpha: number): string {
+  const r = (color >> 16) & 0xff
+  const g = (color >> 8) & 0xff
+  const b = color & 0xff
+  return `rgba(${r},${g},${b},${alpha})`
+}
+
+const POP_DARK_COLOR: Record<string, string> = {
+  [CSS_PALETTE.fever]: '#ffb05c',
+  [CSS_PALETTE.shield]: '#8fc7ff',
+  [CSS_PALETTE.sweet]: '#ff9ed6',
+  [CSS_PALETTE.feather]: '#8be0c8',
+  [CSS_PALETTE.ball]: '#ffd66b',
+}
 
 /**
  * F1 — core loop: chute, catraca, paredes, morte e retry.
@@ -86,11 +105,16 @@ export class PlayScene extends Phaser.Scene {
   private ballSpin: BallSpinState = createBallSpin()
   private hud!: Hud
   private grid!: Phaser.GameObjects.Graphics
+  private scrim!: Phaser.GameObjects.Graphics
   private themeBackdrop!: ThemeBackdrop
   private lastTheme: ChapterTheme | null = null
+  private themeSignature = ''
   private parallax!: Parallax
   private chapterHud!: ChapterHud
   private hint?: Phaser.GameObjects.Text
+  private pauseZone!: Phaser.GameObjects.Zone
+  private pauseIcon!: Phaser.GameObjects.Container
+  private buildLabel!: Phaser.GameObjects.Text
 
   private started = false
   private dead = false
@@ -265,6 +289,7 @@ export class PlayScene extends Phaser.Scene {
 
     this.themeBackdrop = new ThemeBackdrop(this, 0)
     this.lastTheme = themeAt(0)
+    this.themeSignature = ''
     this.themeBackdrop.update(this.lastTheme)
     this.grid = this.add.graphics().setDepth(1)
     this.parallax = new Parallax(this)
@@ -280,24 +305,9 @@ export class PlayScene extends Phaser.Scene {
     // Scrim do topo: obstáculos somem atrás do HUD em vez de competir com ele.
     // Fica abaixo da bola e do rastro para o ápice em `camera.maxTop` não
     // escurecer o que o jogador precisa ver (o HUD continua acima, no depth 100).
-    const scrim = this.add.graphics().setScrollFactor(0).setDepth(8)
-    // Faixa sólida acima de y=0: cobre o transbordo do fundo com a mesma cor
-    // do início do gradiente, sem deixar costura no topo.
-    scrim.fillStyle(PALETTE.bgSoft, 0.9)
-    scrim.fillRect(-BACKDROP_BLEED, -BACKDROP_BLEED, width + BACKDROP_BLEED * 2, BACKDROP_BLEED)
-    scrim.fillGradientStyle(
-      PALETTE.bgSoft,
-      PALETTE.bgSoft,
-      PALETTE.bgSoft,
-      PALETTE.bgSoft,
-      0.9,
-      0.9,
-      0,
-      0,
-    )
-    // Só a largura transborda, cobrindo as bordas; a altura e o fade ficam
-    // dentro do campo, exatamente como antes.
-    scrim.fillRect(-BACKDROP_BLEED, 0, width + BACKDROP_BLEED * 2, 170)
+    // A cor acompanha o tema do capítulo (clara em C1–C3, escura em C4–C6).
+    this.scrim = this.add.graphics().setScrollFactor(0).setDepth(8)
+    this.drawScrim(this.lastTheme)
 
     // Bola de futebol: textura gerada (icosaedro truncado) + halo dourado que
     // mantém a leitura da bola contra o céu claro.
@@ -387,7 +397,7 @@ export class PlayScene extends Phaser.Scene {
     this.streakText = this.add
       .text(width / 2, 64, '', {
         fontFamily: FONT_MONO,
-        fontSize: '12px',
+        fontSize: '11px',
         color: CSS_PALETTE.inkDim,
       })
       .setOrigin(0.5)
@@ -437,18 +447,18 @@ export class PlayScene extends Phaser.Scene {
 
     // Pausa: alvo fixo no canto superior direito, abaixo das moedas.
     this.pauseRect.setTo(width - 70, 72, 64, 64)
-    const pauseZone = this.add
+    this.pauseZone = this.add
       .zone(width - 38, 104, 64, 64)
       .setScrollFactor(0)
       .setDepth(101)
       .setInteractive({ useHandCursor: true })
-    const pauseIcon = this.add.container(width - 38, 104).setScrollFactor(0).setDepth(101)
-    pauseIcon.add([
+    this.pauseIcon = this.add.container(width - 38, 104).setScrollFactor(0).setDepth(101)
+    this.pauseIcon.add([
       this.add.circle(0, 0, 18, PALETTE.bg, 0.45).setStrokeStyle(1, PALETTE.inkDim, 0.45),
       this.add.rectangle(-5, 0, 4, 14, PALETTE.ink).setAlpha(0.85),
       this.add.rectangle(5, 0, 4, 14, PALETTE.ink).setAlpha(0.85),
     ])
-    pauseZone.on('pointerup', () => this.openPause())
+    this.pauseZone.on('pointerup', () => this.openPause())
 
     const onVisibility = (): void => {
       if (document.hidden && this.scene.isActive() && !this.dead && !this.aiming) {
@@ -472,7 +482,7 @@ export class PlayScene extends Phaser.Scene {
       .setDepth(20)
 
     // Rodapé: o topo agora é do HUD de capítulo/streak.
-    this.add
+    this.buildLabel = this.add
       .text(width / 2, TUNING.world.height - 16, BUILD_LABEL, {
         fontFamily: FONT_SANS,
         fontSize: '11px',
@@ -484,6 +494,8 @@ export class PlayScene extends Phaser.Scene {
       .setAlpha(0.7)
       .setScrollFactor(0)
       .setDepth(100)
+
+    this.syncTheme()
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.handlePointerDown(pointer.worldX, pointer.worldY)
@@ -541,15 +553,14 @@ export class PlayScene extends Phaser.Scene {
     }
 
     this.stepPhysics(dt)
+    // `die()` roda dentro de stepPhysics: não deixa o resto do frame reexibir
+    // HUD/barra/anel de chute por cima do instante real da morte.
+    if (this.dead) return
     this.resolveBufferedTap()
     this.updateCamera(dt)
-    const theme = themeAt(this.meters)
-    if (theme !== this.lastTheme) {
-      this.lastTheme = theme
-      this.themeBackdrop.update(theme)
-    }
-    this.parallax.update(this.cameraY, this.time.now, theme)
     this.updateAltitude()
+    const theme = this.lastTheme ?? themeAt(this.meters)
+    this.parallax.update(this.cameraY, this.time.now, theme)
     this.updateObstacles(dt)
     this.updateInteractives(dt)
     this.updateGoals(dt)
@@ -644,6 +655,67 @@ export class PlayScene extends Phaser.Scene {
     this.contentFront.setScale(s).setPosition(anchor.x, anchor.y)
   }
 
+  private drawScrim(theme: ChapterTheme): void {
+    const { width } = TUNING.world
+    const g = this.scrim
+    const color = theme.scrimColor
+    g.clear()
+    // Faixa sólida acima de y=0: cobre o transbordo do fundo com a mesma cor
+    // do início do gradiente, sem deixar costura no topo.
+    g.fillStyle(color, 0.9)
+    g.fillRect(-BACKDROP_BLEED, -BACKDROP_BLEED, width + BACKDROP_BLEED * 2, BACKDROP_BLEED)
+    g.fillGradientStyle(color, color, color, color, 0.9, 0.9, 0, 0)
+    // Só a largura transborda, cobrindo as bordas; a altura e o fade ficam
+    // dentro do campo, exatamente como antes.
+    g.fillRect(-BACKDROP_BLEED, 0, width + BACKDROP_BLEED * 2, 170)
+  }
+
+  private currentTheme(): ChapterTheme {
+    return this.lastTheme ?? themeAt(this.meters)
+  }
+
+  /** Detecta mudança real de cores do tema (inclusive durante blends de 60 m). */
+  private syncTheme(): void {
+    const theme = themeAt(this.meters)
+    const signature = [
+      theme.skyTop,
+      theme.skyBottom,
+      theme.stands,
+      theme.wall,
+      theme.wallAccent,
+      theme.deathLine,
+      theme.scrimColor,
+      theme.hudInk,
+      theme.hudInkDim,
+      theme.hudAccent,
+      theme.hudPlate,
+      theme.hudPlateStroke,
+      theme.hudDanger,
+    ].join(':')
+    if (signature === this.themeSignature) return
+
+    this.themeSignature = signature
+    this.lastTheme = theme
+    this.themeBackdrop.update(theme)
+    this.drawScrim(theme)
+    this.hud.applyTheme(theme)
+    this.chapterHud.applyTheme(theme)
+    this.staminaBar.applyTheme(theme)
+    this.applySceneTheme(theme)
+  }
+
+  private applySceneTheme(theme: ChapterTheme): void {
+    const dark = isDarkScrim(theme.scrimColor)
+    const accent = toCss(theme.hudAccent)
+    this.feverText.setColor(dark ? '#ffb05c' : CSS_PALETTE.fever)
+    this.paceText.setColor(accent)
+    this.buildLabel.setColor(toCss(theme.hudInkDim))
+    this.buildLabel.setBackgroundColor(toCssRgba(theme.hudPlate, 0.82))
+    if (this.hint) this.hint.setColor(toCss(theme.hudInkDim))
+    if (this.streak.count > 0) this.updateStreakHud()
+    else this.streakText.setColor(toCss(theme.hudInkDim))
+  }
+
   private updateAltitude(): void {
     this.minY = Math.min(this.minY, this.ball.y)
     this.meters = this.started ? metersFromTop(this.startY, this.minY) : 0
@@ -652,6 +724,7 @@ export class PlayScene extends Phaser.Scene {
       this.lastWholeMeters = whole
       this.hud.setMeters(whole)
     }
+    this.syncTheme()
     this.updateChapter()
     this.updateDifficulty()
   }
@@ -681,11 +754,19 @@ export class PlayScene extends Phaser.Scene {
     this.chapterHud.flashComplete(chapter, medal)
     this.popLabel(
       medal ? `${medal.toUpperCase()}!` : 'CHAPTER COMPLETE',
-      CSS_PALETTE.accent,
+      medal ? this.medalLabelColor(medal) : toCss(this.currentTheme().hudAccent),
       true,
       150,
     )
     audio.play('fever', { pitch: 1.15, volume: 0.6 })
+  }
+
+  /** Mantém a identidade bronze/prata/ouro legível nos dois regimes de céu. */
+  private medalLabelColor(medal: Medal): string {
+    const dark = isDarkScrim(this.currentTheme().scrimColor)
+    if (medal === 'gold') return dark ? '#ffd66b' : '#9a6a06'
+    if (medal === 'silver') return dark ? '#dbe6f7' : '#5f7188'
+    return dark ? '#f0a06a' : '#9c5220'
   }
 
   private onChapterEnter(chapter: ChapterDef): void {
@@ -1550,7 +1631,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private showChutao(): void {
-    this.popLabel('CHUTÃO!', CSS_PALETTE.accent, true, 100)
+    this.popLabel('BANGER!', CSS_PALETTE.accent, true, 100)
     audio.play('perfect', { pitch: 0.8, volume: 1 })
     this.cameras.main.shake(120, 0.007)
     this.cameras.main.flash(90, 255, 245, 210)
@@ -1823,7 +1904,7 @@ export class PlayScene extends Phaser.Scene {
     }
     const tier = labelForCount(count)
     const boost = kickBoostFor(count) * 100
-    this.streakText.setColor(tier ? this.labelColor(tier) : CSS_PALETTE.inkDim)
+    this.streakText.setColor(tier ? this.labelColor(tier) : toCss(this.currentTheme().hudInkDim))
     this.streakText.setText(
       tier
         ? `STREAK ${count} · ${tier} · +${boost.toFixed(1)}%`
@@ -1835,20 +1916,28 @@ export class PlayScene extends Phaser.Scene {
   /** Dez pips contínuos, preenchidos até o streak; marcos em 3/6/10. */
   private drawStreakBar(count: number, tier: StreakLabel | null): void {
     const g = this.streakBar
-    const width = 180
+    const theme = this.currentTheme()
+    const dark = isDarkScrim(theme.scrimColor)
+    const width = 160
     const x = (TUNING.world.width - width) / 2
     const y = 76
-    const color = tier ? PALETTE[tier === 'ON FIRE' ? 'fever' : 'accent'] : PALETTE.inkDim
+    const color = tier
+      ? tier === 'ON FIRE'
+        ? dark
+          ? 0xffb05c
+          : 0xd9661a
+        : theme.hudAccent
+      : theme.hudInkDim
     const filled = Math.min(10, Math.max(0, count))
 
     g.clear()
-    g.fillStyle(PALETTE.ink, 0.12)
+    g.fillStyle(theme.hudInk, 0.12)
     g.fillRoundedRect(x, y, width, 4, 2)
     if (filled > 0) {
       g.fillStyle(color, 0.95)
       g.fillRoundedRect(x, y, (width * filled) / 10, 4, 2)
     }
-    g.lineStyle(1, PALETTE.ink, 0.2)
+    g.lineStyle(1, theme.hudInk, 0.2)
     for (const mark of [3, 6, 10]) {
       const tickX = x + (width * mark) / 10
       g.lineBetween(tickX, y - 2, tickX, y + 6)
@@ -1856,9 +1945,11 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private labelColor(label: StreakLabel): string {
-    if (label === 'ON FIRE') return CSS_PALETTE.fever
-    if (label === 'GREAT') return CSS_PALETTE.ball
-    return CSS_PALETTE.accent
+    const theme = this.currentTheme()
+    const dark = isDarkScrim(theme.scrimColor)
+    if (label === 'ON FIRE') return dark ? '#ffb05c' : CSS_PALETTE.fever
+    if (label === 'GREAT') return dark ? '#ffd66b' : CSS_PALETTE.ball
+    return toCss(theme.hudAccent)
   }
 
   private showPerfect(): void {
@@ -1944,13 +2035,35 @@ export class PlayScene extends Phaser.Scene {
     this.scene.pause()
   }
 
+  /** Ajusta cor e contorno do pop para o regime claro/escuro do tema atual. */
+  private preparePopColors(color: string): { color: string; stroke: string } {
+    const theme = this.currentTheme()
+    const dark = isDarkScrim(theme.scrimColor)
+    let fill = color
+    if (dark) {
+      if (color === CSS_PALETTE.accent) fill = toCss(theme.hudAccent)
+      else if (color === CSS_PALETTE.danger) fill = toCss(theme.hudDanger)
+      else if (color === CSS_PALETTE.inkDim) fill = toCss(theme.hudInk)
+      else fill = POP_DARK_COLOR[color] ?? color
+    } else if (color === CSS_PALETTE.accent) {
+      fill = toCss(theme.hudAccent)
+    } else if (color === CSS_PALETTE.danger) {
+      fill = toCss(theme.hudDanger)
+    }
+    const stroke = dark ? '#050a14' : toCss(theme.hudInk)
+    return { color: fill, stroke }
+  }
+
   private popLabel(text: string, color: string, big: boolean, offsetY: number): void {
+    const { color: fill, stroke } = this.preparePopColors(color)
     const label = this.add
       .text(this.ball.x, this.ball.y - offsetY, text, {
         fontFamily: FONT_SANS,
         fontSize: big ? '30px' : '20px',
-        color,
+        color: fill,
         fontStyle: 'bold',
+        stroke,
+        strokeThickness: big ? 5 : 4,
       })
       .setOrigin(0.5)
       .setLetterSpacing(4)
@@ -2037,6 +2150,15 @@ export class PlayScene extends Phaser.Scene {
     this.streakText.setVisible(false)
     this.streakBar.clear()
     this.chapterHud.hide()
+    this.hud.setVisible(false)
+    this.tweens.killTweensOf(this.paceText)
+    this.paceText.setVisible(false).setAlpha(0)
+    this.pauseZone.setVisible(false)
+    this.pauseZone.disableInteractive()
+    this.pauseIcon.setVisible(false)
+    this.buildLabel.setVisible(false)
+    this.hint?.setVisible(false)
+    this.hint = undefined
     this.kickRing.setVisible(false)
     // Exaustão não acompanha a bola morta; o retry reconstrói a cena.
     this.staminaBar.setVisible(false)
@@ -2107,7 +2229,7 @@ export class PlayScene extends Phaser.Scene {
     const save = this.registry.get('save') as SaveV1
     const isBest = this.wasBest
 
-    const overlay = this.add.container(0, 0).setDepth(50).setScrollFactor(0)
+    const overlay = this.add.container(0, 0).setDepth(120).setScrollFactor(0)
     const dim = this.add.rectangle(0, 0, width, height, PALETTE.bgSoft, 0.98).setOrigin(0)
     const title = this.add
       .text(width / 2, height * 0.3, 'GAME OVER', {
@@ -2223,7 +2345,7 @@ export class PlayScene extends Phaser.Scene {
     const shopZone = this.add
       .zone(width / 2, shopY, shopWidth, shopHeight)
       .setScrollFactor(0)
-      .setDepth(51)
+      .setDepth(121)
       .setInteractive({ useHandCursor: true })
     shopZone.on('pointerup', () => {
       if (!this.retryReady) return

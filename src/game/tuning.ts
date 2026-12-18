@@ -17,12 +17,12 @@ export const TUNING = {
    * Nomes e números são `[TESTE]`.
    */
   chapters: [
-    { id: 1, name: 'RUA', start: 0, goal: 250, obstacleStep: 80, interactiveStep: 70, coinGoal: 15, perfectGoal: 3 },
-    { id: 2, name: 'TELHADOS', start: 250, goal: 500, obstacleStep: 72, interactiveStep: 62, coinGoal: 40, perfectGoal: 6 },
-    { id: 3, name: 'CÉU', start: 500, goal: 1000, obstacleStep: 62, interactiveStep: 54, coinGoal: 80, perfectGoal: 10 },
-    { id: 4, name: 'ESTRATOSFERA', start: 1000, goal: 1500, obstacleStep: 48, interactiveStep: 44, coinGoal: 120, perfectGoal: 15 },
-    { id: 5, name: 'ESPAÇO', start: 1500, goal: 2000, obstacleStep: 35, interactiveStep: 36, coinGoal: 200, perfectGoal: 20 },
-    { id: 6, name: 'LENDA', start: 2000, goal: Number.POSITIVE_INFINITY, obstacleStep: 35, interactiveStep: 34, coinGoal: 0, perfectGoal: 0 },
+    { id: 1, name: 'STREET', start: 0, goal: 250, obstacleStep: 80, interactiveStep: 70, coinGoal: 15, perfectGoal: 3 },
+    { id: 2, name: 'ROOFS', start: 250, goal: 500, obstacleStep: 72, interactiveStep: 62, coinGoal: 40, perfectGoal: 6 },
+    { id: 3, name: 'SKY', start: 500, goal: 1000, obstacleStep: 62, interactiveStep: 54, coinGoal: 80, perfectGoal: 10 },
+    { id: 4, name: 'STRATOSPHERE', start: 1000, goal: 1500, obstacleStep: 48, interactiveStep: 44, coinGoal: 120, perfectGoal: 15 },
+    { id: 5, name: 'SPACE', start: 1500, goal: 2000, obstacleStep: 35, interactiveStep: 36, coinGoal: 200, perfectGoal: 20 },
+    { id: 6, name: 'LEGEND', start: 2000, goal: Number.POSITIVE_INFINITY, obstacleStep: 35, interactiveStep: 34, coinGoal: 0, perfectGoal: 0 },
   ],
 
   /** Transição visual entre capítulos: meia-largura da mistura, em metros. */
@@ -392,13 +392,13 @@ export const TUNING = {
   interactive: {
     firstAtMeters: 18,
     /**
-     * Passo dos interativos também é suave: 70 m em 0 → 57.2 em 500 →
-     * 38.5 em 1000 → 36 m em 2000 (smoothstep até 1200 m). [TESTE]
+     * O passo dos interativos não vive mais aqui: vem de
+     * `interactiveStepAt(meters)` em `src/core/chapters.ts`, derivado dos
+     * `interactiveStep` dos capítulos (70 m em 0 → 54 em 500 → 44 em 1000 →
+     * 36 em 1500 → 34 no Lenda, sem degrau). [TESTE]
+     *
+     * Interativos nascem acima do topo da câmera.
      */
-    startStepMeters: 70,
-    minStepMeters: 36,
-    stepAtMeters: 1200,
-    /** Interativos nascem acima do topo da câmera. */
     aboveTop: 130,
     jitterY: 170,
     /** Passo base e arco usados por TODOS os padrões de `coin-patterns.ts`. [TESTE] */

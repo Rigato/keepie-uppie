@@ -42,7 +42,7 @@ export const CONSUMABLES: Record<ConsumableId, ConsumableDef> = {
   chutao: {
     id: 'chutao',
     name: 'POWER KICK',
-    description: 'Tap its icon in-game; your next kick becomes a full-power Chutão.',
+    description: 'Tap its icon in-game; your next kick becomes a full-power Banger.',
     price: 100,
     passive: false,
   },

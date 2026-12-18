@@ -116,9 +116,10 @@ export class TitleScene extends Phaser.Scene {
     }
     const bestEntry = bestChapter ? chapters[String(bestChapter.id)] : undefined
     const medal = bestEntry?.medal
+    const fallbackChapter = CHAPTERS[0]
     const chapterLabel = bestChapter
       ? `CHAPTER ${bestChapter.id} · ${bestChapter.name}${medal ? ` · ${medal.toUpperCase()}` : ''}`
-      : 'CHAPTER 1 · RUA'
+      : `CHAPTER ${fallbackChapter?.id ?? 1} · ${fallbackChapter?.name ?? TUNING.chapters[0].name}`
 
     this.add
       .text(width / 2, height * 0.78, chapterLabel, {

@@ -1,9 +1,9 @@
 import Phaser from 'phaser'
 import type { ChapterDef, ChapterProgress, Medal } from '../core/chapters'
 import { clamp } from '../core/math'
-import { CHAPTER_THEMES } from '../game/chapter-themes'
+import { CHAPTER_THEMES, type ChapterTheme } from '../game/chapter-themes'
 import { FONT_MONO, FONT_SANS } from '../game/config'
-import { CSS_PALETTE, PALETTE } from '../game/palette'
+import { CSS_PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 
 const MEDAL_LABEL: Record<Medal, string> = {
@@ -12,27 +12,30 @@ const MEDAL_LABEL: Record<Medal, string> = {
   gold: 'GOLD',
 }
 
-const BAR = { width: 180, height: 3, y: 38 } as const
+const LEGEND_LABEL = 'LEGEND'
+const BAR = { width: 160, height: 3, y: 38 } as const
 const PLATE = { width: 300, height: 76, radius: 10 } as const
 
-/** Cor de destaque do capítulo; a barra e o sublinhado do banner acompanham o tema. */
-function accentFor(chapter: ChapterDef): number {
-  return CHAPTER_THEMES[chapter.id]?.accent ?? PALETTE.accent
+function toCss(color: number): string {
+  return `#${(color & 0xffffff).toString(16).padStart(6, '0')}`
 }
 
 /**
- * HUD de capítulo: rótulo e barra de meta no topo (scrim claro do PlayScene)
- * e banners curtos de entrada/conclusão. Nada aqui pausa input nem cobre a tela.
+ * HUD de capítulo: rótulo e barra de meta no topo e banners curtos de
+ * entrada/conclusão. Nada aqui pausa input nem cobre a tela.
  */
 export class ChapterHud {
   private readonly scene: Phaser.Scene
   private readonly label: Phaser.GameObjects.Text
   private readonly bar: Phaser.GameObjects.Graphics
+  private readonly plate: Phaser.GameObjects.Graphics
   private readonly banner: Phaser.GameObjects.Container
   private readonly bannerAccent: Phaser.GameObjects.Graphics
   private readonly kicker: Phaser.GameObjects.Text
   private readonly title: Phaser.GameObjects.Text
   private readonly detail: Phaser.GameObjects.Text
+  private theme: ChapterTheme = CHAPTER_THEMES[3]
+  private lastProgress: ChapterProgress | null = null
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene
@@ -53,23 +56,7 @@ export class ChapterHud {
 
     this.bar = scene.add.graphics().setScrollFactor(0).setDepth(100).setVisible(false)
 
-    const plate = scene.add.graphics()
-    plate.fillStyle(PALETTE.bgSoft, 0.82)
-    plate.fillRoundedRect(
-      -PLATE.width / 2,
-      -PLATE.height / 2,
-      PLATE.width,
-      PLATE.height,
-      PLATE.radius,
-    )
-    plate.lineStyle(1, PALETTE.accent, 0.5)
-    plate.strokeRoundedRect(
-      -PLATE.width / 2,
-      -PLATE.height / 2,
-      PLATE.width,
-      PLATE.height,
-      PLATE.radius,
-    )
+    this.plate = scene.add.graphics()
 
     this.bannerAccent = scene.add.graphics()
     this.kicker = scene.add
@@ -100,30 +87,75 @@ export class ChapterHud {
       .setLetterSpacing(2)
 
     this.banner = scene.add
-      .container(center, 200, [plate, this.bannerAccent, this.kicker, this.title, this.detail])
+      .container(center, 200, [
+        this.plate,
+        this.bannerAccent,
+        this.kicker,
+        this.title,
+        this.detail,
+      ])
       .setScrollFactor(0)
       .setDepth(100)
       .setVisible(false)
+
+    this.applyTheme(this.theme)
+  }
+
+  /** Cores da placa, barra, textos e banner acompanham o tema do capítulo. */
+  applyTheme(theme: ChapterTheme): void {
+    this.theme = theme
+
+    const plate = this.plate
+    plate.clear()
+    plate.fillStyle(theme.hudPlate, 0.86)
+    plate.fillRoundedRect(
+      -PLATE.width / 2,
+      -PLATE.height / 2,
+      PLATE.width,
+      PLATE.height,
+      PLATE.radius,
+    )
+    plate.lineStyle(1, theme.hudPlateStroke, 0.9)
+    plate.strokeRoundedRect(
+      -PLATE.width / 2,
+      -PLATE.height / 2,
+      PLATE.width,
+      PLATE.height,
+      PLATE.radius,
+    )
+
+    this.label.setColor(toCss(theme.hudInk))
+    this.kicker.setColor(toCss(theme.hudInkDim))
+    this.title.setColor(toCss(theme.hudInk))
+    this.detail.setColor(toCss(theme.hudAccent))
+    this.drawBannerAccent()
+
+    if (this.lastProgress) {
+      const legend =
+        !this.lastProgress.next || !Number.isFinite(this.lastProgress.chapter.goal)
+      this.drawBar(this.lastProgress.progress, legend)
+    }
   }
 
   setChapter(chapter: ChapterDef, progress: ChapterProgress): void {
     const legend = !progress.next || !Number.isFinite(chapter.goal)
-    this.label.setText(legend ? 'LENDA' : `CHAPTER ${chapter.id} · ${chapter.name}`)
+    this.label.setText(legend ? LEGEND_LABEL : `CHAPTER ${chapter.id} · ${chapter.name}`)
     this.label.setVisible(true)
     this.update(progress)
   }
 
   update(progress: ChapterProgress): void {
+    this.lastProgress = progress
     const legend = !progress.next || !Number.isFinite(progress.chapter.goal)
     if (legend) {
       // O último capítulo não tem meta: rótulo curto, sem barra competindo.
-      this.label.setText('LENDA')
+      this.label.setText(LEGEND_LABEL)
     }
-    this.drawBar(progress.progress, legend, progress.chapter)
+    this.drawBar(progress.progress, legend)
   }
 
   flashChapter(chapter: ChapterDef): void {
-    this.showBanner(`CHAPTER ${chapter.id}`, chapter.name, '', chapter)
+    this.showBanner(`CHAPTER ${chapter.id}`, chapter.name, '')
   }
 
   flashComplete(chapter: ChapterDef, medal: Medal | null): void {
@@ -131,18 +163,17 @@ export class ChapterHud {
       'CHAPTER COMPLETE',
       chapter.name,
       medal ? `MEDAL ${MEDAL_LABEL[medal]}` : 'GOAL REACHED',
-      chapter,
     )
   }
 
   hide(): void {
     this.scene.tweens.killTweensOf(this.banner)
-    this.banner.setVisible(false)
+    this.banner.setVisible(false).setAlpha(1)
     this.label.setVisible(false)
     this.bar.setVisible(false)
   }
 
-  private drawBar(progress: number, legend: boolean, chapter: ChapterDef): void {
+  private drawBar(progress: number, legend: boolean): void {
     const g = this.bar
     g.clear()
     if (legend) {
@@ -151,27 +182,24 @@ export class ChapterHud {
     }
     g.setVisible(true)
     const x = TUNING.world.width / 2 - BAR.width / 2
-    g.fillStyle(PALETTE.ink, 0.14)
+    g.fillStyle(this.theme.hudInk, 0.14)
     g.fillRect(x, BAR.y, BAR.width, BAR.height)
-    g.fillStyle(accentFor(chapter), 0.95)
+    g.fillStyle(this.theme.hudAccent, 0.95)
     g.fillRect(x, BAR.y, BAR.width * clamp(progress, 0, 1), BAR.height)
   }
 
-  private showBanner(
-    kicker: string,
-    title: string,
-    detail: string,
-    chapter: ChapterDef,
-  ): void {
+  private drawBannerAccent(): void {
+    this.bannerAccent.clear()
+    this.bannerAccent.lineStyle(2, this.theme.hudAccent, 0.9)
+    this.bannerAccent.lineBetween(-56, 30, 56, 30)
+  }
+
+  private showBanner(kicker: string, title: string, detail: string): void {
     this.kicker.setText(kicker)
     this.title.setText(title)
     this.detail.setText(detail)
     this.detail.setVisible(detail.length > 0)
-
-    const accent = accentFor(chapter)
-    this.bannerAccent.clear()
-    this.bannerAccent.lineStyle(2, accent, 0.9)
-    this.bannerAccent.lineBetween(-56, 30, 56, 30)
+    this.drawBannerAccent()
 
     this.scene.tweens.killTweensOf(this.banner)
     this.banner.setVisible(true).setAlpha(0)

@@ -1,12 +1,13 @@
 import type { InteractiveKind, InteractiveSpawn } from '../game/contracts'
 import { TUNING } from '../game/tuning'
+import { interactiveStepAt } from './chapters'
 import {
   buildCoinOffsets,
   coinRadiusFor,
   pickCoinPattern,
   pickSpecialIndex,
 } from './coin-patterns'
-import { lerp, sampleAnchors, smoothstep, type ScalarAnchor } from './math'
+import { sampleAnchors, type ScalarAnchor } from './math'
 import {
   resolveGroupPlacement,
   resolvePlacement,
@@ -122,10 +123,9 @@ export class InteractiveSpawner {
     return out
   }
 
-  /** Passo suave: o mesmo `smoothstep` dos obstáculos, com âncoras próprias. */
+  /** Passo do capítulo, com gradiente suave até o próximo (70 → 34 m). */
   private step(meters: number): number {
-    const t = smoothstep(0, TUNING.interactive.stepAtMeters, meters)
-    return lerp(TUNING.interactive.startStepMeters, TUNING.interactive.minStepMeters, t)
+    return interactiveStepAt(meters)
   }
 
   /** Moeda tem peso variável; os demais são fixos e o total é normalizado. */
