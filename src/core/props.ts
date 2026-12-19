@@ -8,7 +8,14 @@ import { TUNING } from '../game/tuning'
  * no `BootScene`; se a textura faltar, cada consumidor cai no fallback
  * procedural sem quebrar o boot.
  */
-export type PropId = 'sparrow' | 'kite' | 'water_tank' | 'crate' | 'satellite'
+export type PropId =
+  | 'sparrow'
+  | 'kite'
+  | 'water_tank'
+  | 'crate'
+  | 'satellite'
+  | 'skyline_left'
+  | 'skyline_right'
 
 export interface PropAssetInfo {
   id: PropId
@@ -23,6 +30,8 @@ export const PROPS: readonly PropAssetInfo[] = Object.freeze([
   Object.freeze({ id: 'water_tank', width: 160, height: 157 }),
   Object.freeze({ id: 'crate', width: 180, height: 158 }),
   Object.freeze({ id: 'satellite', width: 160, height: 128 }),
+  Object.freeze({ id: 'skyline_left', width: 180, height: 844 }),
+  Object.freeze({ id: 'skyline_right', width: 180, height: 801 }),
 ])
 
 export const PROP_IDS: readonly PropId[] = Object.freeze(PROPS.map((prop) => prop.id))

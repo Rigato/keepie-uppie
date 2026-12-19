@@ -11,14 +11,24 @@ import {
 import { TUNING } from '../src/game/tuning'
 
 describe('catálogo de props PNG', () => {
-  it('lista os 5 props com dimensões nativas conhecidas', () => {
-    expect(PROP_IDS).toEqual(['sparrow', 'kite', 'water_tank', 'crate', 'satellite'])
-    expect(PROPS).toHaveLength(5)
+  it('lista os 7 props com dimensões nativas conhecidas', () => {
+    expect(PROP_IDS).toEqual([
+      'sparrow',
+      'kite',
+      'water_tank',
+      'crate',
+      'satellite',
+      'skyline_left',
+      'skyline_right',
+    ])
+    expect(PROPS).toHaveLength(7)
     expect(PROPS.find((p) => p.id === 'sparrow')).toMatchObject({ width: 160, height: 151 })
     expect(PROPS.find((p) => p.id === 'kite')).toMatchObject({ width: 120, height: 140 })
     expect(PROPS.find((p) => p.id === 'water_tank')).toMatchObject({ width: 160, height: 157 })
     expect(PROPS.find((p) => p.id === 'crate')).toMatchObject({ width: 180, height: 158 })
     expect(PROPS.find((p) => p.id === 'satellite')).toMatchObject({ width: 160, height: 128 })
+    expect(PROPS.find((p) => p.id === 'skyline_left')).toMatchObject({ width: 180, height: 844 })
+    expect(PROPS.find((p) => p.id === 'skyline_right')).toMatchObject({ width: 180, height: 801 })
   })
 
   it('usa caminhos estritamente relativos e chaves únicas', () => {
@@ -34,7 +44,7 @@ describe('catálogo de props PNG', () => {
       expect(keys.has(key)).toBe(false)
       keys.add(key)
     }
-    expect(keys.size).toBe(5)
+    expect(keys.size).toBe(7)
   })
 })
 

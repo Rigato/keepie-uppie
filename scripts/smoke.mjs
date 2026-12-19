@@ -318,7 +318,7 @@ async function main() {
       return `canvas CSS ${boot.width}x${boot.height} · cena Title ativa · 6 PNGs de bolas 192×192 carregados`
     })
 
-    await runStep('Props: 5 PNGs de ./assets/props/ carregados', async () => {
+    await runStep('Props: 7 PNGs de ./assets/props/ carregados', async () => {
       const props = await page.evaluate(() => {
         const manager = window.keepie?.game?.textures
         if (!manager) return null
@@ -328,6 +328,8 @@ async function main() {
           { id: 'water_tank', width: 160, height: 157 },
           { id: 'crate', width: 180, height: 158 },
           { id: 'satellite', width: 160, height: 128 },
+          { id: 'skyline_left', width: 180, height: 844 },
+          { id: 'skyline_right', width: 180, height: 801 },
         ]
         return expected.map((entry) => {
           const key = `keepie-prop-${entry.id}`
@@ -359,7 +361,7 @@ async function main() {
             .join(', ')}`,
         )
       }
-      return '5 PNGs de props carregados sem 404 (sparrow/kite/water_tank/crate/satellite)'
+      return '7 PNGs de props carregados sem 404 (sparrow/kite/water_tank/crate/satellite/skyline_left/skyline_right)'
     })
 
     await runStep('Loja: abas BOOSTS/GEAR e BACK não reabre a loja', async () => {

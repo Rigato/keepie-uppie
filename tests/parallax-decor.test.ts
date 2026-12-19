@@ -2,19 +2,33 @@ import { describe, expect, it } from 'vitest'
 import {
   CLOUD_LOBE_LAYOUT,
   CROSS_MARGIN,
+  KITE_LINE_ALPHA,
+  KITE_LINE_SEGMENTS,
   NEBULA_BLOBS,
   PARALLAX_FAR_SPAN,
   PARALLAX_PROPS,
   SIDE_BAND_WIDTH,
   SIDE_SILHOUETTES,
+  SKYLINE_ALPHA,
+  SKYLINE_LEFT_HEIGHT,
+  SKYLINE_RIGHT_HEIGHT,
+  SKYLINE_SCROLL_RATE,
+  SKYLINE_WIDTH,
+  kiteLineCurve,
+  kiteLinePoints,
   mirrorShape,
   propPoseAt,
+  skylineVerticalOffset,
+  skylineVisibility,
   wrapSpan,
+  type FloatingPropSpec,
   type SilhouetteShape,
 } from '../src/core/parallax-decor'
 import { CHAPTER_THEMES, blendThemes, themeAt } from '../src/game/chapter-themes'
+import { TUNING } from '../src/game/tuning'
 
 const WORLD_WIDTH = 540
+const camAtMeters = (meters: number): number => -meters * TUNING.physics.pxPerMeter
 
 function shapeBounds(shape: SilhouetteShape): { minX: number; maxX: number } {
   if (shape.kind === 'rect') {
@@ -45,26 +59,9 @@ describe('wrapSpan', () => {
 })
 
 describe('silhuetas laterais', () => {
-  it('C1 e C2 têm silhuetas; C3–C6 ficam limpos', () => {
-    expect(SIDE_SILHOUETTES[1].length).toBeGreaterThan(4)
-    expect(SIDE_SILHOUETTES[2].length).toBeGreaterThan(4)
-    for (const chapter of [3, 4, 5, 6] as const) {
+  it('foram aposentadas: C1–C6 usam faixas PNG, sem formas procedurais soltas', () => {
+    for (const chapter of [1, 2, 3, 4, 5, 6] as const) {
       expect(SIDE_SILHOUETTES[chapter]).toHaveLength(0)
-    }
-  })
-
-  it('nunca invadem a faixa central do campo', () => {
-    for (const chapter of [1, 2] as const) {
-      for (const shape of SIDE_SILHOUETTES[chapter]) {
-        const { minX, maxX } = shapeBounds(shape)
-        const left = maxX <= SIDE_BAND_WIDTH + 1e-9
-        const right = minX >= WORLD_WIDTH - SIDE_BAND_WIDTH - 1e-9
-        expect(left || right).toBe(true)
-        expect(shape.alpha).toBeGreaterThan(0)
-        expect(shape.alpha).toBeLessThanOrEqual(0.25)
-        expect(shape.y).toBeGreaterThanOrEqual(0)
-        expect(shape.y).toBeLessThan(PARALLAX_FAR_SPAN)
-      }
     }
   })
 
@@ -94,16 +91,68 @@ describe('silhuetas laterais', () => {
   })
 })
 
+describe('skyline integrado', () => {
+  it('preserva o aspect nativo e mantém o corredor central livre (> 300 u)', () => {
+    expect(SKYLINE_WIDTH).toBeGreaterThanOrEqual(112)
+    expect(SKYLINE_WIDTH).toBeLessThanOrEqual(120)
+    expect(SKYLINE_LEFT_HEIGHT).toBeCloseTo((844 / 180) * SKYLINE_WIDTH, 6)
+    expect(SKYLINE_RIGHT_HEIGHT).toBeCloseTo((801 / 180) * SKYLINE_WIDTH, 6)
+    expect(SKYLINE_LEFT_HEIGHT).toBeGreaterThan(SKYLINE_RIGHT_HEIGHT)
+    const corridor = WORLD_WIDTH - SKYLINE_WIDTH * 2
+    expect(corridor).toBeGreaterThan(300)
+    expect(SKYLINE_ALPHA).toBeGreaterThanOrEqual(0.68)
+    expect(SKYLINE_ALPHA).toBeLessThanOrEqual(0.78)
+  })
+
+  it('desce naturalmente conforme a câmera sobe, sem descer abaixo de 0 m', () => {
+    expect(skylineVerticalOffset(0)).toBe(0)
+    expect(skylineVerticalOffset(320)).toBe(0)
+    expect(skylineVerticalOffset(-500)).toBeCloseTo(500 * SKYLINE_SCROLL_RATE, 10)
+    expect(skylineVerticalOffset(Number.NaN)).toBe(0)
+    expect(skylineVerticalOffset(Number.NEGATIVE_INFINITY)).toBe(0)
+  })
+
+  it('calibração: 1 em 0/300/350 m, fade em ~415–535 m e 0 em ~550 m', () => {
+    expect(skylineVisibility(0)).toBe(1)
+    expect(skylineVisibility(120)).toBe(1)
+
+    // 300 m: offset 300 u → ~235 u superiores visíveis, alpha cheio.
+    expect(skylineVerticalOffset(camAtMeters(300))).toBeCloseTo(300, 8)
+    expect(skylineVisibility(camAtMeters(300))).toBe(1)
+    // 350 m: offset 350 u → ~185 u superiores (telhados/caixas de C2), alpha cheio.
+    expect(skylineVerticalOffset(camAtMeters(350))).toBeCloseTo(350, 8)
+    expect(skylineVisibility(camAtMeters(350))).toBe(1)
+
+    // Fade nos últimos 120 u de offset (~415–535 m).
+    const at470 = skylineVisibility(camAtMeters(470))
+    expect(at470).toBeGreaterThan(0)
+    expect(at470).toBeLessThan(1)
+    expect(skylineVisibility(camAtMeters(550))).toBe(0)
+    expect(skylineVisibility(Number.NaN)).toBe(1)
+
+    // Monotônica: quanto mais alto (cameraY menor), menor a visibilidade.
+    let previous = 1
+    for (let meters = 0; meters <= 600; meters += 25) {
+      const visibility = skylineVisibility(camAtMeters(meters))
+      expect(visibility).toBeLessThanOrEqual(previous + 1e-12)
+      expect(visibility).toBeGreaterThanOrEqual(0)
+      expect(visibility).toBeLessThanOrEqual(1)
+      previous = visibility
+    }
+  })
+})
+
 describe('props da paralaxe', () => {
-  it('distribui kite, water_tank e satellite pelos capítulos certos', () => {
+  it('distribui kite e satellite pelos capítulos certos (sem water_tank flutuante)', () => {
     const byChapter = (chapter: number) =>
       PARALLAX_PROPS.filter((spec) => spec.chapter === chapter).map((spec) => spec.id)
     expect(byChapter(1)).toEqual(['kite', 'kite'])
-    expect(byChapter(2)).toEqual(['water_tank', 'water_tank', 'kite', 'kite'])
+    expect(byChapter(2)).toEqual(['kite', 'kite'])
     expect(byChapter(3)).toEqual([])
     expect(byChapter(4)).toEqual(['satellite'])
     expect(byChapter(5)).toEqual(['satellite'])
     expect(byChapter(6)).toEqual(['satellite'])
+    expect(PARALLAX_PROPS.some((spec) => (spec.id as string) === 'water_tank')).toBe(false)
   })
 
   it('flutuantes ficam nas bordas; satélites de fundo são bem sutis', () => {
@@ -125,7 +174,10 @@ describe('props da paralaxe', () => {
   })
 
   it('propPoseAt é determinístico e mantém flutuantes nas laterais', () => {
-    for (const spec of PARALLAX_PROPS.filter((item) => item.mode === 'float')) {
+    const floats = PARALLAX_PROPS.filter(
+      (item): item is FloatingPropSpec => item.mode === 'float',
+    )
+    for (const spec of floats) {
       const a = propPoseAt(spec, 500, 1234)
       const b = propPoseAt(spec, 500, 1234)
       expect(b).toEqual(a)
@@ -136,6 +188,29 @@ describe('props da paralaxe', () => {
       const right = a.x >= WORLD_WIDTH - SIDE_BAND_WIDTH
       expect(left || right).toBe(true)
       expect(Number.isFinite(a.rotation)).toBe(true)
+    }
+  })
+
+  it('acompanha o skyline em C1/C2 e some suavemente até ~550 m', () => {
+    const floats = PARALLAX_PROPS.filter(
+      (item): item is FloatingPropSpec => item.mode === 'float',
+    )
+    for (const spec of floats) {
+      const atStart = propPoseAt(spec, 0, 800)
+      const at300 = propPoseAt(spec, camAtMeters(300), 800)
+      const at350 = propPoseAt(spec, camAtMeters(350), 800)
+      const at470 = propPoseAt(spec, camAtMeters(470), 800)
+      const at550 = propPoseAt(spec, camAtMeters(550), 800)
+
+      expect(at300.y - atStart.y).toBeCloseTo(skylineVerticalOffset(camAtMeters(300)), 8)
+      expect(at350.y - atStart.y).toBeCloseTo(skylineVerticalOffset(camAtMeters(350)), 8)
+      // 300 m e 350 m ainda com alpha cheio (C2 ROOFS visível).
+      expect(at300.alpha).toBeCloseTo(atStart.alpha, 8)
+      expect(at350.alpha).toBeCloseTo(atStart.alpha, 8)
+      // Fade nos últimos 120 u (~415–535 m).
+      expect(at470.alpha).toBeGreaterThan(0)
+      expect(at470.alpha).toBeLessThan(atStart.alpha)
+      expect(at550.alpha).toBe(0)
     }
   })
 
@@ -164,17 +239,73 @@ describe('props da paralaxe', () => {
 
   it('propPoseAt tolera entradas inválidas', () => {
     for (const spec of PARALLAX_PROPS) {
-      const pose = propPoseAt(
-        spec,
-        Number.NaN,
-        Number.NaN,
-        Number.NaN,
-      )
+      const pose = propPoseAt(spec, Number.NaN, Number.NaN, Number.NaN)
       expect(Number.isFinite(pose.x)).toBe(true)
       expect(Number.isFinite(pose.y)).toBe(true)
       expect(Number.isFinite(pose.rotation)).toBe(true)
       expect(pose.alpha).toBeGreaterThanOrEqual(0)
       expect(pose.alpha).toBeLessThanOrEqual(1)
+    }
+  })
+})
+
+describe('linha curva das pipas', () => {
+  const kites = PARALLAX_PROPS.filter(
+    (item): item is FloatingPropSpec => item.mode === 'float' && item.id === 'kite',
+  )
+
+  it('sai da base da pipa e ancora na faixa lateral sem invadir o centro', () => {
+    expect(kites.length).toBeGreaterThan(0)
+    for (const spec of kites) {
+      const pose = propPoseAt(spec, 0, 0)
+      const curve = kiteLineCurve(spec, pose, 0)
+      expect(curve).not.toBeNull()
+      if (!curve) continue
+
+      const sideIsLeft = spec.x < WORLD_WIDTH / 2
+      expect(curve.side).toBe(sideIsLeft ? -1 : 1)
+      expect(curve.alpha).toBeCloseTo(KITE_LINE_ALPHA, 8)
+      expect(curve.alpha).toBeGreaterThanOrEqual(0.28)
+      expect(curve.alpha).toBeLessThanOrEqual(0.4)
+      expect(curve.endY).toBeGreaterThan(curve.startY)
+
+      const points = [curve.startX, curve.controlX, curve.endX]
+      for (const x of points) {
+        if (sideIsLeft) {
+          expect(x).toBeGreaterThanOrEqual(0)
+          expect(x).toBeLessThanOrEqual(SIDE_BAND_WIDTH)
+        } else {
+          expect(x).toBeGreaterThanOrEqual(WORLD_WIDTH - SIDE_BAND_WIDTH)
+          expect(x).toBeLessThanOrEqual(WORLD_WIDTH)
+        }
+      }
+
+      const samples = kiteLinePoints(curve)
+      expect(samples).toHaveLength(KITE_LINE_SEGMENTS + 1)
+      expect(samples[0]?.x).toBeCloseTo(curve.startX, 8)
+      expect(samples[0]?.y).toBeCloseTo(curve.startY, 8)
+      expect(samples[samples.length - 1]?.x).toBeCloseTo(curve.endX, 8)
+      expect(samples[samples.length - 1]?.y).toBeCloseTo(curve.endY, 8)
+    }
+  })
+
+  it('acompanha o fade do skyline: cheia em 300/350 m, suave em ~470 m e some em ~550 m', () => {
+    for (const spec of kites) {
+      const pose350 = propPoseAt(spec, camAtMeters(350), 0)
+      const curve350 = kiteLineCurve(spec, pose350, camAtMeters(350))
+      expect(curve350).not.toBeNull()
+      if (curve350) expect(curve350.alpha).toBeCloseTo(KITE_LINE_ALPHA, 8)
+
+      const pose470 = propPoseAt(spec, camAtMeters(470), 0)
+      const curve470 = kiteLineCurve(spec, pose470, camAtMeters(470))
+      expect(curve470).not.toBeNull()
+      if (curve470) {
+        expect(curve470.alpha).toBeLessThan(KITE_LINE_ALPHA)
+        expect(curve470.alpha).toBeGreaterThan(0)
+      }
+
+      const at550 = propPoseAt(spec, camAtMeters(550), 0)
+      expect(kiteLineCurve(spec, at550, camAtMeters(550))).toBeNull()
     }
   })
 })

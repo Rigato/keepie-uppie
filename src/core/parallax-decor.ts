@@ -1,14 +1,15 @@
 import { clamp } from './math'
 
 /**
- * Layout puro da paralaxe temática (Onda 5 / B5.1).
+ * Layout puro da paralaxe temática (Onda 5 / B5.1 + hotfix W5.1).
  *
- * Tudo aqui é determinístico e sem Phaser/DOM: silhuetas laterais dos
- * capítulos clareados (`C1 STREET`, `C2 ROOFS`), posições/escala dos props PNG
- * (`kite`, `water_tank`, `satellite`), lobos das nuvens em camadas e manchas
- * de nebulosa do cosmos. A regra de ouro é manter a faixa central livre: as
- * silhuetas e props flutuantes vivem nas bordas laterais; só o satélite de
- * fundo atravessa devagar e com alpha bem baixo.
+ * Tudo aqui é determinístico e sem Phaser/DOM: faixas de skyline laterais
+ * (`skyline_left`/`skyline_right`) que descem naturalmente conforme a câmera
+ * sobe, poses/escala dos props PNG (`kite`, `satellite`), linha curva das
+ * pipas ancorada na laje lateral, lobos das nuvens em camadas e manchas de
+ * nebulosa do cosmos. A regra de ouro continua: faixas laterais e props
+ * flutuantes vivem nas bordas (corredor central > 300 u livre); só o satélite
+ * de fundo atravessa devagar e com alpha bem baixo.
  */
 
 export type DecorChapter = 1 | 2 | 3 | 4 | 5 | 6
@@ -19,6 +20,69 @@ export const PARALLAX_NEAR_SPAN = 560
 export const SIDE_BAND_WIDTH = 104
 /** Margem além da tela por onde o satélite entra/sai na travessia. */
 export const CROSS_MARGIN = 90
+
+/** Largura renderizada de cada faixa de skyline (u). */
+export const SKYLINE_WIDTH = 114
+/** Linha de base (borda inferior da tela em 0 m) onde o skyline se assenta. */
+export const SKYLINE_BASE_Y = 1080
+/**
+ * Scroll vertical natural do skyline por unidade de `cameraY` (px de mundo).
+ * Em 0 m a base está em y=1080; subir (cameraY negativo) desce a faixa.
+ * Calibrado com `pxPerMeter = 20`: em 300 m a faixa desceu 300 u (mostra
+ * ~235 u superiores de C1/C2); em 350 m desceu 350 u (~185 u superiores,
+ * telhados/caixas d'água de C2); a saída total ocorre por volta de ~535 m.
+ */
+export const SKYLINE_SCROLL_RATE = 0.05
+/** Últimos ~120 u antes da saída total em que o skyline/pipas somem suave. */
+export const SKYLINE_FADE_DISTANCE = 120
+/** Alpha base das duas faixas em tela (legível sem competir com a bola). */
+export const SKYLINE_ALPHA = 0.72
+
+/** Altura renderizada das faixas preservando o aspect nativo dos PNGs. */
+export const SKYLINE_LEFT_HEIGHT = (844 / 180) * SKYLINE_WIDTH
+export const SKYLINE_RIGHT_HEIGHT = (801 / 180) * SKYLINE_WIDTH
+/**
+ * Deslocamento em que a faixa mais alta (esquerda) sai totalmente pela borda
+ * inferior: `baseY + offset - altura >= 1080` ⇔ `offset >= altura`.
+ */
+export const SKYLINE_EXIT_OFFSET = SKYLINE_LEFT_HEIGHT
+
+/**
+ * Deslocamento vertical (u) da base do skyline conforme a câmera sobe.
+ * `cameraY` é o scrollY do Phaser (negativo ao subir); entradas inválidas ou
+ * câmera abaixo da origem não descem a faixa.
+ */
+export function skylineVerticalOffset(cameraY: number): number {
+  if (!Number.isFinite(cameraY)) return 0
+  return Math.max(0, -cameraY) * SKYLINE_SCROLL_RATE
+}
+
+/**
+ * Visibilidade (0..1) do skyline e das pipas presas a ele.
+ *
+ * Calibração: com `pxPerMeter = 20` e taxa 0.05, a faixa mais alta (~534.5 u)
+ * sai toda da tela quando `offset >= 534.5`, ou seja, por volta de ~535 m de
+ * altitude; o fade cobre os últimos 120 u de saída (≈ offset 414.5..534.5,
+ * ~415–535 m). Marcos: em 0 m = 1; em ~300 m = 1 (~235 u superiores
+ * visíveis); em ~350 m = 1 (~185 u superiores — telhados/caixas d'água de
+ * C2); em ~550 m (já passando de C3 SKY) = 0.
+ */
+export function skylineVisibility(cameraY: number): number {
+  const offset = skylineVerticalOffset(cameraY)
+  const remaining = SKYLINE_EXIT_OFFSET - offset
+  if (remaining <= 0) return 0
+  if (remaining >= SKYLINE_FADE_DISTANCE) return 1
+  return clamp(remaining / SKYLINE_FADE_DISTANCE, 0, 1)
+}
+
+/** Constantes da linha curva fina das pipas (ancorada na borda lateral). */
+export const KITE_LINE_ALPHA = 0.34
+export const KITE_LINE_ANCHOR_INSET_X = 52
+export const KITE_LINE_ANCHOR_INSET_Y = 26
+export const KITE_LINE_BEND = 16
+export const KITE_LINE_SEGMENTS = 12
+/** Altura nativa do `kite.png` (para achar a base do losango). */
+export const KITE_NATIVE_HEIGHT = 140
 
 /** `wrap` resiliente a valores negativos e inválidos (span deve ser > 0). */
 export function wrapSpan(value: number, span: number): number {
@@ -74,90 +138,17 @@ export function mirrorShape(shape: SilhouetteShape, worldWidth: number): Silhoue
   return { ...shape, x1: worldWidth - shape.x1, x2: worldWidth - shape.x2 }
 }
 
-function bothSides(left: readonly SilhouetteShape[], worldWidth: number): SilhouetteShape[] {
-  return [...left, ...left.map((shape) => mirrorShape(shape, worldWidth))]
-}
-
-/** Lado esquerdo do C1 STREET: lajes, beirais, postes e fios curtos. */
-const STREET_LEFT: readonly SilhouetteShape[] = [
-  { kind: 'rect', y: 40, x: -12, w: 78, h: 142, alpha: 0.075 },
-  { kind: 'rect', y: 382, x: -12, w: 66, h: 156, alpha: 0.06 },
-  { kind: 'rect', y: 636, x: -12, w: 90, h: 118, alpha: 0.07 },
-  { kind: 'rect', y: 174, x: 0, w: 86, h: 7, alpha: 0.11 },
-  { kind: 'rect', y: 530, x: 0, w: 74, h: 6, alpha: 0.09 },
-  { kind: 'rect', y: 746, x: 0, w: 96, h: 7, alpha: 0.1 },
-  { kind: 'rect', y: 226, x: 28, w: 5, h: 176, alpha: 0.1 },
-  { kind: 'rect', y: 256, x: 18, w: 26, h: 4, alpha: 0.1 },
-  { kind: 'rect', y: 592, x: 42, w: 5, h: 150, alpha: 0.09 },
-  { kind: 'rect', y: 620, x: 32, w: 24, h: 4, alpha: 0.09 },
-  { kind: 'line', y: 258, x1: 30, dy1: 0, x2: 96, dy2: 24, width: 1.4, alpha: 0.09 },
-  { kind: 'line', y: 266, x1: 30, dy1: 0, x2: 88, dy2: 20, width: 1.2, alpha: 0.07 },
-  { kind: 'line', y: 622, x1: 44, dy1: 0, x2: 98, dy2: 18, width: 1.3, alpha: 0.08 },
-  { kind: 'line', y: 630, x1: 44, dy1: 0, x2: 92, dy2: 16, width: 1.1, alpha: 0.06 },
-  { kind: 'line', y: 606, x1: 44, dy1: 0, x2: 6, dy2: 16, width: 1.2, alpha: 0.07 },
-]
-
-/** Lado esquerdo do C2 ROOFS: telhados terracota, platibandas e antenas. */
-const ROOFS_LEFT: readonly SilhouetteShape[] = [
-  { kind: 'rect', y: 76, x: -12, w: 82, h: 132, alpha: 0.06 },
-  { kind: 'rect', y: 404, x: -12, w: 70, h: 128, alpha: 0.055 },
-  { kind: 'rect', y: 700, x: -12, w: 94, h: 96, alpha: 0.065 },
-  {
-    kind: 'poly',
-    y: 76,
-    points: [
-      { x: -12, dy: 0 },
-      { x: 90, dy: 0 },
-      { x: 40, dy: -58 },
-    ],
-    alpha: 0.2,
-    tone: 'terracotta',
-  },
-  {
-    kind: 'poly',
-    y: 404,
-    points: [
-      { x: -12, dy: 0 },
-      { x: 74, dy: 0 },
-      { x: 30, dy: -48 },
-    ],
-    alpha: 0.17,
-    tone: 'terracotta',
-  },
-  {
-    kind: 'poly',
-    y: 700,
-    points: [
-      { x: -12, dy: 0 },
-      { x: 104, dy: 0 },
-      { x: 48, dy: -68 },
-    ],
-    alpha: 0.19,
-    tone: 'terracotta',
-  },
-  { kind: 'rect', y: 74, x: 0, w: 88, h: 6, alpha: 0.16, tone: 'terracotta' },
-  { kind: 'rect', y: 402, x: 0, w: 72, h: 5, alpha: 0.14, tone: 'terracotta' },
-  { kind: 'rect', y: 698, x: 0, w: 100, h: 6, alpha: 0.15, tone: 'terracotta' },
-  { kind: 'line', y: 18, x1: 58, dy1: 0, x2: 58, dy2: 42, width: 1.8, alpha: 0.11 },
-  { kind: 'line', y: 30, x1: 48, dy1: 0, x2: 68, dy2: 0, width: 1.4, alpha: 0.1 },
-  { kind: 'line', y: 38, x1: 51, dy1: 0, x2: 65, dy2: 0, width: 1.2, alpha: 0.09 },
-  { kind: 'line', y: 346, x1: 44, dy1: 0, x2: 44, dy2: 38, width: 1.6, alpha: 0.1 },
-  { kind: 'line', y: 356, x1: 35, dy1: 0, x2: 53, dy2: 0, width: 1.2, alpha: 0.09 },
-  { kind: 'line', y: 320, x1: 20, dy1: 0, x2: 96, dy2: 16, width: 1.2, alpha: 0.07 },
-  { kind: 'line', y: 580, x1: 26, dy1: 0, x2: 92, dy2: 12, width: 1.1, alpha: 0.06 },
-]
-
-/** Silhuetas laterais por capítulo (C3–C6 não usam silhuetas laterais). */
+/** Silhuetas laterais procedurais: aposentadas na W5.1 (as faixas são PNG). */
 export const SIDE_SILHOUETTES: Readonly<Record<DecorChapter, readonly SilhouetteShape[]>> = {
-  1: bothSides(STREET_LEFT, 540),
-  2: bothSides(ROOFS_LEFT, 540),
+  1: [],
+  2: [],
   3: [],
   4: [],
   5: [],
   6: [],
 }
 
-export type ParallaxPropId = 'kite' | 'water_tank' | 'satellite'
+export type ParallaxPropId = 'kite' | 'satellite'
 
 export interface FloatingPropSpec {
   mode: 'float'
@@ -200,9 +191,10 @@ function rightX(x: number): number {
 }
 
 /**
- * Props PNG por capítulo. `C1`: pipas nas laterais; `C2`: caixas d'água nas
- * lajes + pipas; `C4–C6`: satélite atravessando devagar no fundo, bem sutil.
- * `C3` fica só com nuvens em camadas.
+ * Props PNG por capítulo. `C1`/`C2`: pipas nas laterais (com linha curva
+ * ancorada na faixa do skyline); `C4–C6`: satélite atravessando devagar no
+ * fundo, bem sutil. `C3` fica só com nuvens em camadas. As caixas d'água
+ * agora fazem parte da arte integrada do skyline (não flutuam mais).
  */
 export const PARALLAX_PROPS: readonly ParallaxPropSpec[] = Object.freeze([
   {
@@ -232,34 +224,6 @@ export const PARALLAX_PROPS: readonly ParallaxPropSpec[] = Object.freeze([
     speedRadPerMs: 0.0009,
     swayRotation: 0.12,
     phase: 2.4,
-  },
-  {
-    mode: 'float',
-    chapter: 2,
-    id: 'water_tank',
-    x: 70,
-    y: 230,
-    scale: 0.36,
-    alpha: 0.9,
-    swayX: 0,
-    bobY: 1.4,
-    speedRadPerMs: 0.0006,
-    swayRotation: 0.012,
-    phase: 1.1,
-  },
-  {
-    mode: 'float',
-    chapter: 2,
-    id: 'water_tank',
-    x: rightX(70),
-    y: 560,
-    scale: 0.32,
-    alpha: 0.86,
-    swayX: 0,
-    bobY: 1.2,
-    speedRadPerMs: 0.0007,
-    swayRotation: 0.01,
-    phase: 3.0,
   },
   {
     mode: 'float',
@@ -335,9 +299,10 @@ export interface PropPose {
 }
 
 /**
- * Pose determinística de um prop no instante `timeMs`. Flutuantes oscilam na
- * borda e dão a volta no span da paralaxe; o satélite atravessa a tela de
- * `-CROSS_MARGIN` a `largura + CROSS_MARGIN` ao longo de `cycleMs`.
+ * Pose determinística de um prop no instante `timeMs`. As pipas descem junto
+ * com a faixa do skyline (mesmo scroll natural, sem wrap) e somem no fade da
+ * faixa; o satélite atravessa a tela de `-CROSS_MARGIN` a
+ * `largura + CROSS_MARGIN` ao longo de `cycleMs`.
  */
 export function propPoseAt(
   spec: ParallaxPropSpec,
@@ -366,13 +331,75 @@ export function propPoseAt(
   const sway = Math.sin(t * speed * 0.8 + spec.phase * 5.1)
   return {
     x: spec.x + sway * spec.swayX,
-    y: wrapSpan(
-      spec.y - cam * 0.12 + t * 0.004 + bob * spec.bobY,
-      PARALLAX_FAR_SPAN,
-    ),
+    y: spec.y + skylineVerticalOffset(cam) + bob * spec.bobY,
     rotation: Math.sin(t * speed * 1.1 + spec.phase * 6.3) * spec.swayRotation,
-    alpha,
+    alpha: clamp(alpha * skylineVisibility(cam), 0, 1),
   }
+}
+
+export interface KiteLineCurve {
+  /** Lado da tela onde a pipa vive (-1 esquerda, +1 direita). */
+  side: -1 | 1
+  startX: number
+  startY: number
+  controlX: number
+  controlY: number
+  /** Ancoragem na laje/borda lateral do skyline. */
+  endX: number
+  endY: number
+  alpha: number
+}
+
+/**
+ * Curva quadrática (em coordenadas de tela) que sai da base da pipa e desce
+ * até a faixa de skyline do mesmo lado. Some junto com a faixa (visibility 0)
+ * e nunca cruza o corredor central.
+ */
+export function kiteLineCurve(
+  spec: FloatingPropSpec,
+  pose: PropPose,
+  cameraY: number,
+): KiteLineCurve | null {
+  if (spec.id !== 'kite') return null
+  const visibility = skylineVisibility(cameraY)
+  if (visibility <= 0) return null
+  const alpha = clamp(KITE_LINE_ALPHA * visibility, 0, 1)
+  if (alpha <= 0.002) return null
+  const scale = Number.isFinite(spec.scale) && spec.scale > 0 ? spec.scale : 0
+  if (scale <= 0) return null
+
+  const side: -1 | 1 = spec.x < 540 / 2 ? -1 : 1
+  const halfH = (KITE_NATIVE_HEIGHT * scale) / 2
+  const rotation = Number.isFinite(pose.rotation) ? pose.rotation : 0
+  const startX = pose.x - Math.sin(rotation) * halfH
+  const startY = pose.y + Math.cos(rotation) * halfH
+
+  const offset = skylineVerticalOffset(cameraY)
+  const edgeHeight = side < 0 ? SKYLINE_LEFT_HEIGHT : SKYLINE_RIGHT_HEIGHT
+  const endX = side < 0 ? KITE_LINE_ANCHOR_INSET_X : 540 - KITE_LINE_ANCHOR_INSET_X
+  const endY = SKYLINE_BASE_Y + offset - edgeHeight + KITE_LINE_ANCHOR_INSET_Y
+  const controlX = (startX + endX) / 2 + side * KITE_LINE_BEND
+  const controlY = (startY + endY) / 2
+
+  return { side, startX, startY, controlX, controlY, endX, endY, alpha }
+}
+
+/** Amostra a curva quadrática em pontos prontos para `Graphics.strokePoints`. */
+export function kiteLinePoints(
+  curve: KiteLineCurve,
+  segments: number = KITE_LINE_SEGMENTS,
+): { x: number; y: number }[] {
+  const steps = Number.isFinite(segments) && segments >= 1 ? Math.floor(segments) : KITE_LINE_SEGMENTS
+  const points: { x: number; y: number }[] = []
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps
+    const inv = 1 - t
+    points.push({
+      x: inv * inv * curve.startX + 2 * inv * t * curve.controlX + t * t * curve.endX,
+      y: inv * inv * curve.startY + 2 * inv * t * curve.controlY + t * t * curve.endY,
+    })
+  }
+  return points
 }
 
 /** Lobo de nuvem como círculo relativo ao raio-base do aglomerado. */

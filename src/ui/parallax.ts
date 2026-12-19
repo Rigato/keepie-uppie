@@ -6,14 +6,19 @@ import {
   PARALLAX_FAR_SPAN,
   PARALLAX_NEAR_SPAN,
   PARALLAX_PROPS,
-  SIDE_SILHOUETTES,
+  SKYLINE_ALPHA,
+  SKYLINE_BASE_Y,
+  SKYLINE_WIDTH,
+  kiteLineCurve,
+  kiteLinePoints,
   propPoseAt,
+  skylineVerticalOffset,
+  skylineVisibility,
   wrapSpan,
-  type DecorChapter,
+  type KiteLineCurve,
   type NebulaTone,
   type ParallaxPropId,
   type ParallaxPropSpec,
-  type SilhouetteShape,
 } from '../core/parallax-decor'
 import { propTextureKey } from '../core/props'
 import { CHAPTER_THEMES, type ChapterTheme } from '../game/chapter-themes'
@@ -21,16 +26,18 @@ import { PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 
 /**
- * Duas camadas de paralaxe + cenário lateral por capítulo (Onda 5 / B5.1):
- * - silhuetas/props nas bordas laterais (`C1 STREET`, `C2 ROOFS`);
- * - camada distante: astro, nuvens em camadas, estrelas/nebulosa e satélite
- *   atravessando devagar (12% / 6% da câmera);
+ * Duas camadas de paralaxe + cenário lateral por capítulo (Onda 5 / B5.1,
+ * hotfix W5.1):
+ * - faixas `skyline_left`/`skyline_right` nas bordas em `C1`/`C2`, que descem
+ *   naturalmente conforme a câmera sobe e saem pela borda inferior;
+ * - pipas PNG nas laterais com linha curva fina ancorada na laje do skyline;
+ * - camada distante: astro, nuvens em textura única (lobos fundidos, sem
+ *   "diagrama de Venn"), estrelas/nebulosa e satélite atravessando devagar;
  * - camada próxima: riscos de vento, mais rápidos (30% da câmera).
  *
- * O tema controla tintas, alphas e `chapterId` (silhuetas/props). Tudo com
- * alpha baixo e centro livre para não competir com bola/obstáculos/moedas.
- * Os props PNG usam `./assets/props/<id>.png`; sem textura caem no desenho
- * procedural equivalente.
+ * Tudo com alpha baixo e centro livre para não competir com
+ * bola/obstáculos/moedas. Os props PNG usam `./assets/props/<id>.png`; sem
+ * textura caem no desenho procedural equivalente.
  */
 interface Cloud {
   x: number
@@ -59,7 +66,12 @@ interface Star {
 interface PropView {
   spec: ParallaxPropSpec
   image: Phaser.GameObjects.Image | null
-  copy: Phaser.GameObjects.Image | null
+}
+
+interface CloudView {
+  cloud: Cloud
+  back: boolean
+  images: readonly [Phaser.GameObjects.Image, Phaser.GameObjects.Image]
 }
 
 const CLOUDS: readonly Cloud[] = [
@@ -125,9 +137,21 @@ const NEBULA_COLORS: Record<NebulaTone, number> = {
 /** Dimensões nativas aproximadas usadas só no fallback procedural dos props. */
 const FALLBACK_PROP_SIZE: Record<ParallaxPropId, { w: number; h: number }> = {
   kite: { w: 120, h: 140 },
-  water_tank: { w: 160, h: 157 },
   satellite: { w: 160, h: 128 },
 }
+
+/** Textura única da nuvem: raio-base em pixels do canvas e âncora central. */
+const CLOUD_TEXTURE_KEY = 'keepie-cloud-cluster'
+const CLOUD_TEXTURE_R = 64
+const CLOUD_TEXTURE_W = 128
+const CLOUD_TEXTURE_H = 100
+const CLOUD_TEXTURE_ANCHOR_X = 64
+const CLOUD_TEXTURE_ANCHOR_Y = 50
+/** Sombra quente sutil na base da silhueta (baked uma vez na textura). */
+const CLOUD_SHADOW_RIM = 3
+const CLOUD_SHADOW_COLOR = 0xf2c49a
+const CLOUD_WARM_BAND_COLOR = 0xffd7ad
+const CLOUD_WARM_BAND_ALPHA = 0.38
 
 function fillPolygon(
   g: Phaser.GameObjects.Graphics,
@@ -200,17 +224,6 @@ function drawFallbackProp(
     g.lineStyle(Math.max(1, 1.2 * s), PALETTE.ink, a * 0.6)
     g.lineBetween(0, -hh, 0, hh * 0.45)
     g.lineBetween(-hw, 0, hw, 0)
-  } else if (id === 'water_tank') {
-    g.fillStyle(PALETTE.ink, a * 0.85)
-    g.fillRect(-hw * 0.72, hh * 0.22, Math.max(1, w * 0.1), hh * 0.68)
-    g.fillRect(hw * 0.62, hh * 0.22, Math.max(1, w * 0.1), hh * 0.68)
-    g.fillStyle(PALETTE.teal, a)
-    g.fillRoundedRect(-hw * 0.85, -hh * 0.6, w * 0.85, hh * 1.05, w * 0.12)
-    g.fillStyle(PALETTE.ink, a * 0.9)
-    g.fillRoundedRect(-hw * 0.95, -hh * 0.74, w * 0.95, hh * 0.2, hh * 0.08)
-    g.lineStyle(Math.max(1, 1.2 * s), PALETTE.cream, a * 0.45)
-    g.lineBetween(-hw * 0.76, -hh * 0.16, hw * 0.72, -hh * 0.16)
-    g.lineBetween(-hw * 0.76, hh * 0.2, hw * 0.72, hh * 0.2)
   } else {
     g.fillStyle(PALETTE.ramp, a * 0.9)
     g.fillRect(-hw, -hh * 0.25, hw * 0.62, hh * 0.5)
@@ -233,64 +246,58 @@ function drawFallbackProp(
   g.restore()
 }
 
-function drawSilhouetteShape(
+/** Silhueta da nuvem com todos os lobos fundidos (opaca, sem costuras). */
+function drawCloudSilhouette(
   g: Phaser.GameObjects.Graphics,
-  shape: SilhouetteShape,
-  baseY: number,
+  offsetY: number,
+  color: number,
+  alpha: number,
 ): void {
-  const color = shape.tone === 'terracotta' ? PALETTE.terracotta : PALETTE.inkNavy
-  const alpha = clamp(shape.alpha, 0, 1)
-  if (shape.kind === 'rect') {
-    g.fillStyle(color, alpha)
-    g.fillRect(shape.x, baseY, shape.w, shape.h)
-    return
+  const R = CLOUD_TEXTURE_R
+  const ox = CLOUD_TEXTURE_ANCHOR_X
+  const oy = CLOUD_TEXTURE_ANCHOR_Y + offsetY
+  g.fillStyle(color, alpha)
+  for (const lobe of CLOUD_LOBE_LAYOUT) {
+    g.fillCircle(ox + lobe.dx * R, oy + lobe.dy * R, lobe.r * R)
   }
-  if (shape.kind === 'poly') {
-    fillPolygon(
-      g,
-      shape.points.map((point) => ({ x: point.x, y: baseY + point.dy })),
-      color,
-      alpha,
-    )
-    return
-  }
-  g.lineStyle(shape.width, color, alpha)
-  g.lineBetween(shape.x1, baseY + shape.dy1, shape.x2, baseY + shape.dy2)
+  g.fillRoundedRect(ox - R * 0.78, oy, R * 1.56, R * 0.46, R * 0.22)
 }
 
-function drawCloudCluster(
-  g: Phaser.GameObjects.Graphics,
-  x: number,
-  y: number,
-  r: number,
-  tint: number,
-  alpha: number,
-  warm: boolean,
-): void {
-  const a = clamp(alpha, 0, 1)
-  if (a <= 0.002) return
+/**
+ * Pré-renderiza a nuvem UMA única vez num CanvasTexture: sombra quente sutil
+ * na base + silhueta branca opaca com lobos fundidos + faixa quente suave.
+ * As nuvens em cena são `Image` tintadas pelo tema — zero sobreposição de
+ * círculos semitransparentes ("diagrama de Venn").
+ */
+function ensureCloudTexture(scene: Phaser.Scene): void {
+  if (scene.textures.exists(CLOUD_TEXTURE_KEY)) return
+  const g = scene.make.graphics({}, false)
+  drawCloudSilhouette(g, CLOUD_SHADOW_RIM, CLOUD_SHADOW_COLOR, 1)
+  drawCloudSilhouette(g, 0, 0xffffff, 1)
+  g.fillStyle(CLOUD_WARM_BAND_COLOR, CLOUD_WARM_BAND_ALPHA)
+  g.fillRoundedRect(
+    CLOUD_TEXTURE_ANCHOR_X - CLOUD_TEXTURE_R * 0.72,
+    CLOUD_TEXTURE_ANCHOR_Y + CLOUD_TEXTURE_R * 0.16,
+    CLOUD_TEXTURE_R * 1.44,
+    CLOUD_TEXTURE_R * 0.24,
+    CLOUD_TEXTURE_R * 0.12,
+  )
+  g.generateTexture(CLOUD_TEXTURE_KEY, CLOUD_TEXTURE_W, CLOUD_TEXTURE_H)
+  g.destroy()
+}
 
-  if (warm) {
-    const shadowAlpha = clamp(a * 0.34, 0, 1)
-    for (const lobe of CLOUD_LOBE_LAYOUT) {
-      g.fillStyle(PALETTE.amber, shadowAlpha)
-      g.fillCircle(x + lobe.dx * r, y + lobe.dy * r + r * 0.1, lobe.r * r)
-    }
-    g.fillStyle(PALETTE.amber, shadowAlpha)
-    g.fillRoundedRect(x - r * 0.78, y + r * 0.06, r * 1.56, r * 0.44, r * 0.2)
+function strokeKiteLine(g: Phaser.GameObjects.Graphics, curve: KiteLineCurve): void {
+  const points = kiteLinePoints(curve)
+  const first = points[0]
+  if (!first) return
+  g.lineStyle(1.2, PALETTE.ink, curve.alpha)
+  g.beginPath()
+  g.moveTo(first.x, first.y)
+  for (let i = 1; i < points.length; i += 1) {
+    const point = points[i]
+    if (point) g.lineTo(point.x, point.y)
   }
-
-  for (const lobe of CLOUD_LOBE_LAYOUT) {
-    g.fillStyle(tint, a)
-    g.fillCircle(x + lobe.dx * r, y + lobe.dy * r, lobe.r * r)
-  }
-  g.fillStyle(tint, a)
-  g.fillRoundedRect(x - r * 0.78, y, r * 1.56, r * 0.46, r * 0.22)
-
-  const highlightAlpha = clamp(a * 0.42, 0, 1)
-  g.fillStyle(PALETTE.cream, highlightAlpha)
-  g.fillCircle(x - r * 0.12, y - r * 0.16, r * 0.32)
-  g.fillCircle(x + r * 0.18, y - r * 0.1, r * 0.26)
+  g.strokePath()
 }
 
 function repeatedWraps(y: number): readonly number[] {
@@ -298,16 +305,67 @@ function repeatedWraps(y: number): readonly number[] {
 }
 
 export class Parallax {
-  private readonly silhouette: Phaser.GameObjects.Graphics
+  private readonly skylineLeft: Phaser.GameObjects.Image | null
+  private readonly skylineRight: Phaser.GameObjects.Image | null
+  private readonly cloudViews: readonly CloudView[]
+  private readonly kiteLines: Phaser.GameObjects.Graphics
   private readonly far: Phaser.GameObjects.Graphics
   private readonly near: Phaser.GameObjects.Graphics
   private readonly props: readonly PropView[]
 
   constructor(scene: Phaser.Scene, depth = 2) {
-    this.silhouette = scene.add.graphics().setScrollFactor(0).setDepth(depth + 0.02)
-    this.far = scene.add.graphics().setScrollFactor(0).setDepth(depth + 0.04)
-    this.near = scene.add.graphics().setScrollFactor(0).setDepth(depth + 0.1)
+    ensureCloudTexture(scene)
+    this.skylineLeft = this.createSkylineImage(scene, 'skyline_left', 0, 0, depth + 0.02)
+    this.skylineRight = this.createSkylineImage(
+      scene,
+      'skyline_right',
+      1,
+      TUNING.world.width,
+      depth + 0.02,
+    )
+    this.cloudViews = this.createCloudViews(scene, depth + 0.04)
+    this.kiteLines = scene.add.graphics().setScrollFactor(0).setDepth(depth + 0.028)
     this.props = PARALLAX_PROPS.map((spec) => this.createPropView(scene, spec, depth + 0.03))
+    this.far = scene.add.graphics().setScrollFactor(0).setDepth(depth + 0.045)
+    this.near = scene.add.graphics().setScrollFactor(0).setDepth(depth + 0.1)
+  }
+
+  private createSkylineImage(
+    scene: Phaser.Scene,
+    id: 'skyline_left' | 'skyline_right',
+    originX: number,
+    x: number,
+    depth: number,
+  ): Phaser.GameObjects.Image | null {
+    const key = propTextureKey(id)
+    if (!scene.textures.exists(key)) return null
+    const image = scene.add
+      .image(x, SKYLINE_BASE_Y, key)
+      .setOrigin(originX, 1)
+      .setScrollFactor(0)
+      .setDepth(depth)
+    const nativeWidth = image.width > 0 ? image.width : SKYLINE_WIDTH
+    image.setScale(SKYLINE_WIDTH / nativeWidth)
+    image.setAlpha(SKYLINE_ALPHA).setVisible(false)
+    return image
+  }
+
+  private createCloudViews(scene: Phaser.Scene, depth: number): CloudView[] {
+    const make = (cloud: Cloud, back: boolean): CloudView => {
+      const makeImage = (): Phaser.GameObjects.Image =>
+        scene.add
+          .image(cloud.x, 0, CLOUD_TEXTURE_KEY)
+          .setOrigin(0.5, 0.5)
+          .setScrollFactor(0)
+          .setDepth(depth)
+          .setScale(cloud.r / CLOUD_TEXTURE_R)
+          .setVisible(false)
+      return { cloud, back, images: [makeImage(), makeImage()] as const }
+    }
+    return [
+      ...CLOUDS_BACK.map((cloud) => make(cloud, true)),
+      ...CLOUDS.map((cloud) => make(cloud, false)),
+    ]
   }
 
   private createPropView(
@@ -317,7 +375,7 @@ export class Parallax {
   ): PropView {
     const key = propTextureKey(spec.id)
     if (!scene.textures.exists(key)) {
-      return { spec, image: null, copy: null }
+      return { spec, image: null }
     }
     const image = scene.add
       .image(0, 0, key)
@@ -326,84 +384,59 @@ export class Parallax {
       .setScale(spec.scale)
       .setAlpha(spec.alpha)
       .setVisible(false)
-    const copy =
-      spec.mode === 'float'
-        ? scene.add
-            .image(0, 0, key)
-            .setScrollFactor(0)
-            .setDepth(depth)
-            .setScale(spec.scale)
-            .setAlpha(spec.alpha)
-            .setVisible(false)
-        : null
-    return { spec, image, copy }
+    return { spec, image }
   }
 
   update(cameraY: number, timeMs: number, theme: ChapterTheme = CHAPTER_THEMES[3]): void {
-    this.drawSilhouettes(cameraY, timeMs, theme)
+    this.updateSkyline(cameraY, theme)
     this.drawFar(-cameraY * 0.12 + timeMs * 0.0012, -cameraY * 0.06 + timeMs * 0.0006, timeMs, theme)
     this.updateProps(cameraY, timeMs, theme)
     this.drawNear(-cameraY * 0.3 + timeMs * 0.004, theme)
   }
 
-  private drawSilhouettes(cameraY: number, timeMs: number, theme: ChapterTheme): void {
-    const g = this.silhouette
-    g.clear()
-    const chapter = clamp(Math.round(theme.chapterId), 1, 6) as DecorChapter
-    const shapes = SIDE_SILHOUETTES[chapter]
-    if (!shapes || shapes.length === 0) return
-
-    const offset = -cameraY * 0.12 + timeMs * 0.0012
-    for (const shape of shapes) {
-      const y = wrapSpan(shape.y + offset, PARALLAX_FAR_SPAN)
-      for (const wrappedY of repeatedWraps(y)) {
-        drawSilhouetteShape(g, shape, wrappedY)
-      }
+  private updateSkyline(cameraY: number, theme: ChapterTheme): void {
+    const chapter = clamp(Math.round(theme.chapterId), 1, 6)
+    const visibility = chapter <= 2 ? skylineVisibility(cameraY) : 0
+    const alpha = clamp(SKYLINE_ALPHA * visibility, 0, 1)
+    const visible = visibility > 0.002 && alpha > 0.002
+    const baseY = SKYLINE_BASE_Y + skylineVerticalOffset(cameraY)
+    for (const image of [this.skylineLeft, this.skylineRight]) {
+      if (!image) continue
+      image.setVisible(visible)
+      if (visible) image.setY(baseY).setAlpha(alpha)
     }
   }
 
   private updateProps(cameraY: number, timeMs: number, theme: ChapterTheme): void {
     const chapter = Math.round(theme.chapterId)
     const g = this.far
+    const lines = this.kiteLines
+    lines.clear()
     for (const view of this.props) {
       const spec = view.spec
       const active = spec.chapter === chapter
-
+      if (!active) {
+        view.image?.setVisible(false)
+        continue
+      }
+      const pose = propPoseAt(spec, cameraY, timeMs)
+      const visible = pose.alpha > 0.002
+      if (!visible) {
+        view.image?.setVisible(false)
+        continue
+      }
       if (view.image) {
-        if (!active) {
-          view.image.setVisible(false)
-          view.copy?.setVisible(false)
-          continue
-        }
-        const pose = propPoseAt(spec, cameraY, timeMs)
         view.image
           .setVisible(true)
           .setPosition(pose.x, pose.y)
           .setRotation(pose.rotation)
           .setAlpha(pose.alpha)
-        if (view.copy) {
-          view.copy
-            .setVisible(true)
-            .setPosition(pose.x, pose.y + PARALLAX_FAR_SPAN)
-            .setRotation(pose.rotation)
-            .setAlpha(pose.alpha)
-        }
-        continue
+      } else {
+        drawFallbackProp(g, spec.id, pose.x, pose.y, spec.scale, pose.rotation, pose.alpha)
       }
-
-      if (!active) continue
-      const pose = propPoseAt(spec, cameraY, timeMs)
-      drawFallbackProp(g, spec.id, pose.x, pose.y, spec.scale, pose.rotation, pose.alpha)
-      if (spec.mode === 'float') {
-        drawFallbackProp(
-          g,
-          spec.id,
-          pose.x,
-          pose.y + PARALLAX_FAR_SPAN,
-          spec.scale,
-          pose.rotation,
-          pose.alpha,
-        )
+      if (spec.mode === 'float' && spec.id === 'kite') {
+        const curve = kiteLineCurve(spec, pose, cameraY)
+        if (curve) strokeKiteLine(lines, curve)
       }
     }
   }
@@ -417,10 +450,33 @@ export class Parallax {
     const g = this.far
     g.clear()
 
+    this.updateClouds(cloudOffset, theme)
     this.drawCosmicDust(g, starOffset, theme)
     this.drawOrb(g, timeMs, theme)
-    if (theme.cloudAlpha > 0) this.drawClouds(g, cloudOffset, theme)
     if (theme.starAlpha > 0) this.drawStars(g, starOffset, timeMs, theme)
+  }
+
+  private updateClouds(cloudOffset: number, theme: ChapterTheme): void {
+    const baseAlpha = clamp(theme.cloudAlpha, 0, 1)
+    const backOffset = cloudOffset * 0.58 + 130
+    for (const view of this.cloudViews) {
+      const offset = view.back ? backOffset : cloudOffset
+      const factor = view.back ? 0.42 : 0.82
+      const alpha = clamp(baseAlpha * view.cloud.weight * factor, 0, 1)
+      if (alpha <= 0.002) {
+        for (const image of view.images) image.setVisible(false)
+        continue
+      }
+      const y = wrapSpan(view.cloud.y + offset, PARALLAX_FAR_SPAN)
+      const ys = [y, y + PARALLAX_FAR_SPAN]
+      for (let i = 0; i < view.images.length; i += 1) {
+        view.images[i]
+          .setVisible(true)
+          .setPosition(view.cloud.x, ys[i])
+          .setAlpha(alpha)
+          .setTint(theme.cloudTint)
+      }
+    }
   }
 
   private drawCosmicDust(
@@ -436,31 +492,6 @@ export class Parallax {
       g.fillStyle(color, clamp(blob.alpha * strength, 0, 1))
       for (const wrappedY of repeatedWraps(y)) {
         g.fillCircle(blob.x, wrappedY, blob.r)
-      }
-    }
-  }
-
-  private drawClouds(
-    g: Phaser.GameObjects.Graphics,
-    cloudOffset: number,
-    theme: ChapterTheme,
-  ): void {
-    const warm = theme.chapterId <= 3
-    const backOffset = cloudOffset * 0.58 + 130
-
-    for (const cloud of CLOUDS_BACK) {
-      const y = wrapSpan(cloud.y + backOffset, PARALLAX_FAR_SPAN)
-      const alpha = clamp(theme.cloudAlpha * cloud.weight * 0.42, 0, 1)
-      for (const wrappedY of repeatedWraps(y)) {
-        drawCloudCluster(g, cloud.x, wrappedY, cloud.r, theme.cloudTint, alpha, warm)
-      }
-    }
-
-    for (const cloud of CLOUDS) {
-      const y = wrapSpan(cloud.y + cloudOffset, PARALLAX_FAR_SPAN)
-      const alpha = clamp(theme.cloudAlpha * cloud.weight * 0.82, 0, 1)
-      for (const wrappedY of repeatedWraps(y)) {
-        drawCloudCluster(g, cloud.x, wrappedY, cloud.r, theme.cloudTint, alpha, warm)
       }
     }
   }
