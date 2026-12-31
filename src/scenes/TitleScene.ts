@@ -15,6 +15,7 @@ import { preloadConsumableIcons } from '../ui/consumable-icons'
 import { setPageAtmosphere } from '../ui/page-atmosphere'
 import { Parallax } from '../ui/parallax'
 import { preloadPropAssets } from '../ui/props'
+import { preloadSpriteAssets } from '../ui/sprites'
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -29,6 +30,7 @@ export class BootScene extends Phaser.Scene {
     preloadBallAssets(this)
     preloadPropAssets(this)
     preloadConsumableIcons(this)
+    preloadSpriteAssets(this)
   }
 
   create(): void {

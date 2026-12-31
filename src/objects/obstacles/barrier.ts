@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { clamp } from '../../core/math'
 import { circleRectHit } from '../../core/collision'
+import { spriteSizeForHeight, spriteTextureKey } from '../../core/sprites'
 import type { BallLike, ObstacleSpawn } from '../../game/contracts'
 import { PALETTE } from '../../game/palette'
 import { TUNING } from '../../game/tuning'
@@ -33,6 +34,12 @@ const PLAYER_SKINS = [PALETTE.barrierSkinA, PALETTE.barrierSkinB] as const
 /** Fração do passo ocupada pelo torso (o resto vira espaço entre ombros). */
 const TORSO_RATIO = 0.89
 const TORSO_VARIATION = 0.015
+/**
+ * Altura visual do PNG de cada jogador (proporção nativa 96×112 preservada:
+ * ≈ 41.1 u de largura). O centro vertical coincide com o da hitbox; o sprite
+ * se estende um pouco acima/abaixo dos 32 u da barreira. [TESTE]
+ */
+const PLAYER_SPRITE_HEIGHT = 48
 
 /** `spec.variant` escolhe 2/3/5 jogadores; ausente ou inválido mantém 4. */
 function playerCount(spec: ObstacleSpawn): number {
@@ -88,66 +95,88 @@ export const createBarrier: ObstacleFactory = (scene, spec) => {
   const bounds = new Phaser.Geom.Rectangle(spec.x - halfW, spec.y - halfH, spec.width, spec.height)
 
   const root = scene.add.container(spec.x, spec.y).setDepth(5)
-  const fabric = scene.add.graphics()
-
-  const shirt = PALETTE.barrier
-  const shirtShade = darken(shirt, 0.62)
-  const shirtLight = lighten(shirt, 1.3)
-  const shorts = PALETTE.barrierShorts
-  const dark = PALETTE.barrierDark
-
   const players = buildPlayers(playerCount(spec), spec.width)
-  for (const player of players) {
-    const px = player.x
-    const py = player.y
-    const torsoW = player.width
+  const bodyParts: Phaser.GameObjects.GameObject[] = []
 
-    // Pernas e chuteiras escuras: dois blocos curtos na base da silhueta.
-    fabric.fillStyle(dark, 1)
-    fabric.fillRoundedRect(px - 9, py + 9, 8, 6, 2)
-    fabric.fillRoundedRect(px + 1, py + 9, 8, 6, 2)
+  // Sprites PNG dos jogadores (A/B alternados pelo índice determinístico).
+  // Sem qualquer um dos dois, cai no desenho vetorial antigo por inteiro.
+  const keyA = spriteTextureKey('barrier_player_a')
+  const keyB = spriteTextureKey('barrier_player_b')
+  const hasSprites = scene.textures.exists(keyA) && scene.textures.exists(keyB)
 
-    // Short claro, com contorno fino e luz de cima.
-    fabric.fillStyle(shorts, 1)
-    fabric.fillRoundedRect(px - 14, py + 3.5, 28, 7, 2.5)
-    fabric.lineStyle(1, dark, 0.85)
-    fabric.strokeRoundedRect(px - 14, py + 3.5, 28, 7, 2.5)
-    fabric.fillStyle(lighten(shorts, 1.06), 0.6)
-    fabric.fillEllipse(px, py + 5.5, 18, 2.6)
+  if (hasSprites) {
+    const size = spriteSizeForHeight('barrier_player_a', PLAYER_SPRITE_HEIGHT)
+    for (let i = 0; i < players.length; i += 1) {
+      const player = players[i]
+      if (!player) continue
+      const sprite = scene.add
+        .image(player.x, player.y, i % 2 === 0 ? keyA : keyB)
+        .setOrigin(0.5, 0.5)
+        .setDisplaySize(size.width, size.height)
+      bodyParts.push(sprite)
+    }
+  } else {
+    const fabric = scene.add.graphics()
 
-    // Camisa: corpo arredondado + ombros arredondados, sem aresta de barra.
-    fabric.fillStyle(shirt, 1)
-    fabric.fillRoundedRect(px - torsoW / 2, py - 5, torsoW, 10, 3)
-    fabric.fillCircle(px - torsoW / 2 + 3, py - 3, 4)
-    fabric.fillCircle(px + torsoW / 2 - 3, py - 3, 4)
-    fabric.lineStyle(1, dark, 0.9)
-    fabric.strokeRoundedRect(px - torsoW / 2, py - 5, torsoW, 10, 3)
-    // Luz de cima, na mesma direção dos outros objetos do jogo.
-    fabric.fillStyle(shirtLight, 0.34)
-    fabric.fillEllipse(px, py - 3.2, torsoW * 0.55, 3.2)
+    const shirt = PALETTE.barrier
+    const shirtShade = darken(shirt, 0.62)
+    const shirtLight = lighten(shirt, 1.3)
+    const shorts = PALETTE.barrierShorts
+    const dark = PALETTE.barrierDark
 
-    // Braços cruzados na frente do peito: contorno escuro e pele por cima.
-    fabric.lineStyle(5, dark, 0.95)
-    fabric.lineBetween(px - torsoW / 2 + 3, py - 2.5, px + 10, py + 3)
-    fabric.lineBetween(px + torsoW / 2 - 3, py - 2.5, px - 10, py + 3)
-    fabric.lineStyle(3, player.skin, 1)
-    fabric.lineBetween(px - torsoW / 2 + 3, py - 2.5, px + 10, py + 3)
-    fabric.lineBetween(px + torsoW / 2 - 3, py - 2.5, px - 10, py + 3)
-    fabric.fillStyle(player.skin, 1)
-    fabric.fillCircle(px + 10, py + 3, 2.6)
-    fabric.fillCircle(px - 10, py + 3, 2.6)
+    for (const player of players) {
+      const px = player.x
+      const py = player.y
+      const torsoW = player.width
 
-    // Cabeça e cabelo escuro, com brilho discreto no topo.
-    fabric.fillStyle(player.skin, 1)
-    fabric.fillCircle(px, py - 10.5, 5.2)
-    fabric.lineStyle(1, dark, 0.9)
-    fabric.strokeCircle(px, py - 10.5, 5.2)
-    fabric.fillStyle(dark, 1)
-    fabric.fillEllipse(px, py - 13.2, 10.4, 5.2)
-    fabric.fillStyle(shirtShade, 0.5)
-    fabric.fillEllipse(px + 4, py - 12.4, 3, 4)
-    fabric.fillStyle(0xffffff, 0.26)
-    fabric.fillEllipse(px - 1.6, py - 11.2, 3, 2)
+      // Pernas e chuteiras escuras: dois blocos curtos na base da silhueta.
+      fabric.fillStyle(dark, 1)
+      fabric.fillRoundedRect(px - 9, py + 9, 8, 6, 2)
+      fabric.fillRoundedRect(px + 1, py + 9, 8, 6, 2)
+
+      // Short claro, com contorno fino e luz de cima.
+      fabric.fillStyle(shorts, 1)
+      fabric.fillRoundedRect(px - 14, py + 3.5, 28, 7, 2.5)
+      fabric.lineStyle(1, dark, 0.85)
+      fabric.strokeRoundedRect(px - 14, py + 3.5, 28, 7, 2.5)
+      fabric.fillStyle(lighten(shorts, 1.06), 0.6)
+      fabric.fillEllipse(px, py + 5.5, 18, 2.6)
+
+      // Camisa: corpo arredondado + ombros arredondados, sem aresta de barra.
+      fabric.fillStyle(shirt, 1)
+      fabric.fillRoundedRect(px - torsoW / 2, py - 5, torsoW, 10, 3)
+      fabric.fillCircle(px - torsoW / 2 + 3, py - 3, 4)
+      fabric.fillCircle(px + torsoW / 2 - 3, py - 3, 4)
+      fabric.lineStyle(1, dark, 0.9)
+      fabric.strokeRoundedRect(px - torsoW / 2, py - 5, torsoW, 10, 3)
+      // Luz de cima, na mesma direção dos outros objetos do jogo.
+      fabric.fillStyle(shirtLight, 0.34)
+      fabric.fillEllipse(px, py - 3.2, torsoW * 0.55, 3.2)
+
+      // Braços cruzados na frente do peito: contorno escuro e pele por cima.
+      fabric.lineStyle(5, dark, 0.95)
+      fabric.lineBetween(px - torsoW / 2 + 3, py - 2.5, px + 10, py + 3)
+      fabric.lineBetween(px + torsoW / 2 - 3, py - 2.5, px - 10, py + 3)
+      fabric.lineStyle(3, player.skin, 1)
+      fabric.lineBetween(px - torsoW / 2 + 3, py - 2.5, px + 10, py + 3)
+      fabric.lineBetween(px + torsoW / 2 - 3, py - 2.5, px - 10, py + 3)
+      fabric.fillStyle(player.skin, 1)
+      fabric.fillCircle(px + 10, py + 3, 2.6)
+      fabric.fillCircle(px - 10, py + 3, 2.6)
+
+      // Cabeça e cabelo escuro, com brilho discreto no topo.
+      fabric.fillStyle(player.skin, 1)
+      fabric.fillCircle(px, py - 10.5, 5.2)
+      fabric.lineStyle(1, dark, 0.9)
+      fabric.strokeCircle(px, py - 10.5, 5.2)
+      fabric.fillStyle(dark, 1)
+      fabric.fillEllipse(px, py - 13.2, 10.4, 5.2)
+      fabric.fillStyle(shirtShade, 0.5)
+      fabric.fillEllipse(px + 4, py - 12.4, 3, 4)
+      fabric.fillStyle(0xffffff, 0.26)
+      fabric.fillEllipse(px - 1.6, py - 11.2, 3, 2)
+    }
+    bodyParts.push(fabric)
   }
 
   // Poeirinha reutilizável, ancorada na peça e reposicionada a cada toque.
@@ -156,7 +185,7 @@ export const createBarrier: ObstacleFactory = (scene, spec) => {
     .setStrokeStyle(2, PALETTE.barrierDark, 0.6)
     .setAlpha(0)
 
-  root.add([fabric, ripple])
+  root.add([...bodyParts, ripple])
 
   let lastContactAt = Number.NEGATIVE_INFINITY
   let destroyed = false

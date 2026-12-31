@@ -322,15 +322,15 @@ async function main() {
           .filter((text) => typeof text === 'string')
         return {
           label:
-            texts.find((text) => /^W7 · 0\.16\.0-mvp1 · /.test(text)) ??
+            texts.find((text) => /^W8\.1 · 0\.17\.0-mvp1 · /.test(text)) ??
             texts.find((text) => text.includes('-mvp1')) ??
             null,
           texts,
         }
       })
-      if (!buildLabel.label || !/^W7 · 0\.16\.0-mvp1 · /.test(buildLabel.label)) {
+      if (!buildLabel.label || !/^W8\.1 · 0\.17\.0-mvp1 · /.test(buildLabel.label)) {
         throw new Error(
-          `label de build ausente/incorreto na Title (esperado prefixo "W7 · 0.16.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
+          `label de build ausente/incorreto na Title (esperado prefixo "W8.1 · 0.17.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
         )
       }
 
@@ -407,6 +407,51 @@ async function main() {
         )
       }
       return '7 PNGs de props carregados sem 404 (sparrow/kite/water_tank/crate/satellite/skyline_left/skyline_right)'
+    })
+
+    await runStep('Sprites: 6 PNGs de ./assets/sprites/ carregados', async () => {
+      const sprites = await page.evaluate(() => {
+        const manager = window.keepie?.game?.textures
+        if (!manager) return null
+        const expected = [
+          { id: 'coin', width: 96, height: 96 },
+          { id: 'coin_special', width: 96, height: 96 },
+          { id: 'barrier_player_a', width: 96, height: 112 },
+          { id: 'barrier_player_b', width: 96, height: 112 },
+          { id: 'bumper', width: 128, height: 128 },
+          { id: 'spring', width: 144, height: 72 },
+        ]
+        return expected.map((entry) => {
+          const key = `keepie-sprite-${entry.id}`
+          const exists = manager.exists(key)
+          const source = exists ? manager.get(key)?.getSourceImage?.() : null
+          return {
+            id: entry.id,
+            expectedWidth: entry.width,
+            expectedHeight: entry.height,
+            exists,
+            width: source?.width ?? 0,
+            height: source?.height ?? 0,
+          }
+        })
+      })
+      if (!sprites) throw new Error('TextureManager indisponível no window.keepie.game')
+      const bad = sprites.filter(
+        (entry) =>
+          !entry.exists ||
+          entry.width !== entry.expectedWidth ||
+          entry.height !== entry.expectedHeight,
+      )
+      if (bad.length > 0) {
+        throw new Error(
+          `PNGs de sprites ausentes/inválidos: ${bad
+            .map((entry) =>
+              `${entry.id}(${entry.exists ? `${entry.width}x${entry.height}` : 'missing'})`,
+            )
+            .join(', ')}`,
+        )
+      }
+      return '6 PNGs de sprites carregados nas dimensões nativas (coin/coin_special 96×96, barrier_player_a/b 96×112, bumper 128×128, spring 144×72)'
     })
 
     await runStep('Loja: BOOSTS com 7 itens (PASSIVES/ACTIVATABLES), GEAR e BACK', async () => {

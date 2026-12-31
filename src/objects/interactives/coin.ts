@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { coinRadiusFor, coinValueFor } from '../../core/coin-patterns'
+import { spriteTextureKey } from '../../core/sprites'
 import { PALETTE } from '../../game/palette'
 import type { InteractiveContact, InteractiveFactory } from './types'
 
@@ -24,6 +25,13 @@ const HALO_MS = 720
 const STAR_POINTS = 10
 const STAR_OUTER = 0.64
 const STAR_INNER = 0.28
+
+/**
+ * Folga do PNG da moeda além do diâmetro da hitbox: o sprite tem contorno
+ * próprio e 4 px de margem nativa; 2.15× deixa o aro nítido sem inflar demais.
+ * [TESTE]
+ */
+const COIN_SPRITE_SCALE = 2.15
 
 /** Pop: quantidade de fragmentos, distância máxima e duração. */
 const POP_MIN = 4
@@ -72,32 +80,45 @@ export const createCoin: InteractiveFactory = (scene, spec) => {
     })
   }
 
-  // Corpo: disco dourado com aro interno e brilho (ou disco laranja com
-  // estrela dourada na especial).
-  const visual = scene.add.graphics()
-  if (special) {
-    visual.fillStyle(PALETTE.coinSpecial, 1)
-    visual.fillCircle(0, 0, radius)
-    visual.lineStyle(Math.max(2, radius * 0.14), PALETTE.ballShade, 0.95)
-    visual.strokeCircle(0, 0, radius * 0.93)
-    visual.lineStyle(1.5, PALETTE.coinSpecialGlow, 0.75)
-    visual.strokeCircle(0, 0, radius * 0.76)
+  // Corpo: PNG da moeda (comum ou especial) quando carregado; sem a textura,
+  // o desenho vetorial antigo continua como fallback automático.
+  const spriteId = special ? 'coin_special' : 'coin'
+  const spriteKey = spriteTextureKey(spriteId)
+  let visual: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics
 
-    const points: Phaser.Math.Vector2[] = []
-    for (let i = 0; i < STAR_POINTS; i += 1) {
-      const r = radius * (i % 2 === 0 ? STAR_OUTER : STAR_INNER)
-      const angle = -Math.PI / 2 + (i * Math.PI) / (STAR_POINTS / 2)
-      points.push(new Phaser.Math.Vector2(Math.cos(angle) * r, Math.sin(angle) * r))
-    }
-    visual.fillStyle(PALETTE.coinSpecialGlow, 1)
-    visual.fillPoints(points, true)
+  if (scene.textures.exists(spriteKey)) {
+    const display = radius * COIN_SPRITE_SCALE
+    visual = scene.add
+      .image(0, 0, spriteKey)
+      .setOrigin(0.5, 0.5)
+      .setDisplaySize(display, display)
   } else {
-    visual.fillStyle(PALETTE.coin, 1)
-    visual.fillCircle(0, 0, radius)
-    visual.lineStyle(Math.max(1.5, radius * 0.12), PALETTE.ballShade, 0.9)
-    visual.strokeCircle(0, 0, radius * 0.66)
-    visual.fillStyle(0xffffff, 0.6)
-    visual.fillCircle(-radius * 0.32, -radius * 0.34, radius * 0.2)
+    const graphics = scene.add.graphics()
+    if (special) {
+      graphics.fillStyle(PALETTE.coinSpecial, 1)
+      graphics.fillCircle(0, 0, radius)
+      graphics.lineStyle(Math.max(2, radius * 0.14), PALETTE.ballShade, 0.95)
+      graphics.strokeCircle(0, 0, radius * 0.93)
+      graphics.lineStyle(1.5, PALETTE.coinSpecialGlow, 0.75)
+      graphics.strokeCircle(0, 0, radius * 0.76)
+
+      const points: Phaser.Math.Vector2[] = []
+      for (let i = 0; i < STAR_POINTS; i += 1) {
+        const r = radius * (i % 2 === 0 ? STAR_OUTER : STAR_INNER)
+        const angle = -Math.PI / 2 + (i * Math.PI) / (STAR_POINTS / 2)
+        points.push(new Phaser.Math.Vector2(Math.cos(angle) * r, Math.sin(angle) * r))
+      }
+      graphics.fillStyle(PALETTE.coinSpecialGlow, 1)
+      graphics.fillPoints(points, true)
+    } else {
+      graphics.fillStyle(PALETTE.coin, 1)
+      graphics.fillCircle(0, 0, radius)
+      graphics.lineStyle(Math.max(1.5, radius * 0.12), PALETTE.ballShade, 0.9)
+      graphics.strokeCircle(0, 0, radius * 0.66)
+      graphics.fillStyle(0xffffff, 0.6)
+      graphics.fillCircle(-radius * 0.32, -radius * 0.34, radius * 0.2)
+    }
+    visual = graphics
   }
   root.add(visual)
 

@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import { circleCircleHit } from '../../core/collision'
 import { clamp } from '../../core/math'
+import { spriteTextureKey } from '../../core/sprites'
 import type { BallLike } from '../../game/contracts'
 import { PALETTE } from '../../game/palette'
 import { TUNING } from '../../game/tuning'
@@ -24,6 +25,11 @@ const FLASH_MS = 130
 const SQUASH_MS = 55
 const SQUASH_SCALE_X = 1.16
 const SQUASH_SCALE_Y = 0.84
+/**
+ * Folga do PNG quadrado do bumper além do diâmetro da hitbox: o sprite tem
+ * contorno próprio e 4 px de margem nativa por lado. [TESTE]
+ */
+const BUMPER_SPRITE_SCALE = 2.08
 
 /**
  * Bumper: almofada circular que devolve a bola na direção radial.
@@ -40,29 +46,42 @@ export const createBumper: ObstacleFactory = (scene, spec) => {
 
   const root = scene.add.container(spec.x, spec.y).setDepth(5)
 
-  // Corpo teal com relevo: miolo levemente mais claro, anel e ranhuras.
-  const body = scene.add.graphics()
-  body.fillStyle(PALETTE.bumper, 1)
-  body.fillCircle(0, 0, radius)
-  body.fillStyle(0xffffff, 0.08)
-  body.fillCircle(0, 0, innerRadius)
-  body.lineStyle(INNER_RING_THICKNESS, 0xffffff, 0.42)
-  body.strokeCircle(0, 0, innerRadius)
-  body.lineStyle(OUTLINE_THICKNESS, PALETTE.ink, 0.68)
-  body.strokeCircle(0, 0, radius - OUTLINE_THICKNESS / 2)
+  // Corpo: PNG do bumper quando carregado; sem a textura, o desenho vetorial
+  // antigo continua como fallback automático.
+  const spriteKey = spriteTextureKey('bumper')
+  let body: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics
 
-  // Oito ranhuras curtas apontando para fora, com fase determinística pela seed.
-  body.lineStyle(TICK_THICKNESS, PALETTE.ink, TICK_ALPHA)
-  for (let i = 0; i < TICK_COUNT; i += 1) {
-    const angle = tickPhase + (i / TICK_COUNT) * Math.PI * 2
-    const cos = Math.cos(angle)
-    const sin = Math.sin(angle)
-    body.lineBetween(
-      cos * radius * TICK_INNER,
-      sin * radius * TICK_INNER,
-      cos * radius * TICK_OUTER,
-      sin * radius * TICK_OUTER,
-    )
+  if (scene.textures.exists(spriteKey)) {
+    const display = radius * BUMPER_SPRITE_SCALE
+    body = scene.add
+      .image(0, 0, spriteKey)
+      .setOrigin(0.5, 0.5)
+      .setDisplaySize(display, display)
+  } else {
+    const graphics = scene.add.graphics()
+    graphics.fillStyle(PALETTE.bumper, 1)
+    graphics.fillCircle(0, 0, radius)
+    graphics.fillStyle(0xffffff, 0.08)
+    graphics.fillCircle(0, 0, innerRadius)
+    graphics.lineStyle(INNER_RING_THICKNESS, 0xffffff, 0.42)
+    graphics.strokeCircle(0, 0, innerRadius)
+    graphics.lineStyle(OUTLINE_THICKNESS, PALETTE.ink, 0.68)
+    graphics.strokeCircle(0, 0, radius - OUTLINE_THICKNESS / 2)
+
+    // Oito ranhuras curtas apontando para fora, com fase determinística pela seed.
+    graphics.lineStyle(TICK_THICKNESS, PALETTE.ink, TICK_ALPHA)
+    for (let i = 0; i < TICK_COUNT; i += 1) {
+      const angle = tickPhase + (i / TICK_COUNT) * Math.PI * 2
+      const cos = Math.cos(angle)
+      const sin = Math.sin(angle)
+      graphics.lineBetween(
+        cos * radius * TICK_INNER,
+        sin * radius * TICK_INNER,
+        cos * radius * TICK_OUTER,
+        sin * radius * TICK_OUTER,
+      )
+    }
+    body = graphics
   }
 
   // Flash circular, invisível até o primeiro contato.

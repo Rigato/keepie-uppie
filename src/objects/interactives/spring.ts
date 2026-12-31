@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { circleRectHit } from '../../core/collision'
+import { spriteSizeForWidth, spriteTextureKey } from '../../core/sprites'
 import type { BallLike } from '../../game/contracts'
 import { PALETTE } from '../../game/palette'
 import { TUNING } from '../../game/tuning'
@@ -22,6 +23,11 @@ const DIAGONAL_TILT_DEG = 18
 const ARROW_LENGTH = 22
 const ARROW_WING = 10
 const ARROW_SPREAD = 0.6
+/**
+ * Largura visual do PNG da mola em relação à hitbox: 70 × 1.08 = 75.6 u,
+ * com a proporção nativa 2:1 preservada (altura 37.8 u, sem achatar). [TESTE]
+ */
+const SPRING_SPRITE_WIDTH_RATIO = 1.08
 
 const SPRING_BASE = Phaser.Display.Color.ValueToColor(PALETTE.spring)
 const LIGHT_COLOR = Phaser.Display.Color.GetColor(
@@ -73,88 +79,110 @@ export const createSpring: InteractiveFactory = (scene, spec) => {
   glow.fillStyle(PALETTE.spring, 0.11)
   glow.fillEllipse(0, 2, width * 0.94, height * 1.5)
 
-  // Base escura e fina, fixa no fundo do retângulo.
-  const base = scene.add.graphics()
-  base.fillStyle(DARK_COLOR, 1)
-  base.fillRoundedRect(
-    -width / 2,
-    height / 2 - BASE_HEIGHT,
-    width,
-    BASE_HEIGHT,
-    BASE_HEIGHT / 2,
-  )
-  base.lineStyle(1, PALETTE.bg, 0.55)
-  base.strokeRoundedRect(
-    -width / 2 + 0.5,
-    height / 2 - BASE_HEIGHT + 0.5,
-    width - 1,
-    BASE_HEIGHT - 1,
-    BASE_HEIGHT / 2,
-  )
-  base.lineStyle(1, LIGHT_COLOR, 0.22)
-  base.lineBetween(
-    -width / 2 + 4,
-    height / 2 - BASE_HEIGHT + 0.5,
-    width / 2 - 4,
-    height / 2 - BASE_HEIGHT + 0.5,
-  )
+  // Corpo da mola: PNG (base + mola + placa) quando carregado; sem a textura,
+  // o conjunto vetorial antigo continua como fallback automático.
+  const bodyParts: Phaser.GameObjects.GameObject[] = []
+  let coilLayer: Phaser.GameObjects.Container
+  const springKey = spriteTextureKey('spring')
 
-  // Corpo + placa em uma camada própria, ancorada na base: comprimir a escala
-  // vertical empurra a placa para baixo sem deslocar a hitbox.
-  const coilLayer = scene.add.container(0, height / 2 - BASE_HEIGHT)
-  const coil = scene.add.graphics()
+  if (scene.textures.exists(springKey)) {
+    // Sprite 144×72 (2:1) em 75.6 × 37.8 u, sem achatar. Origem (0.5, 1) na
+    // linha inferior da hitbox (y = +height/2): a base coincide com o fundo
+    // do retângulo e o topo fica ~19.8 u acima da superfície superior. [TESTE]
+    const size = spriteSizeForWidth('spring', width * SPRING_SPRITE_WIDTH_RATIO)
+    coilLayer = scene.add.container(0, height / 2)
+    const sprite = scene.add
+      .image(0, 0, springKey)
+      .setOrigin(0.5, 1)
+      .setDisplaySize(size.width, size.height)
+    coilLayer.add(sprite)
+    bodyParts.push(coilLayer)
+  } else {
+    // Base escura e fina, fixa no fundo do retângulo.
+    const base = scene.add.graphics()
+    base.fillStyle(DARK_COLOR, 1)
+    base.fillRoundedRect(
+      -width / 2,
+      height / 2 - BASE_HEIGHT,
+      width,
+      BASE_HEIGHT,
+      BASE_HEIGHT / 2,
+    )
+    base.lineStyle(1, PALETTE.bg, 0.55)
+    base.strokeRoundedRect(
+      -width / 2 + 0.5,
+      height / 2 - BASE_HEIGHT + 0.5,
+      width - 1,
+      BASE_HEIGHT - 1,
+      BASE_HEIGHT / 2,
+    )
+    base.lineStyle(1, LIGHT_COLOR, 0.22)
+    base.lineBetween(
+      -width / 2 + 4,
+      height / 2 - BASE_HEIGHT + 0.5,
+      width / 2 - 4,
+      height / 2 - BASE_HEIGHT + 0.5,
+    )
+    bodyParts.push(base)
 
-  // Zigue-zague do corpo: 3 ou 4 voltas conforme a variação determinística.
-  const turns = spec.variation < 0.5 ? 3 : 4
-  const coilLeft = -width / 2 + COIL_INSET
-  const coilRight = width / 2 - COIL_INSET
+    // Corpo + placa em uma camada própria, ancorada na base: comprimir a escala
+    // vertical empurra a placa para baixo sem deslocar a hitbox.
+    coilLayer = scene.add.container(0, height / 2 - BASE_HEIGHT)
+    const coil = scene.add.graphics()
 
-  const traceZigzag = (
-    graphics: Phaser.GameObjects.Graphics,
-    lineWidth: number,
-    color: number,
-    alpha: number,
-  ): void => {
-    graphics.lineStyle(lineWidth, color, alpha)
-    graphics.beginPath()
-    graphics.moveTo(coilLeft, 0)
-    for (let i = 1; i <= turns; i += 1) {
-      const t = i / turns
-      graphics.lineTo(coilLeft + (coilRight - coilLeft) * t, -bodyHeight * t)
+    // Zigue-zague do corpo: 3 ou 4 voltas conforme a variação determinística.
+    const turns = spec.variation < 0.5 ? 3 : 4
+    const coilLeft = -width / 2 + COIL_INSET
+    const coilRight = width / 2 - COIL_INSET
+
+    const traceZigzag = (
+      graphics: Phaser.GameObjects.Graphics,
+      lineWidth: number,
+      color: number,
+      alpha: number,
+    ): void => {
+      graphics.lineStyle(lineWidth, color, alpha)
+      graphics.beginPath()
+      graphics.moveTo(coilLeft, 0)
+      for (let i = 1; i <= turns; i += 1) {
+        const t = i / turns
+        graphics.lineTo(coilLeft + (coilRight - coilLeft) * t, -bodyHeight * t)
+      }
+      graphics.strokePath()
     }
-    graphics.strokePath()
+
+    // Sombra escura sob o traço claro dá relevo ao zigue-zague.
+    traceZigzag(coil, 4, DARK_COLOR, 0.85)
+    traceZigzag(coil, 2, LIGHT_COLOR, 0.95)
+
+    // Placa clara no topo: o "pise aqui" da mola.
+    coil.fillStyle(LIGHT_COLOR, 1)
+    coil.fillRoundedRect(
+      -plateWidth / 2,
+      -bodyHeight - PLATE_HEIGHT,
+      plateWidth,
+      PLATE_HEIGHT,
+      PLATE_HEIGHT / 2,
+    )
+    coil.lineStyle(1, PALETTE.ink, 0.35)
+    coil.strokeRoundedRect(
+      -plateWidth / 2 + 0.5,
+      -bodyHeight - PLATE_HEIGHT + 0.5,
+      plateWidth - 1,
+      PLATE_HEIGHT - 1,
+      PLATE_HEIGHT / 2,
+    )
+    coil.lineStyle(1.5, 0xffffff, 0.6)
+    coil.lineBetween(
+      -plateWidth / 2 + 5,
+      -bodyHeight - PLATE_HEIGHT + 1.5,
+      plateWidth / 2 - 5,
+      -bodyHeight - PLATE_HEIGHT + 1.5,
+    )
+
+    coilLayer.add(coil)
+    bodyParts.push(coilLayer)
   }
-
-  // Sombra escura sob o traço claro dá relevo ao zigue-zague.
-  traceZigzag(coil, 4, DARK_COLOR, 0.85)
-  traceZigzag(coil, 2, LIGHT_COLOR, 0.95)
-
-  // Placa clara no topo: o "pise aqui" da mola.
-  coil.fillStyle(LIGHT_COLOR, 1)
-  coil.fillRoundedRect(
-    -plateWidth / 2,
-    -bodyHeight - PLATE_HEIGHT,
-    plateWidth,
-    PLATE_HEIGHT,
-    PLATE_HEIGHT / 2,
-  )
-  coil.lineStyle(1, PALETTE.ink, 0.35)
-  coil.strokeRoundedRect(
-    -plateWidth / 2 + 0.5,
-    -bodyHeight - PLATE_HEIGHT + 0.5,
-    plateWidth - 1,
-    PLATE_HEIGHT - 1,
-    PLATE_HEIGHT / 2,
-  )
-  coil.lineStyle(1.5, 0xffffff, 0.6)
-  coil.lineBetween(
-    -plateWidth / 2 + 5,
-    -bodyHeight - PLATE_HEIGHT + 1.5,
-    plateWidth / 2 - 5,
-    -bodyHeight - PLATE_HEIGHT + 1.5,
-  )
-
-  coilLayer.add(coil)
 
   // Impulso: flash na placa e seta na direção do lançamento. A comum aponta
   // para cima; a diagonal é desrotacionada para compensar a inclinação do root
@@ -191,7 +219,7 @@ export const createSpring: InteractiveFactory = (scene, spec) => {
   }
   impulse.setAlpha(0).setVisible(false)
 
-  root.add([glow, base, coilLayer, impulse])
+  root.add([glow, ...bodyParts, impulse])
 
   let lastContactAt = Number.NEGATIVE_INFINITY
   let destroyed = false

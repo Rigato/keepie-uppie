@@ -129,21 +129,21 @@ Análise feita diretamente sobre o código da `W5.1` (`9e52b3d`):
 
 ---
 
-### Onda 8 (`W8`) — Upgrade Visual Completo `Golden Hour Pelada`
-**Versão alvo:** `0.17.0-dev` (`0.17.0-mvp1`, label `W8 · 0.17.0-mvp1 · <sha>`).
-**Assets do Antigravity antes da onda** (conceitos aprovados no diretório de artefatos → exportados em `public/assets/sprites/`):
-1. `coin.png` e `coin_special.png` (`96×96` RGBA)
-2. `barrier_player_a.png` e `barrier_player_b.png` (2 variações de jogador de falta para compor barreiras de 2–5 jogadores)
-3. `breakable_wood.png`, `breakable_metal.png`, `breakable_vault.png` (proporção `~5:1`, ex. `256×52` RGBA, resolvendo definitivamente `crate.png`)
-4. `bumper.png` (`128×128` RGBA)
-5. `spring.png` (`140×48` RGBA)
-6. `pickup_magnet.png`, `pickup_aimed.png`, `pickup_shield.png`, `pickup_sweet.png`, `pickup_feather.png` (`128×128` RGBA)
+### Onda 8 (`W8`) — Upgrade Visual Completo `Golden Hour Pelada` (dividida em `W8.1` e `W8.2`)
+- **`W8.1` (`0.17.0-mvp1`) — Leva 1 (assets aprovados e exportados em `public/assets/sprites/`):**
+  1. `coin.png` e `coin_special.png` (`96×96` RGBA)
+  2. `barrier_player_a.png` e `barrier_player_b.png` (`96×112` RGBA — 2 variações de jogador de falta para barreiras de 2–5 jogadores)
+  3. `bumper.png` (`128×128` RGBA)
+  4. `spring.png` (`144×72` RGBA)
+- **`W8.2` (`0.17.1-mvp1`) — Leva 2 (após reset de cota de imagem e decisão sobre `Shield`):**
+  5. `breakable_wood.png`, `breakable_metal.png`, `breakable_vault.png` (proporção `~5:1`, aposentando `crate.png`)
+  6. Medalhões dos pickups do mundo (`pickup_magnet`, `pickup_aimed`, `pickup_sweet`, `pickup_feather` + decisão final sobre `Shield`).
 
-- **Escopo OpenChamber:**
-  - Catálogo puro + preload relativo (`./assets/sprites/...`) com fallback procedural automático.
-  - Integração em `coin.ts`, `barrier.ts`, `breakable.ts`, `bumper.ts`, `spring.ts` e `pickup.ts`, preservando 100% das hitboxes, animações de squash/flinch/shimmer e partículas.
-  - Validação do pacote (`npm run package`): garantir ZIP bem abaixo da meta de `5 MB` (~1,8–2,5 MB estimados).
-  - Verificação visual mobile (`390×844`) e desktop (`1280×720`), release note em `docs/release/w8-sprites-golden-hour-completo.md`, commit e push.
+- **Escopo OpenChamber (`W8.1` + `W8.2`):**
+  - Catálogo puro (`src/core/sprites.ts`) + preload relativo (`./assets/sprites/<id>.png`) com fallback procedural automático.
+  - Integração preservando 100% das hitboxes, animações de squash/flinch/shimmer/compressão e partículas.
+  - Validação do pacote (`npm run package`): garantir ZIP bem abaixo da meta de `5 MB`.
+  - Verificação visual mobile (`390×844`) e desktop (`1280×720`), release note, commit e push.
 
 ---
 
