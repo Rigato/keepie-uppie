@@ -138,6 +138,25 @@ export class GoalSpawner {
 }
 
 /**
+ * Alfa do frame após o gol: o gol vira um fundo sutil, sem sumir. [TESTE]
+ * Usado no fade de `frame`, `panel` e `narrowHalo` em `celebrateScore()`.
+ */
+export const SCORE_FRAME_ALPHA = 0.28
+
+export interface GoalContactState {
+  destroyed?: boolean
+  isScored?: boolean
+}
+
+/**
+ * Após o gol (ou destruído) nenhuma superfície do gol serve de contato:
+ * os postes deixam de refletir a bola no mesmo frame em que o gol é marcado.
+ */
+export function goalContactEnabled(state: GoalContactState): boolean {
+  return !state.destroyed && !state.isScored
+}
+
+/**
  * A bola conta o gol quando cruza a linha de pontuação de baixo para cima e o
  * centro está dentro do vão (com 2 u de folga). Pura para testar sem Phaser.
  */

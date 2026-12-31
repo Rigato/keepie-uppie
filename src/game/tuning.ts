@@ -680,9 +680,14 @@ export const TUNING = {
       titleY: 90,
       altitudeY: 170,
       deltaY: 236,
-      coinsY: 286,
-      bonusY: 320,
-      statTop: 344,
+      /** Linha principal do resumo financeiro (`+N COINS` ou `+N EARNED · -M SPENT`). */
+      coinsY: 270,
+      /** Sublinha discreta (`BANK N` ou `NET ±N · BANK N`), entre moedas e bônus. */
+      bankY: 304,
+      /** Bônus de missão (`+N mission bonus`) quando houver. */
+      bonusY: 330,
+      /** Topo dos 3 cards de estatística (altura 64 → fim em 420). */
+      statTop: 356,
       statHeight: 64,
       statWidth: 150,
       statGap: 12,

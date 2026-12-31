@@ -1,6 +1,11 @@
 import Phaser from 'phaser'
 import { circleRectHit } from '../core/collision'
-import { isGoalCrossing, type GoalSpawn } from '../core/goal'
+import {
+  goalContactEnabled,
+  isGoalCrossing,
+  SCORE_FRAME_ALPHA,
+  type GoalSpawn,
+} from '../core/goal'
 import { clamp } from '../core/math'
 import type { BallLike } from '../game/contracts'
 import { PALETTE } from '../game/palette'
@@ -307,6 +312,31 @@ export function createGoal(scene: Phaser.Scene, spec: GoalSpawn): GoalInstance {
     scene.tweens.killTweensOf(netRoot)
     scene.tweens.killTweensOf(mouthGlow)
     scene.tweens.killTweensOf(scoreFlash)
+    // O frame inteiro esmaece junto: o gol vira fundo sutil, sem zerar.
+    scene.tweens.killTweensOf(frame)
+    scene.tweens.killTweensOf(panel)
+    if (narrowHalo) scene.tweens.killTweensOf(narrowHalo)
+
+    scene.tweens.add({
+      targets: frame,
+      alpha: SCORE_FRAME_ALPHA,
+      duration: SCORE_FADE_MS,
+      ease: 'Quad.easeOut',
+    })
+    scene.tweens.add({
+      targets: panel,
+      alpha: SCORE_FRAME_ALPHA,
+      duration: SCORE_FADE_MS,
+      ease: 'Quad.easeOut',
+    })
+    if (narrowHalo) {
+      scene.tweens.add({
+        targets: narrowHalo,
+        alpha: SCORE_FRAME_ALPHA,
+        duration: SCORE_FADE_MS,
+        ease: 'Quad.easeOut',
+      })
+    }
 
     netRoot.setAlpha(1)
     scene.tweens.add({
@@ -347,7 +377,7 @@ export function createGoal(scene: Phaser.Scene, spec: GoalSpawn): GoalInstance {
   }
 
   function contact(ball: BallLike): ObstacleContact | null {
-    if (destroyed) return null
+    if (!goalContactEnabled({ destroyed, isScored })) return null
 
     const now = performance.now()
     if (now - lastContactAt < TUNING.obstacle.contactCooldownMs) return null
@@ -410,6 +440,9 @@ export function createGoal(scene: Phaser.Scene, spec: GoalSpawn): GoalInstance {
     scene.tweens.killTweensOf(mouthGlow)
     scene.tweens.killTweensOf(scoreFlash)
     scene.tweens.killTweensOf(hitFlash)
+    scene.tweens.killTweensOf(frame)
+    scene.tweens.killTweensOf(panel)
+    if (narrowHalo) scene.tweens.killTweensOf(narrowHalo)
     if (root.active) root.destroy(true)
   }
 

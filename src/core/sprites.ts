@@ -30,8 +30,8 @@ export const SPRITE_TEXTURE_PREFIX = 'keepie-sprite-'
 export const SPRITES: Readonly<Record<SpriteId, SpriteAssetInfo>> = Object.freeze({
   coin: Object.freeze({ id: 'coin', width: 96, height: 96 }),
   coin_special: Object.freeze({ id: 'coin_special', width: 96, height: 96 }),
-  barrier_player_a: Object.freeze({ id: 'barrier_player_a', width: 96, height: 112 }),
-  barrier_player_b: Object.freeze({ id: 'barrier_player_b', width: 96, height: 112 }),
+  barrier_player_a: Object.freeze({ id: 'barrier_player_a', width: 52, height: 108 }),
+  barrier_player_b: Object.freeze({ id: 'barrier_player_b', width: 52, height: 108 }),
   bumper: Object.freeze({ id: 'bumper', width: 128, height: 128 }),
   spring: Object.freeze({ id: 'spring', width: 144, height: 72 }),
 })

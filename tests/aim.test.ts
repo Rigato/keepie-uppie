@@ -3,20 +3,36 @@ import { resolveAim } from '../src/core/aim'
 import { TUNING } from '../src/game/tuning'
 
 const ball = { x: 270, y: 500 }
+const maxSpeed = TUNING.powerup.aimMaxSpeed
 
 describe('resolveAim', () => {
-  it('tap curto usa força média e tiro reto para cima', () => {
+  it('tap curto dispara em força máxima com tiro reto para cima', () => {
     const aim = resolveAim(ball, { x: 275, y: 505 })
-    expect(aim.dir.x).toBe(0)
-    expect(aim.dir.y).toBe(-1)
-    expect(aim.ratio).toBe(TUNING.powerup.aimDefaultForceRatio)
+    expect(aim.dir).toEqual({ x: 0, y: -1 })
+    expect(aim.ratio).toBe(1)
+    expect(aim.speed).toBe(maxSpeed)
   })
 
   it('puxão máximo para baixo dá força máxima e tiro reto para cima', () => {
     const aim = resolveAim(ball, { x: 270, y: 500 + TUNING.powerup.aimMaxDrag })
     expect(aim.dir).toEqual({ x: 0, y: -1 })
     expect(aim.ratio).toBe(1)
-    expect(aim.speed).toBeCloseTo(TUNING.powerup.aimMaxSpeed, 5)
+    expect(aim.speed).toBeCloseTo(maxSpeed, 5)
+  })
+
+  it('arrasto curto além do deadzone já dispara em força máxima', () => {
+    const aim = resolveAim(ball, { x: 270, y: 500 + 35 }, false)
+    expect(aim.dir).toEqual({ x: 0, y: -1 })
+    expect(aim.ratio).toBe(1)
+    expect(aim.speed).toBe(maxSpeed)
+  })
+
+  it('arrasto curto na diagonal mantém a direção estilingue', () => {
+    const aim = resolveAim(ball, { x: 270 + 25, y: 500 + 25 }, false)
+    expect(aim.dir.x).toBeLessThan(-0.6)
+    expect(aim.dir.y).toBeLessThan(-0.6)
+    expect(aim.ratio).toBe(1)
+    expect(aim.speed).toBe(maxSpeed)
   })
 
   it('puxar para baixo e à direita lança para cima e à esquerda', () => {
@@ -41,28 +57,28 @@ describe('resolveAim', () => {
     const aim = resolveAim(ball, { x: 270, y: 200 })
     expect(aim.dir.y).toBeLessThan(0)
     expect(Math.abs(aim.dir.y)).toBeCloseTo(0.12, 5)
+    expect(aim.ratio).toBe(1)
+    expect(aim.speed).toBe(maxSpeed)
   })
 
-  it('timeout com força baixa sobe para a força default', () => {
+  it('timeout com arrasto curto mantém força máxima', () => {
     const aim = resolveAim(ball, { x: 270, y: 500 + 30 }, true)
-    expect(aim.ratio).toBe(TUNING.powerup.aimDefaultForceRatio)
+    expect(aim.ratio).toBe(1)
+    expect(aim.speed).toBe(maxSpeed)
     expect(aim.dir.y).toBeLessThan(0)
   })
 
-  it('release com força baixa mantém a força do arrasto', () => {
-    const aim = resolveAim(ball, { x: 270, y: 500 + 40 }, false)
-    expect(aim.ratio).toBeLessThan(TUNING.powerup.aimDefaultForceRatio)
+  it('timeout sem arrasto mantém força máxima e tiro reto para cima', () => {
+    const aim = resolveAim(ball, { x: 270, y: 500 }, true)
+    expect(aim.dir).toEqual({ x: 0, y: -1 })
+    expect(aim.ratio).toBe(1)
+    expect(aim.speed).toBe(maxSpeed)
   })
 
-  it('satura a força acima do arrasto máximo', () => {
+  it('satura a força acima do arrasto máximo e normaliza a direção', () => {
     const aim = resolveAim(ball, { x: 270, y: 500 + 600 })
     expect(aim.ratio).toBe(1)
-  })
-
-  it('a velocidade respeita a faixa do tiro mirado', () => {
-    const weak = resolveAim(ball, { x: 270, y: 500 + 30 }, false)
-    const strong = resolveAim(ball, { x: 270, y: 500 + 400 }, false)
-    expect(weak.speed).toBeGreaterThanOrEqual(TUNING.powerup.aimMinSpeed)
-    expect(strong.speed).toBeLessThanOrEqual(TUNING.powerup.aimMaxSpeed)
+    expect(aim.speed).toBe(maxSpeed)
+    expect(Math.hypot(aim.dir.x, aim.dir.y)).toBeCloseTo(1, 5)
   })
 })

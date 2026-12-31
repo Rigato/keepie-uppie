@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { GoalSpawner, isGoalCrossing, type GoalSpawn } from '../src/core/goal'
+import {
+  GoalSpawner,
+  goalContactEnabled,
+  isGoalCrossing,
+  SCORE_FRAME_ALPHA,
+  type GoalSpawn,
+} from '../src/core/goal'
 import { TUNING } from '../src/game/tuning'
 
 interface Collected {
@@ -181,5 +187,34 @@ describe('isGoalCrossing', () => {
     expect(
       isGoalCrossing(520, 480, (narrowLeft + narrowRight) / 2, narrowLeft, narrowRight, scoreY),
     ).toBe(true)
+  })
+})
+
+describe('goalContactEnabled', () => {
+  it('antes do gol, o contato pelos postes está habilitado', () => {
+    expect(goalContactEnabled({})).toBe(true)
+    expect(goalContactEnabled({ destroyed: false, isScored: false })).toBe(true)
+  })
+
+  it('após o gol (isScored), o gol não serve mais de contato', () => {
+    // Simula o estado após tryScore() marcar o gol no mesmo frame.
+    const state = { destroyed: false, isScored: false }
+    expect(goalContactEnabled(state)).toBe(true)
+    state.isScored = true
+    expect(goalContactEnabled(state)).toBe(false)
+  })
+
+  it('destruído também desabilita o contato', () => {
+    expect(goalContactEnabled({ destroyed: true })).toBe(false)
+    expect(goalContactEnabled({ destroyed: true, isScored: false })).toBe(false)
+    expect(goalContactEnabled({ destroyed: true, isScored: true })).toBe(false)
+  })
+})
+
+describe('SCORE_FRAME_ALPHA', () => {
+  it('esmaece o frame para 0.26–0.30, sem zerar', () => {
+    expect(SCORE_FRAME_ALPHA).toBeGreaterThanOrEqual(0.26)
+    expect(SCORE_FRAME_ALPHA).toBeLessThanOrEqual(0.30)
+    expect(SCORE_FRAME_ALPHA).toBeGreaterThan(0)
   })
 })

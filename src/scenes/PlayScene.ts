@@ -55,9 +55,13 @@ import {
 import { consume, equippedIds, ownedCount } from '../core/shop'
 import {
   bankRunCoins,
+  formatRunCoinMainLine,
+  formatRunCoinSubLine,
   isPitStopEnabled,
   nextCheckpointMeters,
   runCoinsToSettle,
+  summarizeRunCoins,
+  type RunCoinSummary,
 } from '../core/checkpoint-shop'
 import { cheapestUnownedPrice } from '../core/cosmetics'
 import {
@@ -171,13 +175,32 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value))
 }
 
+/**
+ * Reduz a fonte em passos de 1px até o texto caber em `maxWidth` (sem cortar
+ * números do resumo financeiro). Nunca aumenta a fonte original.
+ */
+function fitDeathText(text: Phaser.GameObjects.Text, maxWidth: number): void {
+  if (!Number.isFinite(maxWidth) || maxWidth <= 0) return
+  let size = Number.parseFloat(String(text.style.fontSize)) || 0
+  if (!(size > 0)) return
+  while (text.width > maxWidth && size > 12) {
+    size -= 1
+    text.setFontSize(size)
+  }
+}
+
 /** Snapshot leve exibido/inspecionado no GAME OVER (smoke e verificação visual). */
 export interface DeathSummary {
   title: string
   altitude: string
   delta: string
   isBest: boolean
+  /** Linha principal de moedas (`+N COINS` ou `+N EARNED · -M SPENT`). */
   coins: string
+  /** Sublinha (`BANK N` ou `NET ±N · BANK N`). */
+  coinSubline: string
+  /** Valores brutos do resumo financeiro da run. */
+  coinSummary: RunCoinSummary
   missionBonus: string
   stats: { maxStreak: number; perfects: number; clutch: number }
   progress: { label: string; value: string; ratio: number }
@@ -358,9 +381,15 @@ export class PlayScene extends Phaser.Scene {
   pitStopOpen = false
   completedCheckpoints = 0
   bankedRunCoins = 0
+  /** Moedas gastas no Pit-Stop nesta run (soma dos deltas de cada visita). */
+  pitStopSpentCoins = 0
   coinDoublerActive = false
   pitStopMilestone = 0
   pitStopCheckpointIndex = 0
+  /** Total bancado disponível no momento em que o Pit-Stop abriu (base do delta de gasto). */
+  private pitStopBankedTotal = 0
+  /** Banco total persistido no fim da run (usado no resumo do GAME OVER). */
+  private finalBankCoins = 0
   private pitStopPausedAt = 0
   private pitStopInputLockUntil = 0
   /** Saque após o Pit-Stop: gravidade suave e queda segura até o 1º toque. */
@@ -513,6 +542,9 @@ export class PlayScene extends Phaser.Scene {
     this.coinDoublerHudAt = 0
     this.completedCheckpoints = 0
     this.bankedRunCoins = 0
+    this.pitStopSpentCoins = 0
+    this.pitStopBankedTotal = 0
+    this.finalBankCoins = 0
     this.pitStopOpen = false
     this.pitStopMilestone = 0
     this.pitStopCheckpointIndex = 0
@@ -2903,6 +2935,8 @@ export class PlayScene extends Phaser.Scene {
     const save = this.registry.get('save') as SaveV1
     const ledger = bankRunCoins(save.totalCoins, this.coins, this.bankedRunCoins)
     this.bankedRunCoins = ledger.bankedRunCoins
+    // Base para medir quanto o jogador gastar na loja antes de retomar.
+    this.pitStopBankedTotal = ledger.savedTotalCoins
     const nextSave: SaveV1 = { ...save, totalCoins: ledger.savedTotalCoins }
     this.persistSave(nextSave)
 
@@ -2927,6 +2961,16 @@ export class PlayScene extends Phaser.Scene {
     const registrySave = this.registry.get('save') as SaveV1 | undefined
     const save = result?.save ?? registrySave
     if (save && registrySave !== save) this.persistSave(save)
+
+    // Gasto da visita: só compras reduzem `totalCoins`; equip/swap mantêm o
+    // saldo e resultam em delta 0. Acumula entre múltiplos Pit-Stops da run e
+    // não toca em `bankedRunCoins` (a liquidação do GAME OVER segue intacta).
+    if (save) {
+      const finalTotal = Number.isFinite(save.totalCoins) ? save.totalCoins : 0
+      const deltaSpent = Math.max(0, this.pitStopBankedTotal - finalTotal)
+      this.pitStopSpentCoins += deltaSpent
+    }
+    this.pitStopBankedTotal = 0
 
     // Repõe a barra com os ativáveis equipados no save atualizado.
     if (save) {
@@ -3037,6 +3081,7 @@ export class PlayScene extends Phaser.Scene {
     coinDoublerActive: boolean
     pitStopMilestone: number
     pitStopCheckpointIndex: number
+    pitStopSpentCoins: number
     nextMilestone: number
     serveMode: boolean
     meters: number
@@ -3049,6 +3094,7 @@ export class PlayScene extends Phaser.Scene {
       coinDoublerActive: this.coinDoublerActive,
       pitStopMilestone: this.pitStopMilestone,
       pitStopCheckpointIndex: this.pitStopCheckpointIndex,
+      pitStopSpentCoins: this.pitStopSpentCoins,
       nextMilestone: nextCheckpointMeters(this.completedCheckpoints),
       serveMode: this.serveMode,
       meters: this.meters,
@@ -3259,8 +3305,11 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private persistBest(): void {
-    if (!this.started) return
     const save = this.registry.get('save') as SaveV1
+    if (!this.started) {
+      this.finalBankCoins = save.totalCoins
+      return
+    }
     const whole = Math.floor(this.meters)
 
     // Missões (B3.1): resolve o fim da run com os contadores finais. Moedas já
@@ -3280,6 +3329,7 @@ export class PlayScene extends Phaser.Scene {
     // (sem Pit-Stop, banked = 0 e o delta é a run inteira).
     const totalCoins = save.totalCoins + runCoinsToSettle(this.coins, this.bankedRunCoins)
     this.bankedRunCoins = Math.max(this.bankedRunCoins, this.coins)
+    this.finalBankCoins = totalCoins
 
     // Capítulos: o melhor de cada faixa é o ponto mais alto atingido nela
     // (limitado pelo goal), e a medalha da run é mesclada com a persistida.
@@ -3443,7 +3493,11 @@ export class PlayScene extends Phaser.Scene {
       const gap = Math.max(0, Math.ceil(previousBest - this.meters))
       deltaText = `${gap} m from your best!`
     }
-    const coinsText = `+${this.coins} coins`
+    // Resumo financeiro da run (B4): ganho bruto inclui bônus de missão já
+    // creditado em `this.coins`; gasto vem do delta de cada Pit-Stop visitado.
+    const coinSummary = summarizeRunCoins(this.coins, this.pitStopSpentCoins, this.finalBankCoins)
+    const coinsText = formatRunCoinMainLine(coinSummary)
+    const coinSublineText = formatRunCoinSubLine(coinSummary)
     const missionBonusText =
       this.missionBonusCoins > 0 ? `+${this.missionBonusCoins} mission bonus` : ''
     const stats = {
@@ -3511,17 +3565,31 @@ export class PlayScene extends Phaser.Scene {
       .setLetterSpacing(1.5)
       .setScrollFactor(0)
 
-    // 3) Moedas, bônus de missão e 3 micro-estatísticas da run.
+    // 3) Moedas, resumo do banco, bônus de missão e 3 micro-estatísticas da run.
+    const hasSpent = coinSummary.spent > 0
     const coins = this.add
       .text(width / 2, layout.coinsY, coinsText, {
         fontFamily: FONT_MONO,
-        fontSize: '28px',
+        fontSize: hasSpent ? '24px' : '28px',
         color: CSS_PALETTE.gold,
         fontStyle: 'bold',
       })
       .setOrigin(0.5)
       .setLetterSpacing(1)
       .setScrollFactor(0)
+    fitDeathText(coins, width - layout.marginX * 2)
+    const coinSubline = this.add
+      .text(width / 2, layout.bankY, coinSublineText, {
+        fontFamily: FONT_MONO,
+        fontSize: '16px',
+        color: hasSpent && coinSummary.net < 0 ? CSS_PALETTE.coral : CSS_PALETTE.amber,
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setLetterSpacing(1)
+      .setAlpha(hasSpent ? 1 : 0.8)
+      .setScrollFactor(0)
+    fitDeathText(coinSubline, width - layout.marginX * 2)
     const bonus = missionBonusText
       ? this.add
           .text(width / 2, layout.bonusY, missionBonusText, {
@@ -3860,6 +3928,7 @@ export class PlayScene extends Phaser.Scene {
       altitude,
       delta,
       coins,
+      coinSubline,
       ...(bonus ? [bonus] : []),
       ...statTexts,
       progressLabel,
@@ -3934,6 +4003,8 @@ export class PlayScene extends Phaser.Scene {
       delta: deltaText,
       isBest,
       coins: coinsText,
+      coinSubline: coinSublineText,
+      coinSummary,
       missionBonus: missionBonusText,
       stats,
       progress: {

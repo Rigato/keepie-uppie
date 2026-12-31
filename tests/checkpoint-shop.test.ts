@@ -3,9 +3,12 @@ import {
   bankRunCoins,
   checkpointMultiplier,
   checkpointPrice,
+  formatRunCoinMainLine,
+  formatRunCoinSubLine,
   isPitStopEnabled,
   nextCheckpointMeters,
   runCoinsToSettle,
+  summarizeRunCoins,
 } from '../src/core/checkpoint-shop'
 import { TUNING } from '../src/game/tuning'
 
@@ -118,5 +121,83 @@ describe('checkpoint-shop: contabilidade de moedas', () => {
     expect(runCoinsToSettle(Number.NaN, 100)).toBe(0)
     expect(runCoinsToSettle(100, -50)).toBe(100)
     expect(bankRunCoins(-10, -5, -1)).toEqual({ savedTotalCoins: 0, bankedRunCoins: 0 })
+  })
+})
+
+describe('checkpoint-shop: resumo financeiro da run (B4)', () => {
+  it('sem gasto: net = earned e finalBank preservado', () => {
+    expect(summarizeRunCoins(400, 0, 1400)).toEqual({
+      earned: 400,
+      spent: 0,
+      net: 400,
+      finalBank: 1400,
+    })
+    expect(summarizeRunCoins(0, 0, 0)).toEqual({
+      earned: 0,
+      spent: 0,
+      net: 0,
+      finalBank: 0,
+    })
+  })
+
+  it('com gasto: net = earned - spent, inclusive negativo', () => {
+    expect(summarizeRunCoins(600, 95, 1605)).toEqual({
+      earned: 600,
+      spent: 95,
+      net: 505,
+      finalBank: 1605,
+    })
+    expect(summarizeRunCoins(100, 250, 750)).toEqual({
+      earned: 100,
+      spent: 250,
+      net: -150,
+      finalBank: 750,
+    })
+    expect(summarizeRunCoins(95, 95, 1000)).toEqual({
+      earned: 95,
+      spent: 95,
+      net: 0,
+      finalBank: 1000,
+    })
+  })
+
+  it('sanitiza entradas inválidas/negativas (floor/clamp >= 0)', () => {
+    expect(summarizeRunCoins(-50, -10, -5)).toEqual({
+      earned: 0,
+      spent: 0,
+      net: 0,
+      finalBank: 0,
+    })
+    expect(
+      summarizeRunCoins(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY),
+    ).toEqual({ earned: 0, spent: 0, net: 0, finalBank: 0 })
+    expect(summarizeRunCoins(120.9, 20.7, 300.4)).toEqual({
+      earned: 120,
+      spent: 20,
+      net: 100,
+      finalBank: 300,
+    })
+  })
+
+  it('formata linha principal e sublinha em inglês', () => {
+    const spent = summarizeRunCoins(600, 95, 1605)
+    expect(formatRunCoinMainLine(spent)).toBe('+600 EARNED · -95 SPENT')
+    expect(formatRunCoinSubLine(spent)).toBe('NET +505 · BANK 1605')
+
+    const noSpent = summarizeRunCoins(400, 0, 1400)
+    expect(formatRunCoinMainLine(noSpent)).toBe('+400 COINS')
+    expect(formatRunCoinSubLine(noSpent)).toBe('BANK 1400')
+
+    const negative = summarizeRunCoins(60, 95, 965)
+    expect(formatRunCoinMainLine(negative)).toBe('+60 EARNED · -95 SPENT')
+    expect(formatRunCoinSubLine(negative)).toBe('NET -35 · BANK 965')
+
+    const zero = summarizeRunCoins(0, 0, 0)
+    expect(formatRunCoinMainLine(zero)).toBe('+0 COINS')
+    expect(formatRunCoinSubLine(zero)).toBe('BANK 0')
+
+    const netZero = summarizeRunCoins(95, 95, 1000)
+    expect(formatRunCoinMainLine(netZero)).toBe('+95 EARNED · -95 SPENT')
+    expect(formatRunCoinSubLine(netZero)).toBe('NET +0 · BANK 1000')
   })
 })

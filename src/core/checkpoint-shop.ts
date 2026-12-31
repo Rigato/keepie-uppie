@@ -116,3 +116,66 @@ export function bankRunCoins(
     bankedRunCoins: Math.max(banked, run),
   }
 }
+
+/** Resumo financeiro da run exibido no GAME OVER (W8.1.1 / B4). */
+export interface RunCoinSummary {
+  /** Moedas ganhas na run (inclui bônus de missão), inteiro >= 0. */
+  earned: number
+  /** Moedas gastas no Pit-Stop durante a run, inteiro >= 0. */
+  spent: number
+  /** Saldo líquido da run (`earned - spent`), pode ser negativo. */
+  net: number
+  /** Banco total persistido ao fim da run, inteiro >= 0. */
+  finalBank: number
+}
+
+function finiteNonNegativeInt(value: number): number {
+  return Math.floor(finiteNonNegative(value))
+}
+
+/**
+ * Monta o resumo financeiro da run: sanitiza `earned`, `spent` e `finalBank`
+ * (floor/clamp >= 0; inválidos viram 0). `net` pode ser negativo quando o
+ * jogador gastou mais no Pit-Stop do que ganhou nesta run.
+ */
+export function summarizeRunCoins(
+  earned: number,
+  spent: number,
+  finalBank: number,
+): RunCoinSummary {
+  const safeEarned = finiteNonNegativeInt(earned)
+  const safeSpent = finiteNonNegativeInt(spent)
+  return {
+    earned: safeEarned,
+    spent: safeSpent,
+    net: safeEarned - safeSpent,
+    finalBank: finiteNonNegativeInt(finalBank),
+  }
+}
+
+/**
+ * Linha principal do resumo no GAME OVER:
+ * - com gasto: `+600 EARNED · -95 SPENT`
+ * - sem gasto: `+400 COINS`
+ */
+export function formatRunCoinMainLine(summary: RunCoinSummary): string {
+  const safe = summarizeRunCoins(summary.earned, summary.spent, summary.finalBank)
+  if (safe.spent > 0) {
+    return `+${safe.earned} EARNED · -${safe.spent} SPENT`
+  }
+  return `+${safe.earned} COINS`
+}
+
+/**
+ * Sublinha do resumo no GAME OVER:
+ * - com gasto: `NET +505 · BANK 1605` (ou `NET -40 · BANK ...` se negativo)
+ * - sem gasto: `BANK 1400`
+ */
+export function formatRunCoinSubLine(summary: RunCoinSummary): string {
+  const safe = summarizeRunCoins(summary.earned, summary.spent, summary.finalBank)
+  if (safe.spent > 0) {
+    const netText = safe.net >= 0 ? `+${safe.net}` : `-${Math.abs(safe.net)}`
+    return `NET ${netText} · BANK ${safe.finalBank}`
+  }
+  return `BANK ${safe.finalBank}`
+}

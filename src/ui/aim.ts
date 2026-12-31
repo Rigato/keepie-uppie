@@ -12,7 +12,7 @@ export interface AimReadout {
   /** Direção normalizada do lançamento (oposta ao puxão). */
   launchDirX: number
   launchDirY: number
-  /** 0..1 da barra de força. */
+  /** 0..1 do arrasto (compatibilidade; a UI ignora: força é sempre máxima). */
   ratio: number
   /** O jogador já começou a arrastar? O timer só corre depois disso. */
   started: boolean
@@ -26,15 +26,13 @@ const DEPTH = 95
 /** Anel do timer em volta da bola. */
 const RING_RADIUS = 40
 const RING_THICKNESS = 3
-/** Barra de força. */
-const BAR_WIDTH = 120
-const BAR_HEIGHT = 8
+/** O tiro mirado sempre dispara em força máxima: a seta tem tamanho cheio. */
+const ARROW_FULL_LENGTH = 72
 /** Limites (em mundo = tela com a câmera parada) que viram o layout. */
 const TOP_EDGE = 190
 const BOTTOM_EDGE = 880
 /** Abaixo disto o arrasto é "tap": a linha aponta reto para cima. */
 const MIN_DRAG = 12
-const FALLBACK_LENGTH = 60
 /** Margem para a ponta e a seta nunca saírem da tela. */
 const DRAW_MARGIN = 16
 /** Ponta de seta da linha de mira. */
@@ -46,19 +44,18 @@ const TEXT_MARGIN = 4
 interface AimOffsets {
   title: number
   timer: number
-  bar: number
   hint: number
 }
 
 /**
  * Deslocamentos verticais em relação ao centro da bola. No caso padrão o
- * cabeçalho fica acima e a barra abaixo; perto de uma borda, o bloco que
- * sairia da tela passa para o outro lado.
+ * cabeçalho fica acima da seta e a dica abaixo; perto de uma borda, o bloco
+ * que sairia da tela passa para o outro lado.
  */
 const OFFSETS: { normal: AimOffsets; nearTop: AimOffsets; nearBottom: AimOffsets } = {
-  normal: { title: -87, timer: -70, bar: 56, hint: 74 },
-  nearTop: { title: 56, timer: 73, bar: 96, hint: 114 },
-  nearBottom: { title: -124, timer: -107, bar: -92, hint: -74 },
+  normal: { title: -112, timer: -95, hint: 58 },
+  nearTop: { title: 56, timer: 73, hint: 94 },
+  nearBottom: { title: -124, timer: -107, hint: -80 },
 }
 
 /**
@@ -158,7 +155,6 @@ export class AimUi {
 
     this.drawTimer(ballX, ballY, readout)
     this.drawAimLine(ballX, ballY, readout)
-    this.drawForceBar(ballX, ballY, readout.ratio, offsets.bar)
     this.drawFireButton(readout.started)
 
     if (readout.started) {
@@ -279,18 +275,15 @@ export class AimUi {
       g.fillCircle(pullEndX, pullEndY, 4)
     }
 
-    // Flecha do lançamento: direção oposta ao puxão; comprimento = força.
-    const arrowLength = Math.max(
-      Math.min(pullDistance, limit),
-      Math.min(FALLBACK_LENGTH, limit),
-    )
+    // Flecha do lançamento: direção oposta ao puxão, sempre em tamanho cheio
+    // (força máxima). O comprimento do puxão não encolhe mais a seta.
     const endX = clamp(
-      ballX + readout.launchDirX * arrowLength,
+      ballX + readout.launchDirX * ARROW_FULL_LENGTH,
       DRAW_MARGIN,
       width - DRAW_MARGIN,
     )
     const endY = clamp(
-      ballY + readout.launchDirY * arrowLength,
+      ballY + readout.launchDirY * ARROW_FULL_LENGTH,
       DRAW_MARGIN,
       height - DRAW_MARGIN,
     )
@@ -317,25 +310,5 @@ export class AimUi {
       endX - Math.cos(backRight) * ARROW_LENGTH,
       endY - Math.sin(backRight) * ARROW_LENGTH,
     )
-  }
-
-  /** Fundo escuro, preenchimento pela força e contorno sutil. */
-  private drawForceBar(ballX: number, ballY: number, ratio: number, offsetY: number): void {
-    const g = this.gfx
-    const { width, height } = TUNING.world
-    const cx = clamp(ballX, BAR_WIDTH / 2 + 2, width - BAR_WIDTH / 2 - 2)
-    const cy = clamp(ballY + offsetY, BAR_HEIGHT / 2 + 2, height - BAR_HEIGHT / 2 - 2)
-    const left = cx - BAR_WIDTH / 2
-    const top = cy - BAR_HEIGHT / 2
-    const fill = clamp(ratio, 0, 1) * BAR_WIDTH
-
-    g.fillStyle(PALETTE.bg, 0.5)
-    g.fillRect(left, top, BAR_WIDTH, BAR_HEIGHT)
-    if (fill > 0) {
-      g.fillStyle(PALETTE.aimed, 0.95)
-      g.fillRect(left, top, fill, BAR_HEIGHT)
-    }
-    g.lineStyle(1, PALETTE.ink, 0.18)
-    g.strokeRect(left, top, BAR_WIDTH, BAR_HEIGHT)
   }
 }

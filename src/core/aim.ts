@@ -1,13 +1,12 @@
 import type { Vec2 } from '../game/contracts'
 import { TUNING } from '../game/tuning'
-import { clamp } from './math'
 
 export interface AimResult {
   /** Direção normalizada do tiro (y negativo = para cima). */
   dir: Vec2
-  /** 0..1 de arrasto, já com o piso default aplicado quando precisa. */
+  /** Sempre 1: o tiro mirado dispara em força máxima. */
   ratio: number
-  /** Velocidade final do tiro. */
+  /** Velocidade final do tiro (sempre aimMaxSpeed). */
   speed: number
 }
 
@@ -17,35 +16,25 @@ const MIN_UP = 0.12
 /**
  * Converte o puxão (posição do ponteiro no mundo) em direção + força.
  * Esquema estilingue (Angry Birds): o dedo puxa para trás e a bola sai no
- * sentido OPOSTO ao puxão. O comprimento do puxão vira força.
- * - Tap curto (< aimDeadZone) ou timeout com força muito baixa usam a força
- *   média default e tiro reto para cima: o jogador nunca é punido por hesitar.
- * - Puxão longo satura a força.
+ * sentido OPOSTO ao puxão.
+ * Qualquer puxão além de aimDeadZone (e também tap curto / timeout) dispara
+ * SEMPRE em força máxima: o comprimento do arrasto controla só a direção
+ * (W8.1.1 B2). `timedOut` permanece na assinatura por compatibilidade, mas
+ * não altera mais a força.
  */
-export function resolveAim(
-  ball: Vec2,
-  pointer: Vec2,
-  timedOut = false,
-): AimResult {
+export function resolveAim(ball: Vec2, pointer: Vec2, _timedOut = false): AimResult {
   const p = TUNING.powerup
   const pullX = pointer.x - ball.x
   const pullY = pointer.y - ball.y
   const length = Math.hypot(pullX, pullY)
 
   let dir: Vec2
-  let ratio: number
-
   if (length < p.aimDeadZone) {
     dir = { x: 0, y: -1 }
-    ratio = p.aimDefaultForceRatio
   } else {
     const dirX = -pullX / length
     const dirY = -pullY / length
     dir = { x: dirX === 0 ? 0 : dirX, y: dirY === 0 ? 0 : dirY }
-    ratio = clamp(length / p.aimMaxDrag, 0, 1)
-    if (timedOut && ratio < p.aimMinForceRatio) {
-      ratio = p.aimDefaultForceRatio
-    }
   }
 
   if (dir.y > -MIN_UP) {
@@ -55,6 +44,5 @@ export function resolveAim(
     dir = { x: horizontal * horizontalLength, y: vertical }
   }
 
-  const speed = p.aimMinSpeed + (p.aimMaxSpeed - p.aimMinSpeed) * ratio
-  return { dir, ratio, speed }
+  return { dir, ratio: 1, speed: p.aimMaxSpeed }
 }

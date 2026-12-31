@@ -26,13 +26,13 @@ describe('catálogo de sprites PNG', () => {
     expect(SPRITES.coin_special).toMatchObject({ id: 'coin_special', width: 96, height: 96 })
     expect(SPRITES.barrier_player_a).toMatchObject({
       id: 'barrier_player_a',
-      width: 96,
-      height: 112,
+      width: 52,
+      height: 108,
     })
     expect(SPRITES.barrier_player_b).toMatchObject({
       id: 'barrier_player_b',
-      width: 96,
-      height: 112,
+      width: 52,
+      height: 108,
     })
     expect(SPRITES.bumper).toMatchObject({ id: 'bumper', width: 128, height: 128 })
     expect(SPRITES.spring).toMatchObject({ id: 'spring', width: 144, height: 72 })
@@ -63,8 +63,8 @@ describe('catálogo de sprites PNG', () => {
 describe('spriteAspectRatio', () => {
   it('devolve a razão largura/altura nativa', () => {
     expect(spriteAspectRatio('coin')).toBeCloseTo(1, 8)
-    expect(spriteAspectRatio('barrier_player_a')).toBeCloseTo(96 / 112, 8)
-    expect(spriteAspectRatio('barrier_player_b')).toBeCloseTo(96 / 112, 8)
+    expect(spriteAspectRatio('barrier_player_a')).toBeCloseTo(52 / 108, 8)
+    expect(spriteAspectRatio('barrier_player_b')).toBeCloseTo(52 / 108, 8)
     expect(spriteAspectRatio('spring')).toBeCloseTo(2, 8)
     expect(spriteAspectRatio('bumper')).toBeCloseTo(1, 8)
   })
@@ -73,18 +73,18 @@ describe('spriteAspectRatio', () => {
 describe('dimensionamento por largura/altura', () => {
   it('spriteSizeForWidth preserva a proporção exata', () => {
     expect(spriteSizeForWidth('spring', 75.6)).toEqual({ width: 75.6, height: 37.8 })
-    const barrier = spriteSizeForWidth('barrier_player_a', 40)
-    expect(barrier.width).toBe(40)
-    expect(barrier.height).toBeCloseTo((40 * 112) / 96, 10)
-    expect(barrier.width / barrier.height).toBeCloseTo(96 / 112, 10)
+    const barrier = spriteSizeForWidth('barrier_player_a', 38)
+    expect(barrier.width).toBe(38)
+    expect(barrier.height).toBeCloseTo((38 * 108) / 52, 10)
+    expect(barrier.width / barrier.height).toBeCloseTo(52 / 108, 10)
   })
 
   it('spriteSizeForHeight preserva a proporção exata', () => {
     expect(spriteSizeForHeight('spring', 37.8)).toEqual({ width: 75.6, height: 37.8 })
-    const barrier = spriteSizeForHeight('barrier_player_b', 48)
-    expect(barrier.height).toBe(48)
-    expect(barrier.width).toBeCloseTo((48 * 96) / 112, 10)
-    expect(barrier.width / barrier.height).toBeCloseTo(96 / 112, 10)
+    const barrier = spriteSizeForHeight('barrier_player_b', 78)
+    expect(barrier.height).toBe(78)
+    expect(barrier.width).toBeCloseTo((78 * 52) / 108, 10)
+    expect(barrier.width / barrier.height).toBeCloseTo(52 / 108, 10)
   })
 
   it('trata entradas inválidas como tamanho zero', () => {
@@ -97,15 +97,15 @@ describe('dimensionamento por largura/altura', () => {
 
 describe('fitSpriteSize', () => {
   it('cabe na caixa, toca ao menos um limite e mantém a razão nativa', () => {
-    const out = fitSpriteSize('barrier_player_a', 106, 21)
-    expect(out.width).toBeLessThanOrEqual(106 + 1e-9)
-    expect(out.height).toBeLessThanOrEqual(21 + 1e-9)
-    expect(out.height).toBeCloseTo(21, 10)
-    expect(out.width / out.height).toBeCloseTo(96 / 112, 10)
+    const out = fitSpriteSize('barrier_player_a', 26, 100)
+    expect(out.width).toBeLessThanOrEqual(26 + 1e-9)
+    expect(out.height).toBeLessThanOrEqual(100 + 1e-9)
+    expect(out.width).toBeCloseTo(26, 10)
+    expect(out.width / out.height).toBeCloseTo(52 / 108, 10)
   })
 
   it('aceita a caixa nativa exata sem alterar o tamanho', () => {
-    expect(fitSpriteSize('barrier_player_a', 96, 112)).toEqual({ width: 96, height: 112 })
+    expect(fitSpriteSize('barrier_player_a', 52, 108)).toEqual({ width: 52, height: 108 })
     expect(fitSpriteSize('spring', 144, 72)).toEqual({ width: 144, height: 72 })
   })
 
@@ -119,7 +119,7 @@ describe('fitSpriteSize', () => {
   it('limita pela altura quando a caixa é mais larga que a proporção', () => {
     const out = fitSpriteSize('barrier_player_b', 500, 56)
     expect(out.height).toBeCloseTo(56, 10)
-    expect(out.width).toBeCloseTo((56 * 96) / 112, 10)
+    expect(out.width).toBeCloseTo((56 * 52) / 108, 10)
   })
 
   it('trata caixas inválidas como tamanho zero', () => {

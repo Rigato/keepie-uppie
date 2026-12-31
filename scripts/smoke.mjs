@@ -322,15 +322,15 @@ async function main() {
           .filter((text) => typeof text === 'string')
         return {
           label:
-            texts.find((text) => /^W8\.1 · 0\.17\.0-mvp1 · /.test(text)) ??
+            texts.find((text) => /^W8\.1\.1 · 0\.17\.1-mvp1 · /.test(text)) ??
             texts.find((text) => text.includes('-mvp1')) ??
             null,
           texts,
         }
       })
-      if (!buildLabel.label || !/^W8\.1 · 0\.17\.0-mvp1 · /.test(buildLabel.label)) {
+      if (!buildLabel.label || !/^W8\.1\.1 · 0\.17\.1-mvp1 · /.test(buildLabel.label)) {
         throw new Error(
-          `label de build ausente/incorreto na Title (esperado prefixo "W8.1 · 0.17.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
+          `label de build ausente/incorreto na Title (esperado prefixo "W8.1.1 · 0.17.1-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
         )
       }
 
@@ -416,8 +416,8 @@ async function main() {
         const expected = [
           { id: 'coin', width: 96, height: 96 },
           { id: 'coin_special', width: 96, height: 96 },
-          { id: 'barrier_player_a', width: 96, height: 112 },
-          { id: 'barrier_player_b', width: 96, height: 112 },
+          { id: 'barrier_player_a', width: 52, height: 108 },
+          { id: 'barrier_player_b', width: 52, height: 108 },
           { id: 'bumper', width: 128, height: 128 },
           { id: 'spring', width: 144, height: 72 },
         ]
@@ -451,7 +451,7 @@ async function main() {
             .join(', ')}`,
         )
       }
-      return '6 PNGs de sprites carregados nas dimensões nativas (coin/coin_special 96×96, barrier_player_a/b 96×112, bumper 128×128, spring 144×72)'
+      return '6 PNGs de sprites carregados nas dimensões nativas (coin/coin_special 96×96, barrier_player_a/b 52×108, bumper 128×128, spring 144×72)'
     })
 
     await runStep('Loja: BOOSTS com 7 itens (PASSIVES/ACTIVATABLES), GEAR e BACK', async () => {
@@ -760,8 +760,40 @@ async function main() {
       } else if (!/^\d+ m from your best!$/.test(summary.delta)) {
         throw new Error(`delta de comparação inválido: ${JSON.stringify(summary.delta)}`)
       }
-      if (!/^\+\d+ coins$/.test(summary.coins)) {
+      // Sem Pit-Stop nesta morte: resumo simples (`+N COINS` + `BANK N`).
+      if (!/^\+\d+ COINS$/.test(summary.coins)) {
         throw new Error(`linha de moedas inválida: ${JSON.stringify(summary.coins)}`)
+      }
+      if (summary.coinSubline && !/^BANK \d+$/.test(summary.coinSubline)) {
+        throw new Error(`sublinha de banco inválida: ${JSON.stringify(summary.coinSubline)}`)
+      }
+      const coinSummary = summary.coinSummary
+      if (
+        !coinSummary ||
+        !Number.isInteger(coinSummary.earned) ||
+        !Number.isInteger(coinSummary.spent) ||
+        !Number.isInteger(coinSummary.net) ||
+        !Number.isInteger(coinSummary.finalBank) ||
+        coinSummary.earned < 0 ||
+        coinSummary.spent < 0 ||
+        coinSummary.finalBank < 0 ||
+        coinSummary.net !== coinSummary.earned - coinSummary.spent
+      ) {
+        throw new Error(`resumo financeiro inválido: ${JSON.stringify(coinSummary)}`)
+      }
+      if (coinSummary.spent !== 0) {
+        throw new Error(`morte sem Pit-Stop deveria ter spent=0: ${JSON.stringify(coinSummary)}`)
+      }
+      const expectedSubline = `BANK ${coinSummary.finalBank}`
+      if (summary.coinSubline !== expectedSubline) {
+        throw new Error(
+          `sublinha de banco divergente: ${JSON.stringify(summary.coinSubline)}; esperava ${JSON.stringify(expectedSubline)}`,
+        )
+      }
+      if (summary.coins !== `+${coinSummary.earned} COINS`) {
+        throw new Error(
+          `linha de moedas divergente: ${JSON.stringify(summary.coins)}; esperava +${coinSummary.earned} COINS`,
+        )
       }
       if (summary.missionBonus && !/^\+\d+ mission bonus$/.test(summary.missionBonus)) {
         throw new Error(`bônus de missão inválido: ${JSON.stringify(summary.missionBonus)}`)
@@ -820,6 +852,7 @@ async function main() {
         summary.altitude,
         summary.delta,
         summary.coins,
+        ...(summary.coinSubline ? [summary.coinSubline] : []),
         ...(summary.missionBonus ? [summary.missionBonus] : []),
         summary.progress.label,
         summary.progress.value,
@@ -859,7 +892,7 @@ async function main() {
       return (
         `${dead.meters.toFixed(1)} m · retryReady=${ready.retryReady} · ${summary.title} · ` +
         `${summary.altitude} · ${summary.delta} · ` +
-        `${summary.coins}${summary.missionBonus ? ` (${summary.missionBonus})` : ''} · ` +
+        `${summary.coins}${summary.coinSubline ? ` / ${summary.coinSubline}` : ''}${summary.missionBonus ? ` (${summary.missionBonus})` : ''} · ` +
         `${summary.progress.label} ${summary.progress.value} · 3 missões · ` +
         `badge=${death.badgeVisible ? 'on' : 'off'} (totalCoins ${save.totalCoins}) · save bestMeters=${save.bestMeters}`
       )
@@ -888,6 +921,8 @@ async function main() {
               scene.retryReady === false &&
               scene.started === false &&
               scene.coins === 0 &&
+              scene.bankedRunCoins === 0 &&
+              scene.pitStopSpentCoins === 0 &&
               scene.deathOverlay == null &&
               scene.deathSummary == null &&
               scene.deathBadgeVisible === false &&
@@ -1468,6 +1503,7 @@ async function main() {
         scene.coins = 60
         scene.completedCheckpoints = 0
         scene.bankedRunCoins = 0
+        scene.pitStopSpentCoins = 0
         scene.pitStopOpen = false
         scene.pitStopMilestone = 0
         scene.pitStopCheckpointIndex = 0
@@ -1727,6 +1763,11 @@ async function main() {
           `carteira após CONTINUE: banked=${resumed.snap.bankedRunCoins} coins=${resumed.snap.coins}`,
         )
       }
+      if (resumed.snap.pitStopSpentCoins !== 95) {
+        throw new Error(
+          `gasto do Pit-Stop deveria ser 95 após compra do magnet: ${resumed.snap.pitStopSpentCoins}`,
+        )
+      }
       if (!resumed.serveHint?.visible || resumed.serveHint.text !== 'TAP TO RESUME') {
         throw new Error(`prompt de saque ausente: ${JSON.stringify(resumed.serveHint)}`)
       }
@@ -1767,7 +1808,7 @@ async function main() {
 
       return (
         `1000 m · CP1 ×1.25 · saldo 1000+60=1060 · 7 cards (net 155/magnet 95/chutao 125) · ` +
-        `compra magnet 95 → 965 (READY, save+localStorage) · CONTINUE → ` +
+        `compra magnet 95 → 965 (READY, save+localStorage, spent=${resumed.snap.pitStopSpentCoins}) · CONTINUE → ` +
         `cp=${resumed.snap.completedCheckpoints} next=${resumed.snap.nextMilestone} ` +
         `serveMode=${resumed.snap.serveMode} TAP TO RESUME · saque vy ${served.vy.toFixed(0)}`
       )

@@ -1,7 +1,7 @@
 import Phaser from 'phaser'
 import { clamp } from '../../core/math'
 import { circleRectHit } from '../../core/collision'
-import { spriteSizeForHeight, spriteTextureKey } from '../../core/sprites'
+import { spriteSizeForWidth, spriteTextureKey } from '../../core/sprites'
 import type { BallLike, ObstacleSpawn } from '../../game/contracts'
 import { PALETTE } from '../../game/palette'
 import { TUNING } from '../../game/tuning'
@@ -35,11 +35,14 @@ const PLAYER_SKINS = [PALETTE.barrierSkinA, PALETTE.barrierSkinB] as const
 const TORSO_RATIO = 0.89
 const TORSO_VARIATION = 0.015
 /**
- * Altura visual do PNG de cada jogador (proporção nativa 96×112 preservada:
- * ≈ 41.1 u de largura). O centro vertical coincide com o da hitbox; o sprite
- * se estende um pouco acima/abaixo dos 32 u da barreira. [TESTE]
+ * Largura visual do PNG de cada jogador em unidades locais. Igual ao passo
+ * (`barrierUnitWidth = 38`) para os jogadores ficarem ombro a ombro dentro da
+ * barreira, sem buraco e sem alterar `spec.width`/hitbox. Com a proporção
+ * nativa 52×108 preservada, a altura fica em ≈ 78.92 u; o centro vertical
+ * coincide com o da hitbox e o sprite se estende acima/abaixo dos 32 u da
+ * barreira. [TESTE]
  */
-const PLAYER_SPRITE_HEIGHT = 48
+const PLAYER_SPRITE_WIDTH = TUNING.obstacle.barrierUnitWidth
 
 /** `spec.variant` escolhe 2/3/5 jogadores; ausente ou inválido mantém 4. */
 function playerCount(spec: ObstacleSpawn): number {
@@ -105,7 +108,7 @@ export const createBarrier: ObstacleFactory = (scene, spec) => {
   const hasSprites = scene.textures.exists(keyA) && scene.textures.exists(keyB)
 
   if (hasSprites) {
-    const size = spriteSizeForHeight('barrier_player_a', PLAYER_SPRITE_HEIGHT)
+    const size = spriteSizeForWidth('barrier_player_a', PLAYER_SPRITE_WIDTH)
     for (let i = 0; i < players.length; i += 1) {
       const player = players[i]
       if (!player) continue
