@@ -49,6 +49,8 @@ export const createCoin: InteractiveFactory = (scene, spec) => {
   // Posição mutável: o Magnet puxa a moeda sem mexer na cena.
   let x = spec.x
   let y = spec.y
+  // Fisgada pelo Magnet: continua perseguindo a bola enquanto o ímã estiver ativo.
+  let latched = false
 
   const root = scene.add.container(x, y).setDepth(DEPTH)
   let halo: Phaser.GameObjects.Arc | null = null
@@ -155,6 +157,7 @@ export const createCoin: InteractiveFactory = (scene, spec) => {
     if (!hit) return null
 
     spent = true
+    latched = false
 
     return {
       result: 'collect',
@@ -178,6 +181,14 @@ export const createCoin: InteractiveFactory = (scene, spec) => {
     bounds.setPosition(x - radius, y - radius)
   }
 
+  function setLatched(value: boolean): void {
+    latched = !destroyed && !spent && value
+  }
+
+  function isLatched(): boolean {
+    return latched && !destroyed && !spent
+  }
+
   function react(contactResult: InteractiveContact): void {
     if (destroyed) return
     spawnFragments(contactResult.point.x, contactResult.point.y)
@@ -186,6 +197,7 @@ export const createCoin: InteractiveFactory = (scene, spec) => {
   function destroy(): void {
     if (destroyed) return
     destroyed = true
+    latched = false
 
     scene.tweens.killTweensOf(root)
     if (halo) scene.tweens.killTweensOf(halo)
@@ -210,6 +222,8 @@ export const createCoin: InteractiveFactory = (scene, spec) => {
     },
     contact,
     attract,
+    setLatched,
+    isLatched,
     react,
     destroy,
   }

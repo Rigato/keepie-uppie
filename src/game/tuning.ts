@@ -468,11 +468,14 @@ export const TUNING = {
      * `TUNING.consumable.magnetDurationMs` — são durações distintas. [TESTE]
      */
     magnetDurationMs: 15000,
-    /** Raio de puxão (−20% da calibração anterior); a aura acompanha. [TESTE] */
-    magnetRadius: 144,
-    magnetPullSpeed: 620,
-    /** Coleta garantida: dentro deste raio a moeda é capturada, mesmo em bola rápida. */
-    magnetCaptureRadius: 52,
+    /** Raio de puxão; dentro dele a moeda é fisgada (latch) e a aura acompanha. [TESTE] */
+    magnetRadius: 210,
+    /** Velocidade base de puxão; o piso dinâmico usa `magnetSpeedMultiplier`. [TESTE] */
+    magnetPullSpeed: 1400,
+    /** Coleta garantida: dentro deste raio a moeda é capturada, mesmo em bola rápida. [TESTE] */
+    magnetCaptureRadius: 72,
+    /** Piso dinâmico: a moeda persegue a bola a `max(pullSpeed, ballSpeed × isto)`. [TESTE] */
+    magnetSpeedMultiplier: 1.2,
     /** Lead do alvo para a moeda interceptar a bola em movimento. */
     magnetLeadSeconds: 0.03,
     /**

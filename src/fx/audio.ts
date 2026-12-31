@@ -28,6 +28,7 @@ export type SfxId =
   | 'volley'
   | 'bank'
   | 'newBest'
+  | 'birdHit'
 
 export interface SfxOptions {
   volume?: number
@@ -52,7 +53,7 @@ const MAX_PITCH = 4
 const RELEASE_MS = 700
 
 /** Volume individual de cada som, antes do volume opcional do chamador. */
-const SFX_LEVEL: Record<SfxId, number> = {
+export const SFX_LEVEL: Record<SfxId, number> = {
   kick: 0.9,
   perfect: 0.8,
   whiff: 0.5,
@@ -72,6 +73,7 @@ const SFX_LEVEL: Record<SfxId, number> = {
   volley: 0.6,
   bank: 0.45,
   newBest: 0.65,
+  birdHit: 0.55,
 }
 
 interface ToneSpec {
@@ -846,6 +848,32 @@ class AudioBus {
           out,
           time,
           { freq: 1975.53, type: 'sine', delay: 0.2, duration: 0.16, gain: 0.22, attack: 0.002 },
+          pitch,
+        )
+        return
+      }
+
+      case 'birdHit': {
+        // Pio assustado (dois chirps rápidos) + batida de penas (~150 ms).
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 1400, endFreq: 920, type: 'triangle', duration: 0.07, gain: 0.42, attack: 0.002 },
+          pitch,
+        )
+        this.tone(
+          ctx,
+          out,
+          time,
+          { freq: 900, endFreq: 1620, type: 'sine', delay: 0.055, duration: 0.095, gain: 0.36, attack: 0.002 },
+          pitch,
+        )
+        this.noise(
+          ctx,
+          out,
+          time,
+          { duration: 0.08, gain: 0.2, attack: 0.004, filter: 'bandpass', freq: 2600, endFreq: 4200, q: 1.1 },
           pitch,
         )
         return

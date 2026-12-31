@@ -32,6 +32,10 @@ export interface InteractiveInstance {
   contact(ball: { x: number; y: number; r: number }): InteractiveContact | null
   /** Magnet: moedas se deslocam na direção do alvo. Outros kinds não implementam. */
   attract?(target: { x: number; y: number }, dtSeconds: number, speed: number): void
+  /** Magnet: marca/desmarca a moeda como fisgada (latch). Só moedas implementam. */
+  setLatched?(value: boolean): void
+  /** Magnet: consulta se a moeda está fisgada (falso se já consumida). */
+  isLatched?(): boolean
   /** Feedback local: pop da moeda, flash da argola, compressão da mola. */
   react(contact: InteractiveContact): void
   destroy(): void

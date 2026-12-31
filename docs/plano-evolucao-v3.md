@@ -1,0 +1,171 @@
+# Plano de Evolução v3 — Keepie-Uppie
+
+| | |
+|---|---|
+| **Status** | Aprovado em 31/12/2026 — pronto para iniciar a **Onda 6 (`W6`)** |
+| **Data** | 31/12/2026 |
+| **Base de código** | `0.14.1-mvp1` (`W5.1`, commit `9e52b3d` em `main`) |
+| **Fluxo duplo** | **Antigravity (Gemini):** Planejador Master & Diretor/Criador de Arte · **OpenChamber (sobre OpenCode):** Orquestrador + subagentes pré-definidos (`orchestrator`, `explorer`, `coder`, `debugger`, `verifier`) |
+| **Idioma** | Documentos/prompts: **português** · Texto in-game: **100% inglês** |
+| **GDD** | `docs/gdd-keepie-uppie.md` permanece **congelado** até as novas ondas serem testadas e confirmadas pelo usuário |
+
+> **Nota sobre agentes do OpenChamber:** os modelos de cada papel já estão configurados diretamente na plataforma. Os prompts da v3 passam a referenciar apenas os papéis (`orchestrator`, `explorer`, `coder`, `debugger`, `verifier`), sem fixar nomes de modelos.
+
+---
+
+## 1. Diagnóstico Técnico dos Pontos Levantados
+
+Análise feita diretamente sobre o código da `W5.1` (`9e52b3d`):
+
+1. **Feedback nos pássaros (`src/objects/obstacles/birds.ts` + `src/fx/audio.ts`):**
+   - Hoje `birds.ts` faz apenas um tremor tímido de `±7°` e `alpha: 0.55` por `55 ms`, quase imperceptível em velocidade de jogo, e não há SFX próprio para o contato com pássaros.
+   - **Solução:** novo SFX `birdHit` (pio/gorjeio assustado + leve ruído de penas, tom cômico/cartoon respeitando o pilar "perturbar, nunca matar") + animação evidente no pássaro atingido (squash + cambalhota/desvio assustado saindo da formação) + burst de 4–6 penas `Golden Hour` flutuando.
+
+2. **Ímã (`MAGNET`) fraco (`src/game/tuning.ts` + `src/scenes/PlayScene.ts`):**
+   - Causa raiz encontrada no código: a bola sobe a `1800–3000+ u/s`, enquanto `magnetRadius` é só `144 u`, `magnetPullSpeed` é `620 u/s` e `magnetCaptureRadius` é `52 u`. Além disso, `PlayScene.ts` só chama `attract()` enquanto a moeda está dentro dos `144 u` — em um chute forte a bola atravessa esse raio em `~0,12 s`, a moeda anda `~74 u` e é abandonada para trás.
+   - **Solução:** aumentar `magnetRadius` (`144 → 210 u`), `magnetPullSpeed` (`620 → 1400 u/s` + piso dinâmico acima da velocidade da bola, ex. `max(pullSpeed, ballSpeed * 1.15)`), `magnetCaptureRadius` (`52 → 72 u`) e adicionar **latch (fisgada)**: qualquer moeda que entrar no raio do ímã ativo fica "fisgada" e acelera até ser coletada, nunca sendo deixada para trás.
+
+3. **Remoção da seleção de Start Checkpoint (`src/scenes/TitleScene.ts` + `src/scenes/PlayScene.ts`):**
+   - Remover o seletor `START: C1 · C2 · C3` do título; toda run começa obrigatoriamente em **`C1 STREET` (`0 m`)**.
+   - Manter sanitização retrocompatível no `SaveV1` (ignorar `startChapter` antigo sem quebrar saves existentes).
+
+4. **Checkpoints de Cenário com Loja Mid-Run (`PIT STOP`) + Espaçamento + Inflação:**
+   - Ao completar cada cenário (`C1 → C2 → C3 → C4 → C5`), o jogo pausa com segurança e abre a loja de **Pit-Stop** para comprar/reabastecer consumíveis (principalmente `SAFETY NET` e os novos itens) usando as moedas disponíveis.
+   - **Espaçamento maior dos cenários** para dar peso real a cada etapa antes do Pit-Stop (e ajustar `SKYLINE_SCROLL_RATE`, metas de medalha e missões de altitude para acompanhar a nova escala).
+   - **Inflação progressiva por checkpoint** dentro da run (preço base na loja pré-run; multiplicador crescente a cada checkpoint atingido na run).
+   - **Retomada segura:** ao sair da loja, breve contagem/queda suave (`serveGravityScale`) para o jogador nunca morrer de surpresa.
+   - *Alternativa anotada para teste futuro `[A DEFINIR]` (sugestão de colega):* "Second Chance / Emergency Save" na hora da morte pagando moedas da run ou do banco — registrada para comparação posterior, sem implementar agora.
+
+5. **Expansão dos Consumíveis da Loja (`src/core/consumables.ts`):**
+   - Hoje existem apenas 4 itens (`SAFETY NET`, `MAGNET`, `POWER KICK`, `STREAK SAVER`). Com a loja aparecendo várias vezes durante a run, expandir para **6–8 consumíveis** cria decisões táticas ricas entre segurança, economia e combo.
+
+6. **Auditoria de Artes Vetoriais (`Phaser.Graphics`) → PNG `Golden Hour Pelada`:**
+   - Já são PNG: **6 bolas** (`public/assets/balls/`) e **7 props** (`sparrow`, `kite`, `satellite`, `skyline_left`, `skyline_right`, `water_tank` sem uso, `crate` incompatível com proporção 5:1).
+   - Ainda são vetoriais (`Graphics`) e devem virar **PNG `Golden Hour Pelada`** (com fallback procedural):
+     - **Prioridade Alta (visibilidade constante):**
+       1. **Ícones dos consumíveis** (`src/ui/consumable-icons.ts`) — 4 atuais + novos da v3 (`128×128` RGBA).
+       2. **Moedas** (`src/objects/interactives/coin.ts`) — moeda comum + moeda especial estrela (`96×96` RGBA).
+       3. **Pickups de powerup no mundo** (`src/objects/interactives/pickup.ts`) — `magnet`, `aimed`, `shield`, `sweet`, `feather` (`128×128` RGBA).
+     - **Prioridade Média-Alta (obstáculos icônicos):**
+       4. **Barreira de jogadores** (`src/objects/obstacles/barrier.ts`) — 2 variações modulares de jogador de falta replicadas em 2/3/4/5 corpos (hitbox exata preservada).
+       5. **Breakables na proporção correta ~5:1** (`src/objects/obstacles/breakable.ts`) — `normal` (madeira/caixote largo), `reinforced` (viga metálica/concreto), `vault` (baú/piñata dourada), aposentando `crate.png`.
+       6. **Bumper** (`src/objects/obstacles/bumper.ts`) — almofada/pneu elástico estilizado (`128×128` RGBA).
+       7. **Spring** (`src/objects/interactives/spring.ts`) — mola/trampolim estilizado (`140×48` RGBA).
+     - **Manter procedural (melhor resultado dinâmico):** partículas, penas, estilhaços, rastros, auras, linha de morte, `CLUTCH!`, nuvens pré-renderizadas, `goal` (2 larguras variáveis — pode receber refino visual), `ramp`/`rampDouble`, `wind`, `well` e `shutter`.
+
+---
+
+## 2. Visão Geral das Ondas da v3
+
+| Onda | Versão | Tema | Antigravity (antes) | OpenChamber (execução) |
+|---|---|---|---|---|
+| **Onda 6 (`W6`)** | `0.15.0-mvp1` | **Game Feel, Pássaros, Ímã Turbinado & Início Único** | Spec detalhada + prompt | SFX/animação/penas nos pássaros, Magnet com latch + força alta, remover Start Checkpoint no título |
+| **Onda 7 (`W7`)** | `0.16.0-mvp1` | **Checkpoints (Pit-Stop Shop), Novo Espaçamento & Novos Consumíveis** | Spec da economia + **PNGs dos ícones de todos os consumíveis** + prompt | Capítulos mais espaçados, Pit-Stop Shop com inflação e retomada segura, novos consumíveis + ícones PNG |
+| **Onda 8 (`W8`)** | `0.17.0-mvp1` | **Upgrade Visual Completo `Golden Hour Pelada`** | **PNGs curados** (moedas, pickups, barreira modular, breakables 5:1, bumper, spring) + prompt | Integração dos sprites com fallback procedural, validação do ZIP (< 5 MB) e QA visual mobile/desktop |
+| **Onda 9 (`W9`)** | `0.18.0-mvp1` | **Consolidação do GDD & Trilha de Portais** *(opcional/pós-teste)* | Atualização de `docs/gdd-keepie-uppie.md` + spec `PlatformService` | Bridge Playgama / CrazyGames Data Module + pacote final de portais |
+
+---
+
+## 3. Especificação por Onda
+
+### Onda 6 (`W6`) — Game Feel, Pássaros, Ímã Turbinado & Início Único
+**Versão alvo:** `0.15.0-dev` (`0.15.0-mvp1`, label `W6 · 0.15.0-mvp1 · <sha>`).
+**Sem assets PNG novos** — entrega rápida para validar já no celular e desktop.
+
+- **B6.1 — Feedback completo ao atingir pássaros:**
+  - `src/fx/audio.ts`: novo `SfxId` `'birdHit'` (pio/gorjeio curto + leve ruído de penas, `< 220 ms`).
+  - `src/objects/obstacles/birds.ts`: ao ser atingido, o pássaro específico entra em estado `hit` (squash + cambalhota/giro rápido + desvio para fora da linha do bando com batida acelerada) e solta **4–6 penas estilizadas** (`Golden Hour`: marrom quente, âmbar, creme) que flutuam e somem em `~500 ms`.
+  - `src/scenes/PlayScene.ts`: tocar `audio.play('birdHit', ...)` especificamente quando `obstacle.kind === 'bird'`, mantendo o desvio leve da bola intacto.
+- **B6.2 — Ímã (`MAGNET`) realmente forte e confiável:**
+  - `src/game/tuning.ts`: `magnetRadius: 210` `[TESTE]`, `magnetPullSpeed: 1400` `[TESTE]`, `magnetCaptureRadius: 72` `[TESTE]`, `magnetSpeedMultiplier: 1.2` `[TESTE]`.
+  - `src/objects/interactives/coin.ts` + `src/scenes/PlayScene.ts`: implementar **latch (fisgada)** — uma moeda que entra no raio com Magnet ativo fica magnetizada e persegue a bola com `Math.max(magnetPullSpeed, ballSpeed * magnetSpeedMultiplier)` até ser coletada (ou até o Magnet acabar).
+  - Aumentar a visibilidade da aura do Magnet na bola para refletir o novo raio.
+- **B6.3 — Desativar seleção de cenário inicial (sempre começar do início):**
+  - `src/scenes/TitleScene.ts`: remover o seletor `START: C1 · C2 · C3`.
+  - `src/scenes/PlayScene.ts`: toda run inicia sempre em `C1 STREET` (`0 m`), ignorando `save.startChapter`.
+  - Manter `SaveV1` compatível com saves antigos (sem apagar dados do jogador).
+- **B6.4 — Limpeza menor & Gates:**
+  - Remover `public/assets/props/water_tank.png` apenas se confirmado que não será reutilizado `[CONFIRMAR]`.
+  - Atualizar testes unitários (`tests/`) e `scripts/smoke.mjs`.
+  - Nota em `docs/release/w6-passaros-ima-e-inicio-unico.md`, gates verdes, commit e push em `main`.
+
+---
+
+### Onda 7 (`W7`) — Checkpoints de Cenário (Pit-Stop Shop), Espaçamento & Novos Consumíveis
+**Versão alvo:** `0.16.0-dev` (`0.16.0-mvp1`, label `W7 · 0.16.0-mvp1 · <sha>`).
+**Assets do Antigravity antes da onda:** ícones PNG `128×128` RGBA (`Golden Hour Pelada`) para todos os consumíveis em `public/assets/icons/`.
+
+- **B7.1 — Novo espaçamento dos cenários (aprovado em 31/12/2026):**
+  - Marcos de cenário:
+    - `C1 STREET`: `0 → 800 m`
+    - `C2 ROOFS`: `800 → 1600 m`
+    - `C3 SKY`: `1600 → 2400 m`
+    - `C4 STRATOSPHERE`: `2400 → 3500 m`
+    - `C5 SPACE`: `3500 → 5000 m`
+    - `C6 LEGEND`: `5000 m+` (infinito)
+  - Recalibrar `SKYLINE_SCROLL_RATE` (para `C1–C2` saírem suavemente perto de `~1600 m`), `coinGoal`/`perfectGoal`, `difficulty.stageMeters` e metas das missões de altitude.
+- **B7.2 — Checkpoint / Pit-Stop Shop a cada `1000 m` (aprovado em 31/12/2026):**
+  - Novo módulo puro `src/core/checkpoint-shop.ts` (disparo fixo a cada **`1000 m`**: `1000 m`, `2000 m`, `3000 m`, `4000 m`, `5000 m`, ... — desacoplado das fronteiras de cenário, previsível no HUD e contínuo no `LEGEND`).
+  - **Inflação progressiva por checkpoint (aprovada):**
+    - Loja pré-run / Game Over: `×1.0` (preço base).
+    - CP1 (`1000 m`): `×1.25` · CP2 (`2000 m`): `×1.5` · CP3 (`3000 m`): `×1.8` · CP4 (`4000 m`): `×2.1` · CP5 (`5000 m`): `×2.5` (+`0.4` a cada `+1000 m` seguintes, arredondado para múltiplos de 5).
+  - **Carteira no Pit-Stop (aprovada):** moedas coletadas na run já ficam disponíveis para gastar imediatamente no Pit-Stop (somadas ao saldo total).
+  - **Fluxo de pausa e retomada segura:**
+    - Ao cruzar cada marco de `1000 m`: breve celebração (`CHECKPOINT · PIT STOP`) → física pausada → abre overlay `PIT STOP SHOP` (aba de consumíveis + status do loadout/passivos ativos + botão **`CONTINUE`**).
+    - Permite recomprar inclusive `SAFETY NET` (caso já tenha sido gasta ou ainda não tenha) e repor ativáveis gastos na etapa anterior.
+    - Ao tocar em **`CONTINUE`**: bola reposicionada com segurança na zona alta/central e liberada com breve contagem / gravidade suave de saque (`serveGravityScale`) até o primeiro toque.
+  - **Desafio Diário (`DAILY`):** Pit-Stop **desabilitado no `DAILY`** por enquanto (decisão do usuário; reavaliar após testes).
+- **B7.3 — Expansão dos Consumíveis da Loja (aprovada em 31/12/2026):**
+  - Manter os 4 atuais: `SAFETY NET` (passivo, `125`), `MAGNET` (ativável, `75`), `POWER KICK` (ativável, `100`), `STREAK SAVER` (ativável, `60`).
+  - **3 novos consumíveis aprovados** (total **7 consumíveis**; `SHIELD CHARGE` descartado por não combinar com o ritmo agitado):
+    1. **`FEVER SHOT`** (Ativável, `140` `[TESTE]`): dispara `ON FIRE!` imediatamente por `8 s` (`×2` moedas + quebra breakables comuns em qualquer velocidade).
+    2. **`SLOW FALL`** (Ativável, `70` `[TESTE]`): queda mais lenta (`0.7×` teto de queda) por `15 s` — excelente nos capítulos rápidos (`C4–C6`).
+    3. **`COIN DOUBLER`** (Passivo, `110` `[TESTE]`): dobra todas as moedas coletadas até o próximo checkpoint (`1000 m`) — aposta econômica clássica de Pit-Stop.
+  - **Arquitetura de slots (aprovada):** passivos (`SAFETY NET`, `COIN DOUBLER`) ficam fora da barra de toque (aplicam automaticamente 1 carga por vez, sem competir por slot) e os **3 slots da barra inferior esquerda** ficam exclusivamente para ativáveis.
+  - **Revisão do pickup `Shield` do mundo `[A DEFINIR]`:** o usuário sinalizou que o `Shield` atual dispara em contatos irrelevantes e deve ser revisado ou substituído por algo mais útil (ex.: *Infinite Stamina / Second Wind* ou *Temporary Bounce Floor*). Decidir antes da arte de pickups da `W8`.
+- **B7.4 — Integração dos ícones PNG `Golden Hour Pelada` + Gates:**
+  - Substituir os desenhos geométricos de `src/ui/consumable-icons.ts` pelos novos PNGs de `public/assets/icons/` (com fallback procedural).
+  - Testes unitários completos (`tests/checkpoint-shop.test.ts`, `tests/consumables.test.ts`, `tests/chapters.test.ts`), smoke E2E, verificação visual mobile/desktop, release note em `docs/release/w7-checkpoints-pitstop-e-consumiveis.md`, commit e push.
+
+---
+
+### Onda 8 (`W8`) — Upgrade Visual Completo `Golden Hour Pelada`
+**Versão alvo:** `0.17.0-dev` (`0.17.0-mvp1`, label `W8 · 0.17.0-mvp1 · <sha>`).
+**Assets do Antigravity antes da onda** (conceitos aprovados no diretório de artefatos → exportados em `public/assets/sprites/`):
+1. `coin.png` e `coin_special.png` (`96×96` RGBA)
+2. `barrier_player_a.png` e `barrier_player_b.png` (2 variações de jogador de falta para compor barreiras de 2–5 jogadores)
+3. `breakable_wood.png`, `breakable_metal.png`, `breakable_vault.png` (proporção `~5:1`, ex. `256×52` RGBA, resolvendo definitivamente `crate.png`)
+4. `bumper.png` (`128×128` RGBA)
+5. `spring.png` (`140×48` RGBA)
+6. `pickup_magnet.png`, `pickup_aimed.png`, `pickup_shield.png`, `pickup_sweet.png`, `pickup_feather.png` (`128×128` RGBA)
+
+- **Escopo OpenChamber:**
+  - Catálogo puro + preload relativo (`./assets/sprites/...`) com fallback procedural automático.
+  - Integração em `coin.ts`, `barrier.ts`, `breakable.ts`, `bumper.ts`, `spring.ts` e `pickup.ts`, preservando 100% das hitboxes, animações de squash/flinch/shimmer e partículas.
+  - Validação do pacote (`npm run package`): garantir ZIP bem abaixo da meta de `5 MB` (~1,8–2,5 MB estimados).
+  - Verificação visual mobile (`390×844`) e desktop (`1280×720`), release note em `docs/release/w8-sprites-golden-hour-completo.md`, commit e push.
+
+---
+
+### Onda 9 (`W9`) — Consolidação do GDD & Trilha de Portais *(pós-validação da v3)*
+- Descongelar e atualizar `docs/gdd-keepie-uppie.md` consolidando v2 (`W1–W5.1`) + v3 (`W6–W8`).
+- Decidir se vale testar a alternativa anotada ("Emergency Save por moedas na morte").
+- Iniciar a publicação em `itch.io` / `GameFlare` e planejar `PlatformService` + Playgama Bridge / CrazyGames Data Module (`docs/spec-tecnica-publicacao.md`).
+
+---
+
+## 4. Registro de Decisões da v3
+
+### Aprovado pelo usuário (31/12/2026)
+- **Sequência de ondas:** `W6 → W7 → W8 → W9`.
+- **Espaçamento dos cenários (`W7`):** `C1 0–800 m`, `C2 800–1600 m`, `C3 1600–2400 m`, `C4 2400–3500 m`, `C5 3500–5000 m`, `C6 5000 m+`.
+- **Cadência dos Checkpoints (Pit-Stop Shop):** a cada **`1000 m`** (`1000`, `2000`, `3000`, `4000`, `5000`, ...).
+- **Inflação e carteira no Pit-Stop:** `×1.25 / ×1.5 / ×1.8 / ×2.1 / ×2.5` (+`0.4` por `+1000 m`), voltando para `×1.0` fora da run; moedas coletadas na run liberadas na hora no Pit-Stop.
+- **Novos consumíveis (`W7`):** `FEVER SHOT` (ativável), `SLOW FALL` (ativável) e `COIN DOUBLER` (passivo). `SHIELD CHARGE` descartado. Passivos ficam fora dos 3 slots de ativáveis da barra.
+- **Pit-Stop no `DAILY`:** desabilitado por enquanto (reavaliar após playtest).
+- **Sprites da `W8`:** moedas, pickups, barreira modular, breakables 5:1, `bumper` e `spring` aprovados (aguardando apenas definição sobre substituição do pickup `Shield`).
+
+### Pendente (`[A DEFINIR]`)
+- **`[A DEFINIR]` Substituição do pickup `Shield` do mundo:** revisar/trocar por um powerup mais útil no ritmo do jogo (candidatos: *Infinite Stamina / Second Wind*, *Temporary Bounce Floor*, ou outro a definir antes da `W8`).
+- **`[A DEFINIR]` Ideia alternativa para teste futuro:** save de emergência na morte pagando moedas (da run ou do banco), anotado para comparar depois dos testes com Pit-Stop.
+- **`[CONFIRMAR]` Remoção de `water_tank.png` e `crate.png`:** limpar arquivos não utilizados quando os novos sprites entrarem (`W6`/`W8`).

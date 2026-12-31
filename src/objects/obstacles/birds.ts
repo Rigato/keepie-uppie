@@ -17,10 +17,42 @@ const CONTACT_STRENGTH = 0.25
 const FLAP_MS = 180
 const FLAP_MIN_SCALE = 0.8
 const FLAP_MAX_SCALE = 1
-/** Tremor/pisca curto do pássaro atingido. */
-const REACT_MS = 55
-const REACT_ANGLE = 7
-const REACT_ALPHA = 0.55
+/** Cambalhota assustada e squash rápido do pássaro atingido. */
+const HIT_SPIN_DEG = 360
+const HIT_SPIN_MS = 420
+const HIT_SQUASH_MS = 130
+const HIT_SQUASH_WIDE = 1.25
+const HIT_SQUASH_SHORT = 0.72
+/** Arco curto de fuga: sobe, recua atrás do bando e cai com gravidade suave. */
+const HIT_BACK_SPEED = 280
+const HIT_LIFT = -260
+const HIT_GRAVITY = 640
+const HIT_MAX_FALL_SPEED = 900
+/** Batida acelerada das asas durante a fuga. */
+const HIT_FLAP_MS = 55
+const HIT_FLUTTER_MS = 70
+const HIT_FLUTTER_SQUASH = 0.18
+/** Penas do impacto (Golden Hour Pelada): 4–6, tons quentes e contorno sutil. */
+const FEATHER_MIN_COUNT = 4
+const FEATHER_MAX_COUNT = 6
+const FEATHER_LIFE_MS = 500
+const FEATHER_FADE_MS = 320
+const FEATHER_SPAWN_RADIUS = 4
+const FEATHER_SPREAD_MIN = 18
+const FEATHER_SPREAD_MAX = 52
+const FEATHER_FALL_PX = 38
+const FEATHER_SPIN_MIN = 2.2
+const FEATHER_SPIN_MAX = 5.2
+const FEATHER_LENGTH_MIN = 8
+const FEATHER_LENGTH_MAX = 13
+const FEATHER_ASPECT = 0.48
+const FEATHER_OUTLINE_WIDTH = 1.2
+const FEATHER_OUTLINE_ALPHA = 0.55
+const FEATHER_COLORS = [
+  PALETTE.terracotta,
+  PALETTE.amber,
+  PALETTE.cream,
+] as const
 
 interface FlockBird {
   readonly visual: Phaser.GameObjects.Container
@@ -37,6 +69,14 @@ interface FlockBird {
   entered: boolean
   /** Continua em cena (não atravessou a tela). */
   active: boolean
+  /** Já foi atingido uma vez: não colide de novo e sai em fuga. */
+  hit: boolean
+  /** Velocidade da fuga (px/s) e tempo decorrido nela. */
+  hitVx: number
+  hitVy: number
+  hitElapsedMs: number
+  /** Altura de referência para encerrar a fuga ao cair bem abaixo. */
+  hitStartY: number
   readonly entryDelayMs: number
   /** Zero para voo normal; >0 nos ímpares da variante `dive`. */
   readonly diveSpeed: number
@@ -97,6 +137,8 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
   const root = scene.add.container(0, 0).setDepth(5)
   const bounds = new Phaser.Geom.Rectangle(0, 0, 0, 0)
   const birds: FlockBird[] = []
+  const feathers: Phaser.GameObjects.Ellipse[] = []
+  let hitCount = 0
 
   /** Silhueta: diamante com cauda entalhada, contorno escuro e olho. */
   function makeBody(): Phaser.GameObjects.Graphics {
@@ -199,6 +241,11 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
       y,
       entered: active,
       active,
+      hit: false,
+      hitVx: 0,
+      hitVy: 0,
+      hitElapsedMs: 0,
+      hitStartY: y,
       entryDelayMs: i * entryStepMs,
       // Ímpares mergulham enquanto cruzam; o teto evita descida sem fim.
       diveSpeed: dive && i % 2 === 1 ? o.diveSpeed : 0,
@@ -237,7 +284,94 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
   let lastContactAt = Number.NEGATIVE_INFINITY
   let lastHit: FlockBird | null = null
 
+  /** Penas estilizadas no ponto de impacto; somem com fade e são limpas no destroy. */
+  function spawnFeathers(x: number, y: number): void {
+    const count =
+      FEATHER_MIN_COUNT + (hitCount % (FEATHER_MAX_COUNT - FEATHER_MIN_COUNT + 1))
+    hitCount += 1
+
+    for (let i = 0; i < count; i += 1) {
+      const angle = (i / count) * Math.PI * 2 + Math.random() * 0.6
+      const startX = x + Math.cos(angle) * FEATHER_SPAWN_RADIUS
+      const startY = y + Math.sin(angle) * FEATHER_SPAWN_RADIUS * 0.6
+      const spread =
+        FEATHER_SPREAD_MIN + Math.random() * (FEATHER_SPREAD_MAX - FEATHER_SPREAD_MIN)
+      const length =
+        FEATHER_LENGTH_MIN + Math.random() * (FEATHER_LENGTH_MAX - FEATHER_LENGTH_MIN)
+      const color = FEATHER_COLORS[i % FEATHER_COLORS.length] ?? PALETTE.terracotta
+      const spinSign = Math.random() < 0.5 ? -1 : 1
+      const spin =
+        spinSign * (FEATHER_SPIN_MIN + Math.random() * (FEATHER_SPIN_MAX - FEATHER_SPIN_MIN))
+
+      const feather = scene.add.ellipse(startX, startY, length * FEATHER_ASPECT, length, color, 1)
+      feather.setStrokeStyle(FEATHER_OUTLINE_WIDTH, PALETTE.inkNavy, FEATHER_OUTLINE_ALPHA)
+      feather.setRotation(angle)
+      root.add(feather)
+      feathers.push(feather)
+
+      scene.tweens.add({
+        targets: feather,
+        x: startX + Math.cos(angle) * spread,
+        y: startY + Math.sin(angle) * spread * 0.55 + FEATHER_FALL_PX,
+        rotation: feather.rotation + spin,
+        duration: FEATHER_LIFE_MS,
+        ease: 'Sine.easeOut',
+      })
+      scene.tweens.add({
+        targets: feather,
+        alpha: 0,
+        delay: FEATHER_LIFE_MS - FEATHER_FADE_MS,
+        duration: FEATHER_FADE_MS,
+        ease: 'Quad.easeIn',
+        onComplete: () => {
+          const index = feathers.indexOf(feather)
+          if (index >= 0) feathers.splice(index, 1)
+          if (feather.active) feather.destroy()
+        },
+      })
+    }
+  }
+
+  /** Limpeza das penas restantes (fim do bando ou destroy prematuro). */
+  function destroyFeathers(): void {
+    for (const feather of feathers) {
+      scene.tweens.killTweensOf(feather)
+      if (feather.active) feather.destroy()
+    }
+    feathers.length = 0
+  }
+
   syncBounds()
+
+  /** Fuga do pássaro atingido: arco curto com giro, flutter e saída de cena. */
+  function updateHitBird(bird: FlockBird, dt: number): void {
+    bird.hitElapsedMs += dt * 1000
+    bird.hitVy += HIT_GRAVITY * dt
+    const vy = Math.min(bird.hitVy, HIT_MAX_FALL_SPEED)
+    bird.x += bird.hitVx * dt
+    bird.y += vy * dt
+    bird.visual.setPosition(bird.x, bird.y)
+
+    if (bird.sprite) {
+      // Batida acelerada: a asa pulsa em ciclo curto; giro fica no container.
+      const flutter = Math.sin((bird.hitElapsedMs / HIT_FLUTTER_MS) * Math.PI * 2)
+      bird.sprite.setScale(
+        bird.spriteBaseScaleX,
+        bird.spriteBaseScaleY * (1 + HIT_FLUTTER_SQUASH * flutter),
+      )
+      bird.sprite.setRotation(0)
+      bird.sprite.y = 0
+    }
+
+    const outX = bird.x < -SCREEN_MARGIN || bird.x > TUNING.world.width + SCREEN_MARGIN
+    const outY = bird.y > bird.hitStartY + TUNING.world.height
+    if (outX || outY) {
+      bird.active = false
+      bird.visual.setVisible(false)
+      scene.tweens.killTweensOf(bird.visual)
+      for (const wing of bird.wings) scene.tweens.killTweensOf(wing)
+    }
+  }
 
   function update(dtSeconds: number): void {
     if (destroyed || spent) return
@@ -254,6 +388,11 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
       }
 
       if (!bird.active) continue
+
+      if (bird.hit) {
+        updateHitBird(bird, dt)
+        continue
+      }
 
       bird.x += direction * o.birdSpeed * dt
       if (bird.diveSpeed > 0 && bird.y < bird.maxDiveY) {
@@ -290,7 +429,7 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
     if (now - lastContactAt < o.contactCooldownMs) return null
 
     for (const bird of birds) {
-      if (!bird.active) continue
+      if (!bird.active || bird.hit) continue
 
       const hit = circleCircleHit(ball.x, ball.y, ball.r, bird.x, bird.y, o.birdRadius)
       if (!hit) continue
@@ -309,28 +448,61 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
     return null
   }
 
-  function react(_contact: ObstacleContact): void {
+  function react(contact: ObstacleContact): void {
     if (destroyed) return
 
     const bird = lastHit
-    if (!bird || !bird.active) return
+    if (!bird || !bird.active || bird.hit) return
 
-    // Só feedback visual no pássaro atingido: a trajetória do bando não muda.
+    // O atingido vira "hit": não colide de novo e sai em fuga do bando.
+    bird.hit = true
+    bird.hitVx = -direction * HIT_BACK_SPEED
+    bird.hitVy = HIT_LIFT
+    bird.hitElapsedMs = 0
+    bird.hitStartY = bird.y
+
+    // No fallback o container é espelhado por `direction`; preserva o sinal.
+    const baseScaleX = bird.sprite ? 1 : direction
     scene.tweens.killTweensOf(bird.visual)
-    bird.visual.setAngle(0).setAlpha(1)
+    bird.visual.setVisible(true).setAngle(0).setAlpha(1).setScale(baseScaleX, 1)
+
     scene.tweens.add({
       targets: bird.visual,
-      angle: { from: -REACT_ANGLE, to: REACT_ANGLE },
-      alpha: { from: 1, to: REACT_ALPHA },
-      duration: REACT_MS,
-      yoyo: true,
-      repeat: 1,
-      ease: 'Sine.easeInOut',
-      onComplete: () => {
-        if (destroyed) return
-        bird.visual.setAngle(0).setAlpha(1)
-      },
+      angle: HIT_SPIN_DEG * direction,
+      duration: HIT_SPIN_MS,
+      ease: 'Cubic.easeOut',
     })
+    scene.tweens.add({
+      targets: bird.visual,
+      scaleX: { from: baseScaleX * HIT_SQUASH_WIDE, to: baseScaleX },
+      scaleY: { from: HIT_SQUASH_SHORT, to: 1 },
+      duration: HIT_SQUASH_MS,
+      ease: 'Back.easeOut',
+    })
+
+    if (!bird.sprite) {
+      // Fallback procedural: acelera a batida das asas na fuga.
+      for (const wing of bird.wings) {
+        scene.tweens.killTweensOf(wing)
+        wing.setScale(1, FLAP_MIN_SCALE)
+        scene.tweens.add({
+          targets: wing,
+          scaleY: FLAP_MAX_SCALE,
+          duration: HIT_FLAP_MS,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.easeInOut',
+        })
+      }
+    } else {
+      bird.sprite.setRotation(0)
+      bird.sprite.y = 0
+    }
+
+    const point = contact.point
+    const fx = Number.isFinite(point?.x) ? point.x : bird.x
+    const fy = Number.isFinite(point?.y) ? point.y : bird.y
+    spawnFeathers(fx, fy)
   }
 
   function destroy(): void {
@@ -342,6 +514,7 @@ export const createBirds: ObstacleFactory = (scene, spec) => {
       scene.tweens.killTweensOf(bird.visual)
       bird.active = false
     }
+    destroyFeathers()
 
     if (root.active) root.destroy(true)
   }

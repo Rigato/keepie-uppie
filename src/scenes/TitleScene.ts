@@ -1,6 +1,6 @@
 import Phaser from 'phaser'
 import { normalizeAngle } from '../core/ball-spin'
-import { CHAPTERS, unlockedStartChapters } from '../core/chapters'
+import { CHAPTERS } from '../core/chapters'
 import { dailyInfoForDate } from '../core/daily'
 import { rankForXp } from '../core/missions'
 import { audio } from '../fx/audio'
@@ -9,7 +9,7 @@ import { FONT_MONO, FONT_SANS } from '../game/config'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 import type { PlatformService } from '../platform/types'
-import { formatMeters, type SaveStore, type SaveV1 } from '../platform/storage'
+import { formatMeters, type SaveV1 } from '../platform/storage'
 import { createBallView, preloadBallAssets, type BallView } from '../ui/ball'
 import { setPageAtmosphere } from '../ui/page-atmosphere'
 import { Parallax } from '../ui/parallax'
@@ -228,106 +228,6 @@ export class TitleScene extends Phaser.Scene {
     coinsText.setPosition(statsLeft, statsY)
     rankText.setPosition(statsLeft + coinsText.width + statGap, statsY)
 
-    // Start Checkpoint (B3.3): aparece só quando C2 ou C3 estão liberados.
-    // Bloqueados ficam apagados e sem ação (zona só bloqueia o toque global);
-    // clicar em um liberado persiste `startChapter` sem iniciar a run.
-    const unlockedStarts = unlockedStartChapters(chapters)
-    if (unlockedStarts.length > 1) {
-      const startY = height * 0.862
-      const savedStart = save.startChapter
-      let selectedStart =
-        typeof savedStart === 'number' && unlockedStarts.includes(savedStart) ? savedStart : 1
-      const startUnderline = this.add.graphics()
-      const prefix = this.add
-        .text(0, startY, 'START:', {
-          fontFamily: FONT_SANS,
-          fontSize: '12px',
-          color: CSS_PALETTE.inkDim,
-        })
-        .setOrigin(0, 0.5)
-        .setLetterSpacing(2)
-        .setAlpha(0.75)
-      const items: Phaser.GameObjects.Text[] = [prefix]
-      const tokens: { id: number; text: Phaser.GameObjects.Text }[] = []
-      for (const id of [1, 2, 3]) {
-        if (items.length > 1) {
-          items.push(
-            this.add
-              .text(0, startY, '·', {
-                fontFamily: FONT_SANS,
-                fontSize: '12px',
-                color: CSS_PALETTE.inkDim,
-              })
-              .setOrigin(0, 0.5)
-              .setAlpha(0.55),
-          )
-        }
-        const token = this.add
-          .text(0, startY, `C${id}`, {
-            fontFamily: FONT_SANS,
-            fontSize: '12px',
-            color: CSS_PALETTE.inkDim,
-          })
-          .setOrigin(0, 0.5)
-          .setLetterSpacing(2)
-        tokens.push({ id, text: token })
-        items.push(token)
-      }
-      const gap = 8
-      const widths = items.map((item) => item.width)
-      const totalWidth = widths.reduce((sum, w) => sum + w, 0) + gap * (items.length - 1)
-      let cursorX = width / 2 - totalWidth / 2
-      items.forEach((item, index) => {
-        item.setX(cursorX)
-        cursorX += (widths[index] ?? 0) + gap
-      })
-
-      const paintStart = (): void => {
-        for (const token of tokens) {
-          const unlocked = unlockedStarts.includes(token.id)
-          const selected = unlocked && token.id === selectedStart
-          token.text.setColor(selected ? CSS_PALETTE.accent : CSS_PALETTE.inkDim)
-          token.text.setAlpha(unlocked ? (selected ? 1 : 0.85) : 0.3)
-        }
-        startUnderline.clear()
-        const selectedToken = tokens.find((token) => token.id === selectedStart)
-        if (selectedToken) {
-          startUnderline.lineStyle(2, PALETTE.accent, 0.95)
-          startUnderline.lineBetween(
-            selectedToken.text.x,
-            startY + 10,
-            selectedToken.text.x + selectedToken.text.width,
-            startY + 10,
-          )
-        }
-      }
-
-      // Zonas interativas em todos os tokens: liberados selecionam; bloqueados
-      // só absorvem o toque para não iniciar a run por engano.
-      for (const token of tokens) {
-        const unlocked = unlockedStarts.includes(token.id)
-        const zone = this.add
-          .zone(
-            token.text.x + token.text.width / 2,
-            startY,
-            Math.max(30, token.text.width + 12),
-            34,
-          )
-          .setOrigin(0.5)
-          .setInteractive(unlocked ? { useHandCursor: true } : undefined)
-        if (unlocked) {
-          zone.on('pointerdown', () => {
-            if (this.starting) return
-            audio.play('ui')
-            this.persistStartChapter(token.id)
-            selectedStart = token.id
-            paintStart()
-          })
-        }
-      }
-      paintStart()
-    }
-
     // Loja: botão próprio; tocar fora dele continua iniciando a run.
     const shopY = height * 0.905
     const shopWidth = 190
@@ -428,17 +328,5 @@ export class TitleScene extends Phaser.Scene {
     audio.play('ui')
     // `{}` explícito limpa o data antigo do Phaser: a loja sempre abre em BOOSTS.
     this.scene.start('Shop', {})
-  }
-
-  /** Persiste o capítulo inicial escolhido no título (sem iniciar a run). */
-  private persistStartChapter(id: number): void {
-    const save = this.registry.get('save') as SaveV1 | undefined
-    if (!save) return
-    const unlocked = unlockedStartChapters(save.chapters ?? {})
-    if (!unlocked.includes(id)) return
-    const next: SaveV1 = { ...save, startChapter: id }
-    this.registry.set('save', next)
-    const store = this.registry.get('saveStore') as SaveStore | undefined
-    if (store) void store.save(next)
   }
 }

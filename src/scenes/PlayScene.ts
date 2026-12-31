@@ -25,11 +25,12 @@ import {
   chapterAt,
   chapterProgressAt,
   medalFor,
-  unlockedStartChapters,
   type ChapterDef,
   type Medal,
 } from '../core/chapters'
 import { difficultyStageAt, fallSpeedLimitAt } from '../core/difficulty'
+import { effectiveMagnetSpeed, nextMagnetState } from '../core/magnet'
+import { resolveStartRun } from '../core/start-run'
 import { InteractiveSpawner, interactiveRect } from '../core/interactive-spawner'
 import { computeKick, isInsideBall, type KickResult } from '../core/kick'
 import { rectFromBounds, type SpawnRect } from '../core/spawn-layout'
@@ -397,23 +398,12 @@ export class PlayScene extends Phaser.Scene {
     const save = this.registry.get('save') as SaveV1
     const daily = this.daily
 
-    // Checkpoint (B3.3): lê o capítulo inicial salvo, valida contra as medalhas
-    // liberadas e cai para C1 se o pedido não estiver liberado. A run diária
-    // ignora o checkpoint e sempre começa em 0 m.
-    let startChapterId = 1
-    if (!daily) {
-      const unlockedStarts = unlockedStartChapters(save.chapters ?? {})
-      const requestedStart = save.startChapter
-      if (typeof requestedStart === 'number' && unlockedStarts.includes(requestedStart)) {
-        startChapterId = requestedStart
-      }
-    }
-    const startChapter =
-      CHAPTERS.find((chapter) => chapter.id === startChapterId) ?? (CHAPTERS[0] as ChapterDef)
-    const startOffsetMeters =
-      daily || !Number.isFinite(startChapter.start)
-        ? 0
-        : Math.max(0, startChapter.start)
+    // B6.3: toda run (normal ou diária) começa em C1 STREET (0 m). O
+    // `save.startChapter` e as medalhas continuam persistidos, mas não
+    // deslocam mais o início.
+    const start = resolveStartRun(save, { daily: Boolean(daily) })
+    const startChapter = start.chapter
+    const startOffsetMeters = start.startOffsetMeters
     this.startOffsetMeters = startOffsetMeters
     const spawnY = TUNING.run.spawnY
     const startWorldY = spawnY + startOffsetMeters * TUNING.physics.pxPerMeter
@@ -618,8 +608,8 @@ export class PlayScene extends Phaser.Scene {
     )
 
     this.magnetAura = this.add
-      .circle(0, 0, TUNING.powerup.magnetRadius, PALETTE.magnet, 0.1)
-      .setStrokeStyle(2, PALETTE.magnet, 0.32)
+      .circle(0, 0, TUNING.powerup.magnetRadius, PALETTE.magnet, 0.09)
+      .setStrokeStyle(3, PALETTE.magnet, 0.5)
       .setDepth(9)
       .setVisible(false)
     this.contentFront.add(this.magnetAura)
@@ -1378,7 +1368,11 @@ export class PlayScene extends Phaser.Scene {
           this.ball.vx += contact.impulse.x
           this.ball.vy += contact.impulse.y
         }
-        audio.play('wall', { pitch: 1.7, volume: 0.5 })
+        if (obstacle.kind === 'bird') {
+          audio.play('birdHit', { pitch: 1.05, volume: 0.9 })
+        } else {
+          audio.play('wall', { pitch: 1.7, volume: 0.5 })
+        }
         this.styleBonus.noteObstacleContact(this.time.now)
         break
       }
@@ -1743,8 +1737,12 @@ export class PlayScene extends Phaser.Scene {
     const now = this.time.now
 
     if (this.magnetEndsAt > now) {
-      this.magnetAura.setVisible(true).setPosition(this.ball.x, this.ball.y)
+      // Pulso discreto para ler o raio ativo sem poluir o centro da tela.
+      const pulse = 0.86 + 0.14 * Math.sin(now / 220)
+      this.magnetAura.setVisible(true).setPosition(this.ball.x, this.ball.y).setAlpha(pulse)
 
+      const ballSpeed = Math.hypot(this.ball.vx, this.ball.vy)
+      const speed = effectiveMagnetSpeed(ballSpeed)
       // Lead: a moeda persegue onde a bola vai estar, não onde ela estava.
       const target = {
         x: this.ball.x + this.ball.vx * TUNING.powerup.magnetLeadSeconds,
@@ -1754,17 +1752,14 @@ export class PlayScene extends Phaser.Scene {
 
       for (const item of this.interactives) {
         if (item.kind !== 'coin' || item.spent) continue
-        const dx = this.ball.x - item.root.x
-        const dy = this.ball.y - item.root.y
-        if (Math.hypot(dx, dy) <= TUNING.powerup.magnetRadius) {
-          item.attract?.(target, dt, TUNING.powerup.magnetPullSpeed)
-        }
+        const distance = Math.hypot(this.ball.x - item.root.x, this.ball.y - item.root.y)
+        const wasLatched = item.isLatched?.() ?? false
+        const state = nextMagnetState({ active: true, latched: wasLatched, distance })
+        item.setLatched?.(state.latched)
+        if (state.latched) item.attract?.(target, dt, speed)
 
         // Coleta garantida: a bola rápida não deixa a moeda para trás.
-        if (
-          Math.hypot(this.ball.x - item.root.x, this.ball.y - item.root.y) <=
-          TUNING.powerup.magnetCaptureRadius
-        ) {
+        if (state.captured) {
           const contact = item.contact({ x: item.root.x, y: item.root.y, r: 0 })
           if (contact) captured.push({ item, contact })
         }
@@ -1788,6 +1783,15 @@ export class PlayScene extends Phaser.Scene {
       this.magnetEndsAt = 0
       this.magnetAura.setVisible(false)
       this.powerupHud.setMagnet(false, 0, this.magnetDurationMs)
+      this.clearMagnetLatches()
+    }
+  }
+
+  /** Magnet expirou: moedas fisgadas voltam ao estado normal. */
+  private clearMagnetLatches(): void {
+    for (const item of this.interactives) {
+      if (item.kind !== 'coin' || item.spent) continue
+      item.setLatched?.(false)
     }
   }
 
@@ -2793,6 +2797,7 @@ export class PlayScene extends Phaser.Scene {
     this.bufferedTap = null
     this.aimedArmed = false
     this.magnetEndsAt = 0
+    this.clearMagnetLatches()
     this.aimUi.hide()
     this.powerupHud.setAimed(false)
     this.powerupHud.setMagnet(false, 0, this.magnetDurationMs)
