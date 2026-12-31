@@ -80,13 +80,13 @@ describe('ObstacleSpawner', () => {
     }
   })
 
-  it('não usa Bumper nem Ramp antes de 300 m', () => {
-    const early = run(new ObstacleSpawner(101), 299)
+  it('não usa Bumper nem Ramp antes de 1600 m (C3 SKY)', () => {
+    const early = run(new ObstacleSpawner(101), 1599)
     expect(early.some((spec) => spec.kind === 'bumper')).toBe(false)
     expect(early.some((spec) => spec.kind === 'ramp')).toBe(false)
   })
 
-  it('introduz Bumper e Ramp depois de 300 m', () => {
+  it('introduz Bumper e Ramp depois de 1600 m', () => {
     let both = false
     for (let seed = 1; seed < 120 && !both; seed += 1) {
       const kinds = new Set(run(new ObstacleSpawner(seed), 2400).map((spec) => spec.kind))
@@ -109,27 +109,28 @@ describe('ObstacleSpawner', () => {
     }
   })
 
-  it('o passo por capítulo é contínuo e cresce de 80 para 35 m', () => {
+  it('o passo por capítulo é contínuo e cresce de 80 para 35 m nos novos marcos', () => {
     expect(obstacleStepAt(0)).toBeCloseTo(80, 5)
-    expect(obstacleStepAt(250)).toBeCloseTo(72, 5)
-    expect(obstacleStepAt(500)).toBeCloseTo(62, 5)
-    expect(obstacleStepAt(1000)).toBeCloseTo(48, 5)
-    expect(obstacleStepAt(1500)).toBeCloseTo(35, 5)
-    expect(obstacleStepAt(2000)).toBeCloseTo(35, 5)
-    // Sem degrau: a diferença em 1 m é pequena mesmo cruzando uma meta.
-    expect(Math.abs(obstacleStepAt(499) - obstacleStepAt(501))).toBeLessThan(0.2)
-    expect(Math.abs(obstacleStepAt(999) - obstacleStepAt(1001))).toBeLessThan(0.2)
+    expect(obstacleStepAt(800)).toBeCloseTo(72, 5)
+    expect(obstacleStepAt(1600)).toBeCloseTo(62, 5)
+    expect(obstacleStepAt(2400)).toBeCloseTo(48, 5)
+    expect(obstacleStepAt(3500)).toBeCloseTo(35, 5)
+    expect(obstacleStepAt(5000)).toBeCloseTo(35, 5)
+    // Sem degrau: a diferença em 1 m é pequena mesmo cruzando uma fronteira.
+    expect(Math.abs(obstacleStepAt(799) - obstacleStepAt(801))).toBeLessThan(0.2)
+    expect(Math.abs(obstacleStepAt(1599) - obstacleStepAt(1601))).toBeLessThan(0.2)
+    expect(Math.abs(obstacleStepAt(2399) - obstacleStepAt(2401))).toBeLessThan(0.2)
   })
 
   it('libera as variantes no capítulo certo (C2/C3/C4)', () => {
     const c2 = new Set<string>()
     const high = new Set<string>()
     for (let seed = 1; seed < 80; seed += 1) {
-      for (const spec of run(new ObstacleSpawner(seed), 500)) {
+      for (const spec of run(new ObstacleSpawner(seed), 1600)) {
         if (spec.kind === 'barrier' && spec.variant) c2.add(`b${spec.variant}`)
         if (spec.kind === 'breakable' && spec.variant === 'reinforced') c2.add('reinforced')
       }
-      for (const spec of run(new ObstacleSpawner(seed), 2400)) {
+      for (const spec of run(new ObstacleSpawner(seed), 3800)) {
         if (spec.kind === 'bird' && spec.variant === 'dive') high.add('dive')
         if (spec.kind === 'bumper' && spec.variant === 'move') high.add('bumperMove')
         if (spec.kind === 'rampDouble') high.add('rampDouble')
@@ -146,12 +147,13 @@ describe('ObstacleSpawner', () => {
     }
   })
 
-  it('Bumper e Ramp entram suavemente a partir do C3, sem salto', () => {
-    expect(obstacleMixAt(499).bumper).toBe(0)
-    expect(obstacleMixAt(500).bumper).toBe(0)
-    expect(obstacleMixAt(530).bumper).toBeGreaterThan(0)
-    expect(obstacleMixAt(560).bumper).toBeCloseTo(12, 5)
-    expect(obstacleMixAt(560).ramp).toBeCloseTo(8, 5)
-    expect(Math.abs(obstacleMixAt(559).bumper - obstacleMixAt(561).bumper)).toBeLessThan(0.3)
+  it('Bumper e Ramp entram suavemente a partir do C3 (1600 m), sem salto', () => {
+    expect(obstacleMixAt(800).bumper).toBe(0)
+    expect(obstacleMixAt(1599).bumper).toBe(0)
+    expect(obstacleMixAt(1600).bumper).toBe(0)
+    expect(obstacleMixAt(1630).bumper).toBeGreaterThan(0)
+    expect(obstacleMixAt(1660).bumper).toBeCloseTo(12, 5)
+    expect(obstacleMixAt(1660).ramp).toBeCloseTo(8, 5)
+    expect(Math.abs(obstacleMixAt(1659).bumper - obstacleMixAt(1661).bumper)).toBeLessThan(0.3)
   })
 })

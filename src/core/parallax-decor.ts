@@ -28,13 +28,19 @@ export const SKYLINE_BASE_Y = 1080
 /**
  * Scroll vertical natural do skyline por unidade de `cameraY` (px de mundo).
  * Em 0 m a base está em y=1080; subir (cameraY negativo) desce a faixa.
- * Calibrado com `pxPerMeter = 20`: em 300 m a faixa desceu 300 u (mostra
- * ~235 u superiores de C1/C2); em 350 m desceu 350 u (~185 u superiores,
- * telhados/caixas d'água de C2); a saída total ocorre por volta de ~535 m.
+ * W7 / B7.1 [TESTE]: recalibrado de 0.05 para manter o skyline/pipas em
+ * C1 STREET (0–800 m) e C2 ROOFS (800–1600 m) e fazê-lo sair suavemente rumo
+ * a C3 SKY. Com `pxPerMeter = 20`, o offset é `meters × 0.334`; a faixa mais
+ * alta (~534.5 u) sai da tela por volta de ~1600 m. Em 40 m desceu ~13 u;
+ * em 1100 m (C2) ~367 u (~167 u superiores visíveis — telhados/caixas d'água).
  */
-export const SKYLINE_SCROLL_RATE = 0.05
-/** Últimos ~120 u antes da saída total em que o skyline/pipas somem suave. */
-export const SKYLINE_FADE_DISTANCE = 120
+export const SKYLINE_SCROLL_RATE = 0.0167
+/**
+ * Últimos 60 u (~180 m na taxa nova, ≈ 1420–1600 m) antes da saída total em
+ * que o skyline/pipas somem suave. Mantém alpha cheio durante quase todo o C2
+ * e evita um fade exageradamente longo. [TESTE]
+ */
+export const SKYLINE_FADE_DISTANCE = 60
 /** Alpha base das duas faixas em tela (legível sem competir com a bola). */
 export const SKYLINE_ALPHA = 0.72
 
@@ -60,12 +66,12 @@ export function skylineVerticalOffset(cameraY: number): number {
 /**
  * Visibilidade (0..1) do skyline e das pipas presas a ele.
  *
- * Calibração: com `pxPerMeter = 20` e taxa 0.05, a faixa mais alta (~534.5 u)
- * sai toda da tela quando `offset >= 534.5`, ou seja, por volta de ~535 m de
- * altitude; o fade cobre os últimos 120 u de saída (≈ offset 414.5..534.5,
- * ~415–535 m). Marcos: em 0 m = 1; em ~300 m = 1 (~235 u superiores
- * visíveis); em ~350 m = 1 (~185 u superiores — telhados/caixas d'água de
- * C2); em ~550 m (já passando de C3 SKY) = 0.
+ * Calibração (W7 / B7.1): com `pxPerMeter = 20` e taxa 0.0167, a faixa mais
+ * alta (~534.5 u) sai toda da tela quando `offset >= 534.5`, ou seja, por
+ * volta de ~1600 m (fronteira C2 ROOFS → C3 SKY). O fade cobre os últimos
+ * 60 u de saída (≈ offset 474.5..534.5, ~1420–1600 m). Marcos: em 0 m = 1;
+ * em ~40 m = 1; em ~1100 m (C2) = 1; ~1500 m em fade; em ~1750 m (já em
+ * C3 SKY) = 0.
  */
 export function skylineVisibility(cameraY: number): number {
   const offset = skylineVerticalOffset(cameraY)

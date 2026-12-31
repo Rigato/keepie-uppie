@@ -7,6 +7,7 @@ import { createPlatform } from './platform/boot'
 import { SaveStore } from './platform/storage'
 import { DebugOverlay } from './scenes/DebugOverlay'
 import { PauseScene } from './scenes/PauseScene'
+import { PitStopScene } from './scenes/PitStopScene'
 import { PlayScene } from './scenes/PlayScene'
 import { ShopScene } from './scenes/ShopScene'
 import { BootScene, TitleScene } from './scenes/TitleScene'
@@ -31,6 +32,7 @@ async function boot(): Promise<void> {
     ShopScene,
     PlayScene,
     PauseScene,
+    PitStopScene,
   ]
   if (debug) scenes.push(DebugOverlay)
 

@@ -59,9 +59,9 @@ function allCompleteCounters(): MissionCounters {
 describe('pool de missões', () => {
   it('tem 15 missões em inglês com títulos, modos, alvos e recompensas exatos', () => {
     const expected = [
-      ['reach_200m', 'Reach 200 m in one run', 'run', 'meters', 200, 30],
-      ['reach_400m', 'Reach 400 m in one run', 'run', 'meters', 400, 50],
-      ['reach_750m', 'Reach 750 m in one run', 'run', 'meters', 750, 80],
+      ['reach_400m', 'Reach 400 m in one run', 'run', 'meters', 400, 30],
+      ['reach_1000m', 'Reach 1000 m in one run', 'run', 'meters', 1000, 50],
+      ['reach_2000m', 'Reach 2000 m in one run', 'run', 'meters', 2000, 80],
       ['perfects_3_run', 'Score 3 Perfects in one run', 'run', 'perfects', 3, 30],
       ['perfects_8_run', 'Score 8 Perfects in one run', 'run', 'perfects', 8, 60],
       ['streak_6_run', 'Hit a 6+ Streak', 'run', 'maxStreak', 6, 35],
@@ -89,7 +89,12 @@ describe('pool de missões', () => {
   })
 
   it('valida ids conhecidos no lookup', () => {
-    expect(isMissionId('reach_200m')).toBe(true)
+    expect(isMissionId('reach_400m')).toBe(true)
+    expect(isMissionId('reach_1000m')).toBe(true)
+    expect(isMissionId('reach_2000m')).toBe(true)
+    // Ids antigos da escala 250/500/1000 foram aposentados em W7.
+    expect(isMissionId('reach_200m')).toBe(false)
+    expect(isMissionId('reach_750m')).toBe(false)
     expect(isMissionId('nope')).toBe(false)
     expect(isMissionId(123)).toBe(false)
     expect(missionById('nope')).toBeUndefined()
@@ -144,14 +149,14 @@ describe('seleção inicial e seed', () => {
 
 describe('avaliação ao vivo por métrica', () => {
   it('altitude: progresso parcial e conclusão clampada no alvo', () => {
-    const partial = evaluateOne('reach_200m', counters({ meters: 199 }))
-    expect(partial).toMatchObject({ progress: 199, target: 200, completed: false, reward: 30 })
-    const done = evaluateOne('reach_200m', counters({ meters: 350 }))
-    expect(done).toMatchObject({ progress: 200, target: 200, completed: true })
+    const partial = evaluateOne('reach_400m', counters({ meters: 399 }))
+    expect(partial).toMatchObject({ progress: 399, target: 400, completed: false, reward: 30 })
+    const done = evaluateOne('reach_400m', counters({ meters: 500 }))
+    expect(done).toMatchObject({ progress: 400, target: 400, completed: true })
 
-    expect(evaluateOne('reach_400m', counters({ meters: 400 })).completed).toBe(true)
-    expect(evaluateOne('reach_750m', counters({ meters: 749 })).completed).toBe(false)
-    expect(evaluateOne('reach_750m', counters({ meters: 750 })).completed).toBe(true)
+    expect(evaluateOne('reach_1000m', counters({ meters: 1000 })).completed).toBe(true)
+    expect(evaluateOne('reach_2000m', counters({ meters: 1999 })).completed).toBe(false)
+    expect(evaluateOne('reach_2000m', counters({ meters: 2000 })).completed).toBe(true)
   })
 
   it('perfects e streak', () => {
@@ -233,39 +238,39 @@ describe('avaliação ao vivo por métrica', () => {
     expect(metersGained(400, Number.NaN)).toBe(400)
     expect(metersGained(400, -100)).toBe(500)
 
-    // Início em C2/C3 (offset 300/600): ganho 0 não conclui reach_200m.
-    expect(evaluateOne('reach_200m', counters({ meters: metersGained(300, 300) }))).toMatchObject({
+    // Início em C2/C3 (offset 800/1600): ganho 0 não conclui reach_400m.
+    expect(evaluateOne('reach_400m', counters({ meters: metersGained(800, 800) }))).toMatchObject({
       progress: 0,
       completed: false,
     })
-    expect(evaluateOne('reach_200m', counters({ meters: metersGained(600, 600) }))).toMatchObject({
+    expect(evaluateOne('reach_400m', counters({ meters: metersGained(1600, 1600) }))).toMatchObject({
       progress: 0,
       completed: false,
     })
-    expect(evaluateOne('reach_400m', counters({ meters: metersGained(600, 600) }))).toMatchObject({
+    expect(evaluateOne('reach_1000m', counters({ meters: metersGained(1600, 1600) }))).toMatchObject({
       progress: 0,
       completed: false,
     })
-    expect(evaluateOne('reach_750m', counters({ meters: metersGained(600, 600) }))).toMatchObject({
+    expect(evaluateOne('reach_2000m', counters({ meters: metersGained(1600, 1600) }))).toMatchObject({
       progress: 0,
       completed: false,
     })
 
     // Ganho parcial no meio da run e conclusão quando o ganho atinge o alvo.
-    expect(evaluateOne('reach_200m', counters({ meters: metersGained(450, 300) }))).toMatchObject(
+    expect(evaluateOne('reach_400m', counters({ meters: metersGained(800 + 150, 800) }))).toMatchObject(
       { progress: 150, completed: false },
     )
-    expect(evaluateOne('reach_200m', counters({ meters: metersGained(500, 300) }))).toMatchObject(
-      { progress: 200, completed: true },
+    expect(evaluateOne('reach_400m', counters({ meters: metersGained(800 + 400, 800) }))).toMatchObject(
+      { progress: 400, completed: true },
     )
-    expect(evaluateOne('reach_750m', counters({ meters: metersGained(600 + 750, 600) }))).toMatchObject(
-      { progress: 750, completed: true },
+    expect(evaluateOne('reach_2000m', counters({ meters: metersGained(1600 + 2000, 1600) }))).toMatchObject(
+      { progress: 2000, completed: true },
     )
 
     // Com o contador relativo correto, evaluateMissions não completa no início.
     const atCheckpoint = evaluateMissions(
-      [{ id: 'reach_400m', progress: 0 }],
-      counters({ meters: metersGained(600, 600) }),
+      [{ id: 'reach_1000m', progress: 0 }],
+      counters({ meters: metersGained(1600, 1600) }),
     )
     expect(atCheckpoint[0]?.completed).toBe(false)
   })
@@ -283,7 +288,7 @@ describe('avaliação ao vivo por métrica', () => {
     expect(slot.progress).toBe(2)
 
     const [bad] = evaluateMissions(
-      [{ id: 'reach_200m', progress: 0 }],
+      [{ id: 'reach_400m', progress: 0 }],
       counters({ meters: Number.NaN }),
     )
     expect(bad?.progress).toBe(0)
@@ -294,44 +299,44 @@ describe('avaliação ao vivo por métrica', () => {
     const active: MissionSlot[] = [
       { id: 'goals_3_total', progress: 0 },
       { id: 'unknown', progress: 0 },
-      { id: 'reach_200m', progress: 0 },
+      { id: 'reach_400m', progress: 0 },
     ]
-    const result = evaluateMissions(active, counters({ goals: 1, meters: 200 }))
-    expect(result.map((mission) => mission.id)).toEqual(['goals_3_total', 'reach_200m'])
+    const result = evaluateMissions(active, counters({ goals: 1, meters: 400 }))
+    expect(result.map((mission) => mission.id)).toEqual(['goals_3_total', 'reach_400m'])
     expect(result[0]).toMatchObject({ progress: 1, completed: false })
-    expect(result[1]).toMatchObject({ progress: 200, completed: true })
+    expect(result[1]).toMatchObject({ progress: 400, completed: true })
   })
 })
 
 describe('conclusão ao vivo sem pagar duas vezes', () => {
   const active: MissionSlot[] = [
-    { id: 'reach_200m', progress: 0 },
+    { id: 'reach_400m', progress: 0 },
     { id: 'coins_40_run', progress: 0 },
     { id: 'goals_1_total', progress: 0 },
   ]
 
   it('detecta apenas conclusões novas conforme os ids já processados', () => {
-    const live = evaluateMissions(active, counters({ meters: 250 }))
+    const live = evaluateMissions(active, counters({ meters: 400 }))
     const first = newlyCompletedMissions(live, [])
-    expect(first.map((mission) => mission.id)).toEqual(['reach_200m'])
+    expect(first.map((mission) => mission.id)).toEqual(['reach_400m'])
 
     const cleared = first.map((mission) => mission.id)
     expect(newlyCompletedMissions(live, cleared)).toEqual([])
 
-    const more = evaluateMissions(active, counters({ meters: 250, goals: 1 }))
+    const more = evaluateMissions(active, counters({ meters: 400, goals: 1 }))
     const second = newlyCompletedMissions(more, new Set(cleared))
     expect(second.map((mission) => mission.id)).toEqual(['goals_1_total'])
   })
 
   it('resolve desconta moedas e XP já pagos ao vivo e credita apenas o devido', () => {
     const save = saveWith(active)
-    const runCounters = counters({ meters: 250 })
+    const runCounters = counters({ meters: 400 })
     const cleared = newlyCompletedMissions(evaluateMissions(save.active, runCounters), []).map(
       (mission) => mission.id,
     )
 
     const withPaidCoins = resolveMissions(save, runCounters, { alreadyPaidCoinIds: cleared })
-    expect(withPaidCoins.completed.map((mission) => mission.id)).toEqual(['reach_200m'])
+    expect(withPaidCoins.completed.map((mission) => mission.id)).toEqual(['reach_400m'])
     expect(withPaidCoins.coinsEarned).toBe(30)
     expect(withPaidCoins.coinsDue).toBe(0)
     expect(withPaidCoins.xpEarned).toBe(30)
@@ -349,7 +354,7 @@ describe('conclusão ao vivo sem pagar duas vezes', () => {
   })
 
   it('sem opções de pagamento devolve moedas e XP integrais como devidos', () => {
-    const resolution = resolveMissions(saveWith(active), counters({ meters: 250 }))
+    const resolution = resolveMissions(saveWith(active), counters({ meters: 400 }))
     expect(resolution.coinsEarned).toBe(30)
     expect(resolution.coinsDue).toBe(30)
     expect(resolution.xpEarned).toBe(30)
@@ -363,7 +368,7 @@ describe('resolução de fim de run', () => {
       [
         { id: 'clutch_5_total', progress: 0 },
         { id: 'bank_shots_3_total', progress: 1 },
-        { id: 'reach_400m', progress: 0 },
+        { id: 'reach_1000m', progress: 0 },
       ],
       { nextSeed: 77 },
     )
@@ -373,7 +378,7 @@ describe('resolução de fim de run', () => {
     expect(run1.missions.active).toHaveLength(3)
     expect(run1.missions.active.find((slot) => slot.id === 'clutch_5_total')?.progress).toBe(2)
     expect(run1.missions.active.find((slot) => slot.id === 'bank_shots_3_total')?.progress).toBe(2)
-    expect(run1.missions.active.find((slot) => slot.id === 'reach_400m')?.progress).toBe(0)
+    expect(run1.missions.active.find((slot) => slot.id === 'reach_1000m')?.progress).toBe(0)
     expect(run1.completedCountAfter).toBe(0)
     expect(run1.rankAfter).toBe(1)
     expect(run1.missions.nextSeed).toBe(base.nextSeed)
@@ -409,9 +414,9 @@ describe('resolução de fim de run', () => {
     expect(run2.missions.rankXp).toBe(90)
     expect(run2.missions.active).toHaveLength(3)
     expect(new Set(run2.missions.active.map((slot) => slot.id)).size).toBe(3)
-    expect(run2.remaining.map((mission) => mission.id)).toEqual(['reach_400m'])
+    expect(run2.remaining.map((mission) => mission.id)).toEqual(['reach_1000m'])
     expect(run2.added).toHaveLength(2)
-    expect(run2.missions.active.some((slot) => slot.id === 'reach_400m')).toBe(true)
+    expect(run2.missions.active.some((slot) => slot.id === 'reach_1000m')).toBe(true)
     for (const added of run2.added) {
       expect(oldIds).not.toContain(added.id)
       expect(added.progress).toBe(0)
@@ -420,7 +425,7 @@ describe('resolução de fim de run', () => {
 
   it('missões run não acumulam entre runs', () => {
     const base = saveWith([
-      { id: 'reach_400m', progress: 0 },
+      { id: 'reach_1000m', progress: 0 },
       { id: 'coins_40_run', progress: 0 },
       { id: 'perfects_8_run', progress: 0 },
     ])
@@ -430,25 +435,25 @@ describe('resolução de fim de run', () => {
     expect(run1.missions.active.map((slot) => slot.progress)).toEqual([0, 0, 0])
 
     const live2 = evaluateMissions(run1.missions.active, counters({ meters: 150 }))
-    expect(live2.find((mission) => mission.id === 'reach_400m')?.progress).toBe(150)
-    expect(live2.find((mission) => mission.id === 'reach_400m')?.completed).toBe(false)
+    expect(live2.find((mission) => mission.id === 'reach_1000m')?.progress).toBe(150)
+    expect(live2.find((mission) => mission.id === 'reach_1000m')?.completed).toBe(false)
 
     const run2 = resolveMissions(run1.missions, counters({ meters: 150 }))
     expect(run2.completed).toHaveLength(0)
-    expect(run2.missions.active.find((slot) => slot.id === 'reach_400m')?.progress).toBe(0)
+    expect(run2.missions.active.find((slot) => slot.id === 'reach_1000m')?.progress).toBe(0)
   })
 
   it('rotaciona apenas as concluídas mantendo as restantes sem duplicatas', () => {
     const base = saveWith(
       [
-        { id: 'reach_200m', progress: 0 },
         { id: 'reach_400m', progress: 0 },
+        { id: 'reach_1000m', progress: 0 },
         { id: 'goals_3_total', progress: 1 },
       ],
       { nextSeed: 9 },
     )
-    const result = resolveMissions(base, counters({ meters: 450, goals: 0 }))
-    expect(result.completed.map((mission) => mission.id)).toEqual(['reach_200m', 'reach_400m'])
+    const result = resolveMissions(base, counters({ meters: 1000, goals: 0 }))
+    expect(result.completed.map((mission) => mission.id)).toEqual(['reach_400m', 'reach_1000m'])
     expect(result.remaining.map((mission) => mission.id)).toEqual(['goals_3_total'])
     expect(result.added).toHaveLength(2)
     expect(result.missions.active).toHaveLength(3)
@@ -456,7 +461,7 @@ describe('resolução de fim de run', () => {
     expect(result.missions.active.map((slot) => slot.id)).toContain('goals_3_total')
     expect(result.missions.active.find((slot) => slot.id === 'goals_3_total')?.progress).toBe(1)
     for (const added of result.added) {
-      expect(['reach_200m', 'reach_400m', 'goals_3_total']).not.toContain(added.id)
+      expect(['reach_400m', 'reach_1000m', 'goals_3_total']).not.toContain(added.id)
     }
     expect(result.missions.nextSeed).not.toBe(base.nextSeed)
     expect(result.missions.completedCount).toBe(2)
@@ -466,13 +471,13 @@ describe('resolução de fim de run', () => {
   it('preserva snapshot avaliado e progresso final das restantes', () => {
     const base = saveWith([
       { id: 'clutch_5_total', progress: 2 },
-      { id: 'reach_200m', progress: 0 },
+      { id: 'reach_400m', progress: 0 },
       { id: 'perfects_8_run', progress: 0 },
     ])
     const result = resolveMissions(base, counters({ clutchKicks: 1, perfects: 5 }))
     expect(result.evaluated.map((mission) => mission.id)).toEqual([
       'clutch_5_total',
-      'reach_200m',
+      'reach_400m',
       'perfects_8_run',
     ])
     expect(result.completed).toHaveLength(0)
@@ -486,19 +491,19 @@ describe('resolução de fim de run', () => {
   it('é determinística para o mesmo estado/seed e não muta o save de entrada', () => {
     const base = saveWith(
       [
-        { id: 'reach_200m', progress: 0 },
+        { id: 'reach_400m', progress: 0 },
         { id: 'goals_3_total', progress: 0 },
         { id: 'coins_40_run', progress: 0 },
       ],
       { nextSeed: 314 },
     )
     const snapshot = structuredClone(base)
-    const runCounters = counters({ meters: 200, coins: 40 })
+    const runCounters = counters({ meters: 400, coins: 40 })
     const first = resolveMissions(base, runCounters)
     const second = resolveMissions(base, runCounters)
     expect(first).toEqual(second)
     expect(base).toEqual(snapshot)
-    expect(first.completed.map((mission) => mission.id)).toEqual(['reach_200m', 'coins_40_run'])
+    expect(first.completed.map((mission) => mission.id)).toEqual(['reach_400m', 'coins_40_run'])
   })
 
   it('rotações repetidas nunca duplicam ids e trocam as três concluídas', () => {
@@ -567,14 +572,14 @@ describe('rank e recompensas', () => {
     const base = saveWith(
       [
         { id: 'goals_1_total', progress: 0 },
-        { id: 'reach_200m', progress: 0 },
+        { id: 'reach_400m', progress: 0 },
         { id: 'perfects_3_run', progress: 0 },
       ],
       { rankXp: 190, completedCount: 5 },
     )
     const result = resolveMissions(
       base,
-      counters({ goals: 1, meters: 200, perfects: 3 }),
+      counters({ goals: 1, meters: 400, perfects: 3 }),
     )
     expect(result.xpEarned).toBe(45 + 30 + 30)
     expect(result.missions.rankXp).toBe(295)
@@ -590,7 +595,7 @@ describe('sanitização de estado de missões', () => {
       active: [
         { id: 'clutch_5_total', progress: 99 },
         { id: 'clutch_5_total', progress: 1 },
-        { id: 'reach_200m', progress: 77 },
+        { id: 'reach_400m', progress: 77 },
         { id: 'bogus', progress: 3 },
         { id: 'goals_3_total', progress: -2 },
         'bad',
@@ -602,7 +607,7 @@ describe('sanitização de estado de missões', () => {
     })
     expect(cleaned.active).toEqual([
       { id: 'clutch_5_total', progress: 4 },
-      { id: 'reach_200m', progress: 0 },
+      { id: 'reach_400m', progress: 0 },
       { id: 'goals_3_total', progress: 0 },
     ])
     expect(cleaned.completedCount).toBe(0)
@@ -613,22 +618,22 @@ describe('sanitização de estado de missões', () => {
   it('preenche slots faltantes com novas missões sem duplicar e avança o seed', () => {
     const cleaned = sanitizeMissionsSave({
       active: [
-        { id: 'reach_400m', progress: 0 },
-        { id: 'reach_400m', progress: 0 },
+        { id: 'reach_1000m', progress: 0 },
+        { id: 'reach_1000m', progress: 0 },
         { id: 'nope', progress: 0 },
       ],
       nextSeed: 50,
     })
     expect(cleaned.active).toHaveLength(3)
     expect(new Set(cleaned.active.map((slot) => slot.id)).size).toBe(3)
-    expect(cleaned.active.filter((slot) => slot.id === 'reach_400m')).toHaveLength(1)
+    expect(cleaned.active.filter((slot) => slot.id === 'reach_1000m')).toHaveLength(1)
     expect(cleaned.nextSeed).not.toBe(50)
   })
 
   it('limita completedCount, rankXp e seed aos tetos', () => {
     const cleaned = sanitizeMissionsSave({
       active: [
-        { id: 'reach_200m', progress: 0 },
+        { id: 'reach_400m', progress: 0 },
         { id: 'perfects_3_run', progress: 0 },
         { id: 'coins_40_run', progress: 0 },
       ],

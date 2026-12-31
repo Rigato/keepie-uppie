@@ -315,7 +315,52 @@ async function main() {
         )
       }
 
-      return `canvas CSS ${boot.width}x${boot.height} · cena Title ativa · 6 PNGs de bolas 192×192 carregados`
+      const buildLabel = await page.evaluate(() => {
+        const title = window.keepie?.game?.scene?.getScene('Title')
+        const texts = (title?.children?.list ?? [])
+          .map((obj) => obj?.text)
+          .filter((text) => typeof text === 'string')
+        return {
+          label:
+            texts.find((text) => /^W7 · 0\.16\.0-mvp1 · /.test(text)) ??
+            texts.find((text) => text.includes('-mvp1')) ??
+            null,
+          texts,
+        }
+      })
+      if (!buildLabel.label || !/^W7 · 0\.16\.0-mvp1 · /.test(buildLabel.label)) {
+        throw new Error(
+          `label de build ausente/incorreto na Title (esperado prefixo "W7 · 0.16.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
+        )
+      }
+
+      return `canvas CSS ${boot.width}x${boot.height} · cena Title ativa · 6 PNGs de bolas 192×192 carregados · label "${buildLabel.label}"`
+    })
+
+    await runStep('Ícones: 7 PNGs de ./assets/icons/ 128×128', async () => {
+      const icons = await page.evaluate(() => {
+        const manager = window.keepie?.game?.textures
+        if (!manager) return null
+        const ids = ['net', 'magnet', 'chutao', 'streak', 'fever', 'slow_fall', 'coin_doubler']
+        return ids.map((id) => {
+          const key = `keepie-icon-${id}`
+          const exists = manager.exists(key)
+          const source = exists ? manager.get(key)?.getSourceImage?.() : null
+          return { id, exists, width: source?.width ?? 0, height: source?.height ?? 0 }
+        })
+      })
+      if (!icons) throw new Error('TextureManager indisponível no window.keepie.game')
+      const badIcons = icons.filter(
+        (entry) => !entry.exists || entry.width !== 128 || entry.height !== 128,
+      )
+      if (badIcons.length > 0) {
+        throw new Error(
+          `PNGs de ícones ausentes/inválidos: ${badIcons
+            .map((entry) => `${entry.id}(${entry.exists ? `${entry.width}x${entry.height}` : 'missing'})`)
+            .join(', ')}`,
+        )
+      }
+      return '7 PNGs de ícones 128×128 carregados sem 404 (net/magnet/chutao/streak/fever/slow_fall/coin_doubler)'
     })
 
     await runStep('Props: 7 PNGs de ./assets/props/ carregados', async () => {
@@ -364,7 +409,7 @@ async function main() {
       return '7 PNGs de props carregados sem 404 (sparrow/kite/water_tank/crate/satellite/skyline_left/skyline_right)'
     })
 
-    await runStep('Loja: abas BOOSTS/GEAR e BACK não reabre a loja', async () => {
+    await runStep('Loja: BOOSTS com 7 itens (PASSIVES/ACTIVATABLES), GEAR e BACK', async () => {
       // A loja volta ao título no release do BACK, que fica na mesma
       // coordenada do botão SHOP do título. Este passo é a regressão do bug.
       await sleep(400)
@@ -397,12 +442,62 @@ async function main() {
           page.evaluate(() => {
             const scene = window.keepie?.game?.scene?.getScene('Shop')
             if (!scene || scene.scene?.isActive?.() !== true) return null
-            return scene.activeTab === 'boosts' && scene.cards?.size === 4
-              ? { tab: scene.activeTab, count: scene.cards.size }
-              : null
+            if (scene.activeTab !== 'boosts' || scene.cards?.size !== 7) return null
+            const cards = {}
+            for (const [id, card] of scene.cards) {
+              cards[id] = {
+                hasBuy: Boolean(card.buyButton),
+                hasEquip: Boolean(card.equipButton),
+                texts: (card.root?.list ?? [])
+                  .map((child) => child?.text)
+                  .filter((text) => typeof text === 'string'),
+              }
+            }
+            return {
+              tab: scene.activeTab,
+              count: scene.cards.size,
+              ids: [...scene.cards.keys()],
+              cards,
+              sceneTexts: (scene.children?.list ?? [])
+                .map((obj) => obj?.text)
+                .filter((text) => typeof text === 'string'),
+            }
           }),
-        { timeout: TIMEOUT.play, interval: 40, label: 'aba BOOSTS com 4 consumíveis' },
+        { timeout: TIMEOUT.play, interval: 40, label: 'aba BOOSTS com 7 consumíveis' },
       )
+
+      const consumableIds = [
+        'net',
+        'magnet',
+        'chutao',
+        'streak',
+        'fever',
+        'slow_fall',
+        'coin_doubler',
+      ]
+      const passiveIds = ['net', 'coin_doubler']
+      const activatableIds = ['magnet', 'chutao', 'streak', 'fever', 'slow_fall']
+      if (boosts.ids.length !== 7 || consumableIds.some((id) => !boosts.ids.includes(id))) {
+        throw new Error(`ids de BOOSTS inesperados: ${JSON.stringify(boosts.ids)}`)
+      }
+      for (const id of passiveIds) {
+        const card = boosts.cards[id]
+        if (!card?.hasBuy) throw new Error(`card passivo ${id} sem botão BUY`)
+        if (card.hasEquip) throw new Error(`card passivo ${id} não pode ter botão EQUIP`)
+        if (!card.texts.includes('AUTO')) {
+          throw new Error(`card passivo ${id} sem selo AUTO: ${JSON.stringify(card.texts)}`)
+        }
+      }
+      for (const id of activatableIds) {
+        const card = boosts.cards[id]
+        if (!card?.hasBuy) throw new Error(`card ativável ${id} sem botão BUY`)
+        if (!card.hasEquip) throw new Error(`card ativável ${id} sem botão EQUIP`)
+      }
+      for (const label of ['PASSIVES (AUTO)', 'ACTIVATABLES · 3 SLOTS']) {
+        if (!boosts.sceneTexts.includes(label)) {
+          throw new Error(`seção ausente na aba BOOSTS: "${label}"`)
+        }
+      }
 
       // Aba GEAR: 7 bolas na sub-aba BALLS e 5 rastros na sub-aba TRAILS.
       const gearTab = toCss(381, 156)
@@ -454,8 +549,9 @@ async function main() {
         )
       }
       return (
-        `BOOSTS ${boosts.count} consumíveis → GEAR/BALLS ${balls.count} bolas → ` +
-        `GEAR/TRAILS ${trails.count} rastros → BACK → Title, sem reabrir a loja`
+        `BOOSTS ${boosts.count} consumíveis (PASSIVES 2 sem EQUIP + ACTIVATABLES 5) → ` +
+        `GEAR/BALLS ${balls.count} bolas → GEAR/TRAILS ${trails.count} rastros → ` +
+        `BACK → Title, sem reabrir a loja`
       )
     })
 
@@ -463,19 +559,31 @@ async function main() {
       // Semeia o loadout pelo registry (o caminho de compra/equipar é coberto
       // pela loja e pela validação manual). Assim o Play já nasce com os três
       // ativáveis na barra, sem depender de moedas acumuladas.
+      // W7/B7.2: o inventário tem as 7 chaves; `net: 0` aqui mantém a morte
+      // direta determinística (com `net >= 1` a Safety Net salva a 1ª queda
+      // e consome a carga, atrasando o passo de GAME OVER). O passo da barra
+      // re-semeia `net: 1` para provar que ativar a barra não gasta passivo.
       const seeded = await page.evaluate(() => {
         const game = window.keepie?.game
         const save = game?.registry?.get('save')
         if (!game || !save) return null
         game.registry.set('save', {
           ...save,
-          inventory: { net: 1, magnet: 1, chutao: 1, streak: 1 },
+          inventory: {
+            net: 0,
+            magnet: 1,
+            chutao: 1,
+            streak: 1,
+            fever: 0,
+            slow_fall: 0,
+            coin_doubler: 0,
+          },
           loadout: ['magnet', 'chutao', 'streak'],
         })
         return { bestMeters: save.bestMeters }
       })
       if (!seeded) throw new Error('save ausente no registry')
-      return 'inventário 1× cada · loadout magnet/chutao/streak'
+      return 'inventário 7 chaves (net 0 p/ morte direta) · loadout magnet/chutao/streak'
     })
 
     await runStep('Título: primeiro toque', async () => {
@@ -994,6 +1102,25 @@ async function main() {
         scene.cameraY = 0
         scene.cameras.main.setScroll(0, 0)
 
+        // W7: o seed inicial deixa net=0 para a morte direta; aqui a Safety Net
+        // volta com 1 carga para provar que ativar a barra não gasta passivo.
+        const registry = window.keepie?.game?.registry
+        const save = registry?.get('save')
+        if (registry && save) {
+          registry.set('save', {
+            ...save,
+            inventory: { ...save.inventory, net: 1 },
+          })
+        }
+
+        const slotIcons = {}
+        for (const id of ['magnet', 'chutao', 'streak', 'fever', 'slow_fall']) {
+          const slot = scene.consumableBar?.slots?.get(id)
+          slotIcons[id] = Boolean(
+            slot?.container?.list?.some((child) => child?.texture?.key === `keepie-icon-${id}`),
+          )
+        }
+
         const rect = document.querySelector('#game-root canvas')?.getBoundingClientRect()
         const canvas =
           rect && rect.width > 0
@@ -1002,6 +1129,7 @@ async function main() {
         return {
           bar: [...scene.consumableBar.visibleIds],
           runItems: [...scene.runItems],
+          slotIcons,
           canvas,
         }
       })
@@ -1012,6 +1140,11 @@ async function main() {
       }
       if (setup.runItems.join(',') !== 'magnet,chutao,streak') {
         throw new Error(`runItems ${JSON.stringify(setup.runItems)}; esperava os três ativáveis`)
+      }
+      for (const id of setup.bar) {
+        if (!setup.slotIcons?.[id]) {
+          throw new Error(`slot ${id} da barra não usa a textura PNG keepie-icon-${id}`)
+        }
       }
 
       const toCss = (worldX, worldY) => ({
@@ -1239,6 +1372,359 @@ async function main() {
         `conteúdo ×${wide.zoom.toFixed(3)}→${zoomBack.toFixed(3)} ` +
         `(âncora ${wide.anchorX.toFixed(1)}, subida falsa ${zoomAfterFakeRise.toFixed(3)}, câmera ${wide.cameraZoom}) · ` +
         `streak ${streak.before}→${streak.after} · net intacta`
+      )
+    })
+
+    await runStep('Pit-Stop: 1000 m abre, compra magnet e CONTINUE retoma o saque', async () => {
+      // Run normal ativa com run coins (60) e saldo controlado (1000). O
+      // cruzamento de 1000 m é REAL: `minY` desloca 20000 px (20 px/m) e o
+      // update do PlayScene chama checkCheckpoint → openPitStop(1000).
+      const setup = await page.evaluate(() => {
+        const game = window.keepie?.game
+        const scene = game?.scene?.getScene('Play')
+        const save = game?.registry?.get('save')
+        if (!game || !scene || !save) return null
+
+        scene.spawner.update = () => []
+        scene.interactiveSpawner.update = () => []
+        scene.goalSpawner.update = () => null
+        for (const obstacle of scene.obstacles) obstacle.destroy()
+        scene.obstacles = []
+        for (const item of scene.interactives) item.destroy()
+        scene.interactives = []
+        for (const goal of scene.goals) goal.destroy()
+        scene.goals = []
+        scene.die = () => {}
+        scene.stepPhysics = () => {}
+        // Sem filler coins no retorno: o Magnet do passo da barra ainda está
+        // ativo e puxaria uma moeda do piso de densidade, mudando `coins`.
+        scene.fillerAt = Number.POSITIVE_INFINITY
+
+        const seeded = {
+          ...save,
+          totalCoins: 1000,
+          inventory: {
+            net: 0,
+            magnet: 0,
+            chutao: 0,
+            streak: 0,
+            fever: 0,
+            slow_fall: 0,
+            coin_doubler: 0,
+          },
+          loadout: [],
+        }
+        game.registry.set('save', seeded)
+
+        scene.dead = false
+        scene.started = true
+        scene.aiming = false
+        scene.serveMode = false
+        scene.coins = 60
+        scene.completedCheckpoints = 0
+        scene.bankedRunCoins = 0
+        scene.pitStopOpen = false
+        scene.pitStopMilestone = 0
+        scene.pitStopCheckpointIndex = 0
+        scene.startY = 0
+        // 1000 m = 20000 px a 20 px/m; updateAltitude cruza o marco sozinho.
+        scene.minY = -20000
+
+        const rect = document.querySelector('#game-root canvas')?.getBoundingClientRect()
+        const canvas =
+          rect && rect.width > 0
+            ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+            : null
+        return {
+          canvas,
+          daily: scene.daily ?? null,
+          coins: scene.coins,
+          totalCoins: seeded.totalCoins,
+        }
+      })
+      if (!setup) throw new Error('cena Play ou save ausente')
+      if (!setup.canvas) throw new Error('canvas sem tamanho')
+      if (setup.daily !== null) throw new Error('run deveria ser normal (daily === null)')
+
+      const toCss = (worldX, worldY) => ({
+        x: setup.canvas.left + (worldX / WORLD_WIDTH) * setup.canvas.width,
+        y: setup.canvas.top + (worldY / WORLD_HEIGHT) * setup.canvas.height,
+      })
+
+      const opened = await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            const play = game?.scene?.getScene('Play')
+            const pit = game?.scene?.getScene('PitStop')
+            const playSnap = play?.getPitStopSnapshot?.()
+            const pitActive = pit?.scene?.isActive?.() === true
+            const pitSnap = pitActive ? pit.getSnapshot?.() : null
+            const save = game?.registry?.get('save') ?? null
+            const playPaused = play?.scene?.isPaused?.() === true
+            if (!playSnap || !pitActive || !pitSnap || !save) return null
+            if (!playSnap.pitStopOpen) return null
+            if (playSnap.pitStopMilestone !== 1000) return null
+            if (pitSnap.milestone !== 1000 || pitSnap.cards?.length !== 7) return null
+            return {
+              playSnap,
+              pitSnap,
+              playPaused,
+              save: {
+                totalCoins: save.totalCoins,
+                inventory: save.inventory,
+                loadout: save.loadout,
+              },
+            }
+          }),
+        { timeout: TIMEOUT.play, interval: 40, label: 'Pit-Stop ativo em 1000 m (cruzamento real)' },
+      )
+
+      const expectedCards = {
+        net: 155,
+        magnet: 95,
+        chutao: 125,
+        streak: 75,
+        fever: 175,
+        slow_fall: 90,
+        coin_doubler: 140,
+      }
+      const expectedIds = [
+        'net',
+        'magnet',
+        'chutao',
+        'streak',
+        'fever',
+        'slow_fall',
+        'coin_doubler',
+      ]
+      const passiveIds = ['net', 'coin_doubler']
+
+      if (!opened.playPaused) throw new Error('a cena Play deveria estar pausada com o Pit-Stop aberto')
+      if (opened.playSnap.completedCheckpoints !== 0) {
+        throw new Error(`completedCheckpoints deveria ser 0 com o overlay aberto: ${opened.playSnap.completedCheckpoints}`)
+      }
+      if (opened.playSnap.coins !== 60 || opened.playSnap.bankedRunCoins !== 60) {
+        throw new Error(
+          `carteira da run dessincronizada: coins=${opened.playSnap.coins} banked=${opened.playSnap.bankedRunCoins}`,
+        )
+      }
+      if (opened.playSnap.bankedRunCoins !== opened.playSnap.coins) {
+        throw new Error('bankedRunCoins deveria igualar this.coins da run após abrir o Pit-Stop')
+      }
+      // 1000 + 60: o banco creditou só o delta, uma vez.
+      if (opened.save.totalCoins !== 1060) {
+        throw new Error(`save.totalCoins após banco: ${opened.save.totalCoins}; esperava 1060`)
+      }
+      if (opened.pitSnap.coins !== opened.save.totalCoins) {
+        throw new Error(
+          `saldo do Pit-Stop ${opened.pitSnap.coins} diferente do save ${opened.save.totalCoins}`,
+        )
+      }
+      if (opened.pitSnap.milestone !== 1000 || opened.pitSnap.checkpointIndex !== 1) {
+        throw new Error(
+          `marco/índice inesperados: ${opened.pitSnap.milestone}/${opened.pitSnap.checkpointIndex}`,
+        )
+      }
+      if (opened.pitSnap.multiplier !== 1.25) {
+        throw new Error(`multiplicador do CP1: ${opened.pitSnap.multiplier}; esperava 1.25`)
+      }
+      if (!opened.pitSnap.title.includes('PIT STOP') || !opened.pitSnap.title.includes('1000')) {
+        throw new Error(`título do Pit-Stop inválido: ${JSON.stringify(opened.pitSnap.title)}`)
+      }
+      if (!opened.pitSnap.pricesLabel.includes('1.25')) {
+        throw new Error(`pricesLabel sem 1.25: ${JSON.stringify(opened.pitSnap.pricesLabel)}`)
+      }
+      if (!opened.pitSnap.slotsLabel.includes('0/3')) {
+        throw new Error(`slotsLabel inesperado: ${JSON.stringify(opened.pitSnap.slotsLabel)}`)
+      }
+      for (const label of ['PASSIVES (AUTO)', 'ACTIVATABLES (3 SLOTS)', 'CONTINUE']) {
+        if (!opened.pitSnap.texts.includes(label)) {
+          throw new Error(`texto ausente no Pit-Stop: ${JSON.stringify(label)}`)
+        }
+      }
+      const ids = opened.pitSnap.cards.map((card) => card.id)
+      if (ids.length !== 7 || expectedIds.some((id) => !ids.includes(id))) {
+        throw new Error(`cards do Pit-Stop inesperados: ${JSON.stringify(ids)}`)
+      }
+      const cardById = Object.fromEntries(opened.pitSnap.cards.map((card) => [card.id, card]))
+      for (const id of expectedIds) {
+        const card = cardById[id]
+        if (!card) throw new Error(`card ${id} ausente no snapshot do Pit-Stop`)
+        if (card.price !== expectedCards[id]) {
+          throw new Error(`preço ${id}: ${card.price}; esperava ${expectedCards[id]}`)
+        }
+        if (!card.enabled) throw new Error(`card ${id} deveria estar habilitado com saldo 1060`)
+        if (!card.label.includes(String(expectedCards[id]))) {
+          throw new Error(`label do card ${id} sem preço ${expectedCards[id]}: ${JSON.stringify(card.label)}`)
+        }
+        if (passiveIds.includes(id)) {
+          if (card.action !== 'buy_passive') {
+            throw new Error(`passivo ${id} com ação inesperada: ${card.action}`)
+          }
+          if (card.label.includes('EQUIP')) {
+            throw new Error(`passivo ${id} não pode oferecer EQUIP: ${JSON.stringify(card.label)}`)
+          }
+        } else if (card.action !== 'buy_equip') {
+          throw new Error(`ativável ${id} com ação inesperada: ${card.action}`)
+        }
+      }
+      const cont = opened.pitSnap.continueRect
+      if (
+        !cont ||
+        cont.x !== 70 ||
+        cont.y !== 918 ||
+        cont.width !== 400 ||
+        cont.height !== 72
+      ) {
+        throw new Error(`continueRect inesperado: ${JSON.stringify(cont)}`)
+      }
+
+      // Compra o magnet (ativável, 95 no CP1): 1060 → 965 e entra no loadout.
+      const magnetCard = cardById.magnet
+      const magnetPoint = toCss(
+        magnetCard.x + magnetCard.width / 2,
+        magnetCard.y + magnetCard.height / 2,
+      )
+      await page.mouse.click(magnetPoint.x, magnetPoint.y)
+
+      const bought = await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            const pit = game?.scene?.getScene('PitStop')
+            const snap = pit?.scene?.isActive?.() ? pit.getSnapshot?.() : null
+            const save = game?.registry?.get('save') ?? null
+            if (!snap || !save) return null
+            let stored = null
+            try {
+              stored = JSON.parse(localStorage.getItem('keepie.save') || 'null')
+            } catch {
+              stored = null
+            }
+            const magnet = snap.cards?.find((card) => card.id === 'magnet') ?? null
+            const persisted =
+              stored &&
+              stored.totalCoins === 965 &&
+              stored.inventory?.magnet === 1 &&
+              Array.isArray(stored.loadout) &&
+              stored.loadout.includes('magnet')
+            const inRegistry =
+              save.totalCoins === 965 &&
+              save.inventory?.magnet === 1 &&
+              Array.isArray(save.loadout) &&
+              save.loadout.includes('magnet')
+            if (snap.coins !== 965 || magnet?.state !== 'READY' || !inRegistry || !persisted) {
+              return null
+            }
+            return {
+              coins: snap.coins,
+              magnetState: magnet.state,
+              magnetAction: magnet.action,
+              magnetLabel: magnet.label,
+            }
+          }),
+        { timeout: TIMEOUT.bar, interval: 40, label: 'compra do magnet persistida (saldo 965)' },
+      )
+      if (bought.magnetState !== 'READY' || bought.magnetAction !== 'stock') {
+        throw new Error(`card magnet após compra: ${JSON.stringify(bought)}`)
+      }
+
+      // CONTINUE (centro de continueRect) devolve o controle à Play em saque.
+      const continuePoint = toCss(cont.x + cont.width / 2, cont.y + cont.height / 2)
+      await page.mouse.click(continuePoint.x, continuePoint.y)
+
+      const resumed = await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            const play = game?.scene?.getScene('Play')
+            if (!play) return null
+            const pit = game?.scene?.getScene('PitStop')
+            const snap = play.getPitStopSnapshot?.()
+            if (!snap) return null
+            const pitActive = pit?.scene?.isActive?.() === true
+            const playActive = play.scene?.isActive?.() === true
+            const playPaused = play.scene?.isPaused?.() === true
+            if (!playActive || pitActive || playPaused) return null
+            if (
+              snap.pitStopOpen !== false ||
+              snap.completedCheckpoints !== 1 ||
+              snap.serveMode !== true
+            ) {
+              return null
+            }
+            const save = game?.registry?.get('save') ?? null
+            return {
+              snap,
+              save: save
+                ? { totalCoins: save.totalCoins, inventory: save.inventory, loadout: save.loadout }
+                : null,
+              serveHint: play.serveHint
+                ? { visible: play.serveHint.visible === true, text: play.serveHint.text }
+                : null,
+              ball: play.ball ? { x: play.ball.x, y: play.ball.y } : null,
+              cameraY: Number.isFinite(play.cameraY) ? play.cameraY : 0,
+              bar: play.consumableBar ? [...play.consumableBar.visibleIds] : [],
+            }
+          }),
+        { timeout: TIMEOUT.retry, interval: 25, label: 'CONTINUE retomou a Play em saque' },
+      )
+
+      if (resumed.snap.completedCheckpoints !== 1) {
+        throw new Error(`completedCheckpoints após CONTINUE: ${resumed.snap.completedCheckpoints}`)
+      }
+      if (resumed.snap.nextMilestone !== 2000) {
+        throw new Error(`próximo marco após CP1: ${resumed.snap.nextMilestone}`)
+      }
+      if (resumed.snap.bankedRunCoins !== resumed.snap.coins || resumed.snap.coins !== 60) {
+        throw new Error(
+          `carteira após CONTINUE: banked=${resumed.snap.bankedRunCoins} coins=${resumed.snap.coins}`,
+        )
+      }
+      if (!resumed.serveHint?.visible || resumed.serveHint.text !== 'TAP TO RESUME') {
+        throw new Error(`prompt de saque ausente: ${JSON.stringify(resumed.serveHint)}`)
+      }
+      if (!resumed.ball) throw new Error('bola ausente após CONTINUE')
+      const screenY = resumed.ball.y - resumed.cameraY
+      if (Math.abs(resumed.ball.x - 270) > 1 || Math.abs(screenY - 260) > 1) {
+        throw new Error(
+          `bola não reposicionada na zona segura: x=${resumed.ball.x.toFixed(1)} screenY=${screenY.toFixed(1)}`,
+        )
+      }
+      if (!resumed.bar.includes('magnet')) {
+        throw new Error(`barra após Pit-Stop sem o magnet comprado: ${JSON.stringify(resumed.bar)}`)
+      }
+      if (resumed.save?.totalCoins !== 965 || resumed.save?.inventory?.net !== 0) {
+        throw new Error(`save após CONTINUE inesperado: ${JSON.stringify(resumed.save)}`)
+      }
+
+      // O lock de 180 ms ignora o mesmo toque do CONTINUE; depois dele o toque
+      // na bola (mundo → tela) retoma o saque sem virar whiff.
+      await sleep(280)
+      const ballPoint = toCss(resumed.ball.x, screenY)
+      await page.mouse.click(ballPoint.x, ballPoint.y)
+
+      const served = await poll(
+        () =>
+          page.evaluate(() => {
+            const play = window.keepie?.game?.scene?.getScene('Play')
+            if (!play) return null
+            const snap = play.getPitStopSnapshot?.()
+            if (!snap || snap.serveMode !== false) return null
+            const vy = play.ball?.vy
+            const hintVisible = play.serveHint?.visible === true
+            if (!(typeof vy === 'number' && vy < -100) || hintVisible) return null
+            return { vy, serveMode: snap.serveMode }
+          }),
+        { timeout: TIMEOUT.kick, interval: 25, label: 'saque pós-Pit-Stop chutou a bola' },
+      )
+
+      return (
+        `1000 m · CP1 ×1.25 · saldo 1000+60=1060 · 7 cards (net 155/magnet 95/chutao 125) · ` +
+        `compra magnet 95 → 965 (READY, save+localStorage) · CONTINUE → ` +
+        `cp=${resumed.snap.completedCheckpoints} next=${resumed.snap.nextMilestone} ` +
+        `serveMode=${resumed.snap.serveMode} TAP TO RESUME · saque vy ${served.vy.toFixed(0)}`
       )
     })
 

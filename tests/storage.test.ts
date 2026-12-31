@@ -41,8 +41,8 @@ describe('SaveStore', () => {
       bestMeters: 123,
       totalCoins: 42,
       muted: true,
-      inventory: { net: 2, magnet: 1, chutao: 0, streak: 1 },
-      loadout: ['net', 'magnet'] as const,
+      inventory: { ...emptyInventory(), net: 2, magnet: 1, chutao: 1, streak: 1 },
+      loadout: ['magnet', 'chutao'] as const,
     }
     await store.save({ ...save, loadout: [...save.loadout] })
     expect(await store.load()).toEqual({ ...save, loadout: [...save.loadout] })
@@ -103,7 +103,7 @@ describe('SaveStore', () => {
       missions: {
         active: [
           { id: 'clutch_5_total', progress: 3 },
-          { id: 'reach_200m', progress: 0 },
+          { id: 'reach_400m', progress: 0 },
           { id: 'goals_3_total', progress: 2 },
         ],
         completedCount: 4,
@@ -141,7 +141,7 @@ describe('sanitizeSave', () => {
       missions: {
         active: [
           { id: 'clutch_5_total', progress: 3 },
-          { id: 'reach_200m', progress: 0 },
+          { id: 'reach_400m', progress: 0 },
           { id: 'goals_3_total', progress: 2 },
         ],
         completedCount: 4,
@@ -159,6 +159,9 @@ describe('sanitizeSave', () => {
     expect(save.missions.rankXp).toBe(230)
     expect(save.startChapter).toBe(2)
     expect(save.totalCoins).toBe(140)
+    // W7: 'net' sai do loadout, mas inventory.net é preservado.
+    expect(save.inventory).toEqual({ ...emptyInventory(), net: 1, chutao: 1 })
+    expect(save.loadout).toEqual(['chutao'])
   })
 
   it('sanitiza inválidos/duplicados em unlocked e clampa equipados não desbloqueados', () => {
@@ -284,10 +287,58 @@ describe('sanitizeSave', () => {
       inventory: { net: -3, magnet: 2.9, chutao: 1_000_000, hacked: 5 },
       loadout: ['chutao', 'chutao', 'net', 'magnet', 'unknown', 'hacked'],
     })
-    expect(save.inventory).toEqual({ net: 0, magnet: 2, chutao: 999, streak: 0 })
-    // chutao tem posse e entra; net foi clampado para 0 e sai; magnet entra;
-    // 'unknown'/'hacked' e a repetição de chutao são descartados.
+    expect(save.inventory).toEqual({
+      ...emptyInventory(),
+      net: 0,
+      magnet: 2,
+      chutao: 999,
+    })
+    // chutao tem posse e entra; net é passivo (e foi clampado para 0) e sai;
+    // magnet entra; 'unknown'/'hacked' e a repetição de chutao são descartados.
     expect(save.loadout).toEqual(['chutao', 'magnet'])
+  })
+
+  it('W7: migra loadout antigo com net para só ativáveis sem perder inventory.net', () => {
+    const save = sanitizeSave({
+      version: 1,
+      totalCoins: 500,
+      inventory: { net: 3, magnet: 2, chutao: 1, streak: 1 },
+      loadout: ['net', 'magnet', 'chutao'],
+    })
+    expect(save.loadout).toEqual(['magnet', 'chutao'])
+    expect(save.inventory).toEqual({
+      ...emptyInventory(),
+      net: 3,
+      magnet: 2,
+      chutao: 1,
+      streak: 1,
+    })
+    expect(save.totalCoins).toBe(500)
+  })
+
+  it('W7: passivos coin_doubler/net nunca entram no loadout sanitizado', () => {
+    const save = sanitizeSave({
+      inventory: { ...emptyInventory(), net: 1, coin_doubler: 2, fever: 1, slow_fall: 1 },
+      loadout: ['coin_doubler', 'fever', 'net', 'slow_fall', 'magnet'],
+    })
+    expect(save.loadout).toEqual(['fever', 'slow_fall'])
+    expect(save.inventory.net).toBe(1)
+    expect(save.inventory.coin_doubler).toBe(2)
+  })
+
+  it('W7: inventário antigo sem chaves novas ganha 0 e preserva as existentes', () => {
+    const save = sanitizeSave({
+      inventory: { net: 2, magnet: 1, chutao: 0, streak: 4 },
+    })
+    expect(save.inventory).toEqual({
+      ...emptyInventory(),
+      net: 2,
+      magnet: 1,
+      streak: 4,
+    })
+    expect(save.inventory.fever).toBe(0)
+    expect(save.inventory.slow_fall).toBe(0)
+    expect(save.inventory.coin_doubler).toBe(0)
   })
 
   it('não compartilha o inventário do DEFAULT_SAVE entre saves', () => {
@@ -328,8 +379,8 @@ describe('sanitizeSave', () => {
     expect(save.bestMeters).toBe(820)
     expect(save.totalCoins).toBe(140)
     expect(save.muted).toBe(true)
-    expect(save.inventory).toEqual({ net: 1, magnet: 0, chutao: 1, streak: 0 })
-    expect(save.loadout).toEqual(['net', 'chutao'])
+    expect(save.inventory).toEqual({ ...emptyInventory(), net: 1, chutao: 1 })
+    expect(save.loadout).toEqual(['chutao'])
     expect(save.chapters).toEqual({
       '1': { bestMeters: 250, medal: 'gold' },
       '2': { bestMeters: 320, medal: 'bronze' },
@@ -345,8 +396,8 @@ describe('sanitizeSave', () => {
     const save = sanitizeSave({
       missions: {
         active: [
-          { id: 'reach_200m', progress: 50 },
-          { id: 'reach_200m', progress: 0 },
+          { id: 'reach_400m', progress: 50 },
+          { id: 'reach_400m', progress: 0 },
           { id: 'bogus', progress: 2 },
           { id: 'clutch_5_total', progress: 99 },
         ],
@@ -359,7 +410,7 @@ describe('sanitizeSave', () => {
     expect(save.startChapter).toBeUndefined()
     expect(save.missions.active).toHaveLength(3)
     expect(new Set(save.missions.active.map((slot) => slot.id)).size).toBe(3)
-    expect(save.missions.active.find((slot) => slot.id === 'reach_200m')?.progress).toBe(0)
+    expect(save.missions.active.find((slot) => slot.id === 'reach_400m')?.progress).toBe(0)
     expect(save.missions.active.find((slot) => slot.id === 'clutch_5_total')?.progress).toBe(4)
     expect(save.missions.completedCount).toBe(0)
     expect(save.missions.rankXp).toBe(0)
@@ -382,7 +433,7 @@ describe('sanitizeSave', () => {
     const missions = {
       active: [
         { id: 'clutch_5_total', progress: 3 },
-        { id: 'reach_200m', progress: 0 },
+        { id: 'reach_400m', progress: 0 },
         { id: 'goals_3_total', progress: 2 },
       ],
       completedCount: 4,

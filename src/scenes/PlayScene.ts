@@ -52,7 +52,13 @@ import {
   type MissionEvaluation,
   type MissionResolution,
 } from '../core/missions'
-import { consume, equippedIds } from '../core/shop'
+import { consume, equippedIds, ownedCount } from '../core/shop'
+import {
+  bankRunCoins,
+  isPitStopEnabled,
+  nextCheckpointMeters,
+  runCoinsToSettle,
+} from '../core/checkpoint-shop'
 import { cheapestUnownedPrice } from '../core/cosmetics'
 import {
   DOUBLE_GOALS_GAP_MULTIPLIER,
@@ -68,9 +74,9 @@ import {
 } from '../core/daily'
 import {
   ACTIVATABLE_IDS,
+  isActivatable,
   nextMagnetEndsAt,
   type ActivatableId,
-  type ConsumableId,
 } from '../core/consumables'
 import { GoalSpawner, type GoalSpawn } from '../core/goal'
 import { audio } from '../fx/audio'
@@ -344,10 +350,25 @@ export class PlayScene extends Phaser.Scene {
   private kickRing!: Phaser.GameObjects.Container
   /** Toque que chegou um pouco antes do ápice; dispara quando a bola fica chutável. */
   private bufferedTap: { x: number; y: number; until: number; aimed: boolean } | null = null
-  /** Consumíveis equipados e ainda com carga nesta run. */
-  private runItems = new Set<ConsumableId>()
+  /** Ativáveis equipados e ainda com carga nesta run (passivos ficam fora). */
+  private runItems = new Set<ActivatableId>()
   /** Barra de ativáveis na tela; só os que o jogador trouxe. */
   private consumableBar!: ConsumableBar
+  /** Pit-Stop (W7 / B7.3): pausa segura, compras e retomada em modo saque. */
+  pitStopOpen = false
+  completedCheckpoints = 0
+  bankedRunCoins = 0
+  coinDoublerActive = false
+  pitStopMilestone = 0
+  pitStopCheckpointIndex = 0
+  private pitStopPausedAt = 0
+  private pitStopInputLockUntil = 0
+  /** Saque após o Pit-Stop: gravidade suave e queda segura até o 1º toque. */
+  private serveMode = false
+  private serveHint?: Phaser.GameObjects.Text
+  /** Duração ativa do Slow Fall (5 s pickup / 15 s consumível) para o chip. */
+  private slowFallDurationMs: number = TUNING.powerup.featherDurationMs
+  private coinDoublerHudAt = 0
   /** Chutão: ativado, o próximo chute válido vira um chute de 3025 u/s. */
   private chutaoArmed = false
   /** Streak Saver: ativado, o próximo whiff não zera o streak. */
@@ -482,11 +503,23 @@ export class PlayScene extends Phaser.Scene {
     this.dailyBannerText = undefined
     this.fillerAt = 0
     this.bufferedTap = null
-    const equipped = equippedIds(save)
-    this.runItems = new Set(equipped)
+    const equipped = equippedIds(save).filter(isActivatable)
+    this.runItems = new Set<ActivatableId>(equipped)
     this.chutaoArmed = false
     this.streakSaverArmed = false
-    this.netReady = this.runItems.has('net')
+    // Passivos (net/coin_doubler) entram sozinhos pelo inventário, nunca pelo loadout.
+    this.netReady = ownedCount(save, 'net') > 0
+    this.coinDoublerActive = false
+    this.coinDoublerHudAt = 0
+    this.completedCheckpoints = 0
+    this.bankedRunCoins = 0
+    this.pitStopOpen = false
+    this.pitStopMilestone = 0
+    this.pitStopCheckpointIndex = 0
+    this.pitStopPausedAt = 0
+    this.pitStopInputLockUntil = 0
+    this.serveMode = false
+    this.slowFallDurationMs = TUNING.powerup.featherDurationMs
     this.shieldUntil = 0
     this.sweetUntil = 0
     this.shieldHudAt = 0
@@ -606,6 +639,13 @@ export class PlayScene extends Phaser.Scene {
       ACTIVATABLE_IDS.filter((id) => this.runItems.has(id)),
       (id) => this.activateConsumable(id),
     )
+
+    // Coin Doubler passivo: consome 1 unidade no início da run e vale até o
+    // próximo marco de 1000 m.
+    if (ownedCount(save, 'coin_doubler') > 0 && this.consumePassive('coin_doubler')) {
+      this.coinDoublerActive = true
+    }
+    this.refreshCoinDoublerChip(true)
 
     this.magnetAura = this.add
       .circle(0, 0, TUNING.powerup.magnetRadius, PALETTE.magnet, 0.09)
@@ -747,7 +787,13 @@ export class PlayScene extends Phaser.Scene {
     this.pauseZone.on('pointerup', () => this.openPause())
 
     const onVisibility = (): void => {
-      if (document.hidden && this.scene.isActive() && !this.dead && !this.aiming) {
+      if (
+        document.hidden &&
+        this.scene.isActive() &&
+        !this.dead &&
+        !this.aiming &&
+        !this.pitStopOpen
+      ) {
         this.openPause()
       }
     }
@@ -766,6 +812,18 @@ export class PlayScene extends Phaser.Scene {
       .setLetterSpacing(4)
       .setScrollFactor(0)
       .setDepth(20)
+
+    this.serveHint = this.add
+      .text(width / 2, 196, 'TAP TO RESUME', {
+        fontFamily: FONT_SANS,
+        fontSize: '14px',
+        color: CSS_PALETTE.inkDim,
+      })
+      .setOrigin(0.5)
+      .setLetterSpacing(4)
+      .setScrollFactor(0)
+      .setDepth(20)
+      .setVisible(false)
 
     // Rodapé: o topo agora é do HUD de capítulo/streak.
     this.buildLabel = this.add
@@ -820,7 +878,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   update(_time: number, deltaMs: number): void {
-    if (this.dead) return
+    if (this.dead || this.pitStopOpen) return
 
     const slow = (this.registry.get('timeScale') as number | undefined) ?? 1
     const dt = (Math.min(deltaMs, 50) / 1000) * slow
@@ -850,6 +908,10 @@ export class PlayScene extends Phaser.Scene {
     this.resolveBufferedTap()
     this.updateCamera(dt)
     this.updateAltitude()
+    if (this.checkCheckpoint()) {
+      this.syncView()
+      return
+    }
     const theme = this.lastTheme ?? themeAt(this.meters)
     this.parallax.update(this.cameraY, this.time.now, theme)
     this.updateObstacles(dt)
@@ -880,14 +942,15 @@ export class PlayScene extends Phaser.Scene {
     const slowFall = this.slowFallUntil > this.time.now ? TUNING.powerup.featherFallScale : 1
     const dailyGravity =
       this.daily?.modifierId === 'low_gravity' ? LOW_GRAVITY_MULTIPLIER : 1
+    // Saque: run nova e retomada pós-Pit-Stop usam gravidade suave. A retomada
+    // também limita a velocidade de queda para dar tempo de sobra ao 1º toque.
+    const serving = !this.started || this.serveMode
+    const serveGravity = serving ? TUNING.run.serveGravityScale : 1
+    const serveCap = this.serveMode ? TUNING.run.serveGravityScale : 1
     b.vy = Math.min(
       b.vy +
-        TUNING.physics.gravity *
-          dailyGravity *
-          (this.started ? 1 : TUNING.run.serveGravityScale) *
-          slowFall *
-          dt,
-      this.fallSpeedLimit * slowFall,
+        TUNING.physics.gravity * dailyGravity * serveGravity * slowFall * dt,
+      this.fallSpeedLimit * slowFall * serveCap,
     )
     b.x += b.vx * dt
     b.y += b.vy * dt
@@ -903,6 +966,17 @@ export class PlayScene extends Phaser.Scene {
       b.vx = wallBounce(b.vx, 'right', TUNING.physics.wallRestitution)
       this.styleBonus.noteWallBounce(this.time.now)
       audio.play('wall', { pitch: 1.1 })
+    }
+
+    // Saque seguro: durante o modo saque a bola quica suavemente no piso da
+    // zona segura em vez de cair até a linha de morte enquanto o jogador decide.
+    if (this.serveMode && b.vy > 0) {
+      const serveFloor = this.cameraY + TUNING.world.height * 0.62
+      if (b.y >= serveFloor) {
+        b.y = serveFloor
+        b.vy = -TUNING.kick.minSpeed
+        this.arcApexY = b.y
+      }
     }
 
     if (b.y - r > this.cameraY + TUNING.world.height) this.die()
@@ -1059,6 +1133,7 @@ export class PlayScene extends Phaser.Scene {
     this.buildLabel.setColor(toCss(theme.hudInkDim))
     this.buildLabel.setBackgroundColor(toCssRgba(theme.hudPlate, 0.82))
     if (this.hint) this.hint.setColor(toCss(theme.hudInkDim))
+    if (this.serveHint) this.serveHint.setColor(toCss(theme.hudInkDim))
     if (this.dailyBannerText) this.dailyBannerText.setColor(toCss(theme.hudAccent))
     if (this.streak.count > 0) this.updateStreakHud()
     else this.streakText.setColor(toCss(theme.hudInkDim))
@@ -1721,10 +1796,18 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
-  private addCoins(amount: number, applyFever = true): number {
+  /**
+   * Moedas de gameplay: Fever (×2) e Coin Doubler (×2) são multiplicativos.
+   * `applyBonuses = false` (recompensas/bônus de missão) paga o valor fixo,
+   * sem Fever nem Doubler.
+   */
+  private addCoins(amount: number, applyBonuses = true): number {
     if (!Number.isFinite(amount) || amount <= 0) return 0
-    const multiplier = applyFever && this.isFever() ? TUNING.streak.coinMultiplier : 1
-    const value = Math.max(1, Math.round(amount * multiplier))
+    const feverMultiplier =
+      applyBonuses && this.isFever() ? TUNING.streak.coinMultiplier : 1
+    const doublerMultiplier =
+      applyBonuses && this.coinDoublerActive ? TUNING.consumable.coinDoublerMultiplier : 1
+    const value = Math.max(1, Math.round(amount * feverMultiplier * doublerMultiplier))
     this.coins += value
     this.chapterStats.coins += value
     this.hud.setCoins(this.coins)
@@ -1801,6 +1884,10 @@ export class PlayScene extends Phaser.Scene {
     const screenX = x
     const screenY = y - this.cameraY
 
+    // Pit-Stop aberto (cena pausada) ou lock curto pós-CONTINUE: ignora o toque.
+    if (this.pitStopOpen) return
+    if (this.game.loop.time < this.pitStopInputLockUntil) return
+
     if (this.dead) {
       if (this.retryReady) {
         if (Phaser.Geom.Rectangle.Contains(this.deathShopRect, screenX, screenY)) return
@@ -1816,6 +1903,11 @@ export class PlayScene extends Phaser.Scene {
     if (this.consumableBar.contains(screenX, screenY)) return
     if (Phaser.Geom.Rectangle.Contains(this.pauseRect, screenX, screenY)) {
       this.openPause()
+      return
+    }
+
+    if (this.serveMode) {
+      this.handleServeTap(x, y)
       return
     }
 
@@ -1961,14 +2053,41 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private activateFeather(): void {
-    this.slowFallUntil = this.time.now + TUNING.powerup.featherDurationMs
+    const now = this.time.now
+    this.slowFallUntil = Math.max(
+      this.slowFallUntil,
+      now + TUNING.powerup.featherDurationMs,
+    )
+    this.slowFallDurationMs = Math.max(
+      TUNING.powerup.featherDurationMs,
+      this.slowFallUntil - now,
+    )
     this.featherHudAt = 0
     this.powerupHud.setFeather(
       true,
-      TUNING.powerup.featherDurationMs,
-      TUNING.powerup.featherDurationMs,
+      this.slowFallUntil - now,
+      this.slowFallDurationMs,
     )
     this.popLabel('FEATHER!', CSS_PALETTE.feather, true, 92)
+    this.cameras.main.flash(90, 210, 240, 228)
+    this.burst(this.ball.x, this.ball.y, PALETTE.feather, 8)
+  }
+
+  /** Slow Fall do consumível ativável: 15 s de queda lenta (não encurta o ativo). */
+  private activateSlowFallConsumable(): void {
+    const now = this.time.now
+    this.slowFallUntil = Math.max(
+      this.slowFallUntil,
+      now + TUNING.consumable.slowFallDurationMs,
+    )
+    this.slowFallDurationMs = Math.max(
+      TUNING.consumable.slowFallDurationMs,
+      this.slowFallUntil - now,
+    )
+    this.featherHudAt = 0
+    this.powerupHud.setFeather(true, this.slowFallUntil - now, this.slowFallDurationMs)
+    this.popLabel('SLOW FALL!', CSS_PALETTE.feather, true, 92)
+    audio.play('pickup', { pitch: 0.8 })
     this.cameras.main.flash(90, 210, 240, 228)
     this.burst(this.ball.x, this.ball.y, PALETTE.feather, 8)
   }
@@ -2053,13 +2172,16 @@ export class PlayScene extends Phaser.Scene {
         this.powerupHud.setFeather(
           true,
           this.slowFallUntil - now,
-          TUNING.powerup.featherDurationMs,
+          this.slowFallDurationMs,
         )
       }
     } else if (this.slowFallUntil !== 0) {
       this.slowFallUntil = 0
+      this.slowFallDurationMs = TUNING.powerup.featherDurationMs
       this.powerupHud.setFeather(false, 0, TUNING.powerup.featherDurationMs)
     }
+
+    this.refreshCoinDoublerChip()
   }
 
   /** Itens que a barra deve mostrar: cargas não usadas + armados aguardando efeito. */
@@ -2079,7 +2201,7 @@ export class PlayScene extends Phaser.Scene {
    * na barra com anel pulsante até o efeito disparar.
    */
   private activateConsumable(id: ActivatableId): void {
-    if (this.dead || this.aiming) return
+    if (this.dead || this.aiming || this.pitStopOpen) return
     if (!this.runItems.has(id)) return
 
     if (id === 'chutao') this.chutaoArmed = true
@@ -2103,21 +2225,65 @@ export class PlayScene extends Phaser.Scene {
         this.popLabel('STREAK SAFE READY', CSS_PALETTE.fever, false, 84)
         audio.play('ui', { pitch: 1.2 })
         break
+      case 'fever':
+        // Já em Fever estende a partir do fim atual (não desperdiça tempo).
+        this.startFever(true)
+        break
+      case 'slow_fall':
+        this.activateSlowFallConsumable()
+        break
     }
-    gameEvents.emit('consumable', { id })
+    // O mapa de eventos mantém o contrato anterior (3 ids); o payload leva o id real.
+    if (id === 'magnet' || id === 'chutao' || id === 'streak') {
+      gameEvents.emit('consumable', { id })
+    }
   }
 
-  /** Gasta uma unidade equipada e persiste. O item sai do pool desta run. */
-  private consumeRunItem(id: ConsumableId): void {
+  /** Gasta uma unidade de ativável equipado e persiste. O item sai do pool desta run. */
+  private consumeRunItem(id: ActivatableId): void {
     if (!this.runItems.delete(id)) return
-    if (id === 'net') this.netReady = false
-
     const save = this.registry.get('save') as SaveV1
     const next = consume(save, id)
     if (next === save) return
+    this.persistSave(next)
+  }
+
+  /** Gasta uma unidade de passivo (net/coin_doubler) direto do inventário. */
+  private consumePassive(id: 'net' | 'coin_doubler'): boolean {
+    const save = this.registry.get('save') as SaveV1
+    if (ownedCount(save, id) <= 0) return false
+    const next = consume(save, id)
+    if (next === save) return false
+    this.persistSave(next)
+    return true
+  }
+
+  private persistSave(next: SaveV1): void {
     this.registry.set('save', next)
     const store = this.registry.get('saveStore') as SaveStore | undefined
     if (store) void store.save(next)
+  }
+
+  private refreshCoinDoublerChip(force = false): void {
+    if (!this.coinDoublerActive) {
+      if (force) this.powerupHud.setCoinDoubler(false, 0, TUNING.checkpoint.intervalMeters)
+      return
+    }
+    const now = this.time.now
+    if (!force && now < this.coinDoublerHudAt) return
+    this.coinDoublerHudAt = now + 100
+    const remaining = Math.max(
+      0,
+      nextCheckpointMeters(this.completedCheckpoints) - this.meters,
+    )
+    this.powerupHud.setCoinDoubler(true, remaining, TUNING.checkpoint.intervalMeters)
+  }
+
+  private deactivateCoinDoubler(): void {
+    if (!this.coinDoublerActive) return
+    this.coinDoublerActive = false
+    this.coinDoublerHudAt = 0
+    this.powerupHud.setCoinDoubler(false, 0, TUNING.checkpoint.intervalMeters)
   }
 
   /**
@@ -2195,12 +2361,16 @@ export class PlayScene extends Phaser.Scene {
             : this.sweetUntil > this.time.now
               ? 'sweet'
               : '—'
-    DEBUG_STATE.extra = `obs ${this.obstacles.length} · itv ${this.interactives.length} · goal ${this.goals.length} · items ${[...this.runItems].join(',') || '—'}`
+    DEBUG_STATE.extra = `obs ${this.obstacles.length} · itv ${this.interactives.length} · goal ${this.goals.length} · items ${[...this.runItems].join(',') || '—'} · cp ${this.completedCheckpoints}${this.pitStopOpen ? ' PIT' : ''}${this.coinDoublerActive ? ' ×2' : ''}`
   }
 
   private handleTap(x: number, y: number): void {
     if (this.dead) {
       if (this.retryReady) this.retry()
+      return
+    }
+    if (this.serveMode) {
+      this.handleServeTap(x, y)
       return
     }
     // O Aimed Shot é powerup: beginAim/fireAim não passam por aqui e seguem
@@ -2532,8 +2702,14 @@ export class PlayScene extends Phaser.Scene {
     this.burst(this.ball.x, this.ball.y, PALETTE.accent, 8)
   }
 
-  private startFever(): void {
-    this.feverUntil = this.time.now + TUNING.streak.feverMs
+  /**
+   * Inicia o Fever por `streak.feverMs`. `extend = true` (FEVER SHOT já ativo)
+   * soma a duração a partir do fim atual em vez de encurtar o tempo restante.
+   */
+  private startFever(extend = false): void {
+    const now = this.time.now
+    const base = extend ? Math.max(now, this.feverUntil) : now
+    this.feverUntil = base + TUNING.streak.feverMs
     this.feverHudAt = 0
     this.feverAura.setVisible(true)
     this.feverAuraInner.setVisible(true)
@@ -2668,11 +2844,216 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private openPause(): void {
-    if (this.dead || this.scene.isActive('Pause')) return
+    if (this.dead || this.pitStopOpen || this.scene.isActive('Pause')) return
+    if (this.scene.isActive('PitStop')) return
     this.bufferedTap = null
     audio.play('ui')
     this.scene.launch('Pause')
     this.scene.pause()
+  }
+
+  /** Saque pós-Pit-Stop: o 1º toque na bola solta um chute normal (sem whiff). */
+  private handleServeTap(x: number, y: number): void {
+    if (!this.serveMode || this.dead) return
+    const touch = { ...this.ball, r: TUNING.kick.touchRadius }
+    if (!isInsideBall(touch, { x, y })) return
+    // Se a bola estiver subindo no quique do saque, normaliza para a regra
+    // normal de chute funcionar; o saque nunca vira whiff.
+    if (this.ball.vy < 0) this.ball.vy = 0
+    const result = this.computeTapKick(x, y)
+    if (result.kind !== 'kick') return
+    this.serveMode = false
+    this.serveHint?.setVisible(false)
+    this.bufferedTap = null
+    this.applyKick(result, x, y)
+  }
+
+  /**
+   * Verifica o próximo marco de 1000 m (B7.3). Em run normal abre o Pit-Stop;
+   * no DAILY não abre loja: só fecha a etapa e encerra o Coin Doubler.
+   */
+  private checkCheckpoint(): boolean {
+    if (!this.started || this.dead || this.pitStopOpen) return false
+    const milestone = nextCheckpointMeters(this.completedCheckpoints)
+    if (this.meters < milestone) return false
+    if (!isPitStopEnabled(this.daily !== null)) {
+      this.completedCheckpoints += 1
+      this.deactivateCoinDoubler()
+      return false
+    }
+    this.openPitStop(milestone)
+    return true
+  }
+
+  /** Pausa a Play e abre o Pit-Stop Shop com a carteira já sincronizada. */
+  openPitStop(milestone: number): void {
+    if (this.pitStopOpen || this.dead) return
+    this.pitStopOpen = true
+    this.pitStopMilestone = milestone
+    this.pitStopCheckpointIndex = this.completedCheckpoints + 1
+    this.bufferedTap = null
+    this.aiming = false
+    this.aimTimerStarted = false
+    this.aimEndsAt = 0
+    this.aimUi.hide()
+    this.kickRing.setVisible(false)
+    // A etapa terminou: o Coin Doubler expira junto com o checkpoint.
+    this.deactivateCoinDoubler()
+
+    const save = this.registry.get('save') as SaveV1
+    const ledger = bankRunCoins(save.totalCoins, this.coins, this.bankedRunCoins)
+    this.bankedRunCoins = ledger.bankedRunCoins
+    const nextSave: SaveV1 = { ...save, totalCoins: ledger.savedTotalCoins }
+    this.persistSave(nextSave)
+
+    // Relógio global: a cena é pausada, então o delta de pausa é medido em
+    // `game.loop.time` ao retomar (o clock da cena congela).
+    this.pitStopPausedAt = this.game.loop.time
+    audio.play('ui')
+    this.scene.launch('PitStop', {
+      milestone,
+      checkpointIndex: this.pitStopCheckpointIndex,
+      save: nextSave,
+    })
+    this.scene.pause()
+  }
+
+  /** Chamado pela PitStopScene ao tocar CONTINUE; devolve o controle à Play. */
+  resumeFromPitStop(result?: { save?: SaveV1 }): void {
+    if (!this.pitStopOpen) return
+    this.pitStopOpen = false
+    this.completedCheckpoints += 1
+
+    const registrySave = this.registry.get('save') as SaveV1 | undefined
+    const save = result?.save ?? registrySave
+    if (save && registrySave !== save) this.persistSave(save)
+
+    // Repõe a barra com os ativáveis equipados no save atualizado.
+    if (save) {
+      const equipped = equippedIds(save).filter(isActivatable)
+      this.runItems = new Set<ActivatableId>(equipped)
+      if (this.chutaoArmed && !this.runItems.has('chutao')) this.chutaoArmed = false
+      if (this.streakSaverArmed && !this.runItems.has('streak')) {
+        this.streakSaverArmed = false
+      }
+    }
+    this.consumableBar.refresh(this.barItems())
+    this.consumableBar.setArmed('chutao', this.chutaoArmed)
+    this.consumableBar.setArmed('streak', this.streakSaverArmed)
+
+    // Passivos reavaliados: net vale enquanto houver unidade; coin doubler
+    // consome 1 unidade para a próxima etapa (ou desliga se não houver).
+    this.netReady = save ? ownedCount(save, 'net') > 0 : false
+    this.coinDoublerActive = false
+    this.coinDoublerHudAt = 0
+    if (
+      save &&
+      ownedCount(save, 'coin_doubler') > 0 &&
+      this.consumePassive('coin_doubler')
+    ) {
+      this.coinDoublerActive = true
+    }
+    this.refreshCoinDoublerChip(true)
+
+    // Timers absolutos: desloca todos os deadlines pelo tempo pausado.
+    const pausedDelta = Math.max(0, this.game.loop.time - this.pitStopPausedAt)
+    this.shiftDeadlines(pausedDelta)
+    this.pitStopPausedAt = 0
+
+    // Zera resíduos de chute/mira; a câmera continua coerente (sem pulo).
+    this.bufferedTap = null
+    this.aiming = false
+    this.aimTimerStarted = false
+    this.aimEndsAt = 0
+    this.aimUi.hide()
+    this.kickRing.setVisible(false)
+    this.zoom = 1
+    this.zoomPhase = 'idle'
+    this.shotWide = 0
+    this.applyContentZoom()
+
+    // Retomada segura: limpa obstáculos visíveis e coloca a bola na zona alta
+    // central em modo saque, com gravidade suave até o primeiro toque.
+    this.clearResumeObstacles()
+    this.ball.x = TUNING.world.width / 2
+    this.ball.y = this.cameraY + 260
+    this.ball.vx = 0
+    this.ball.vy = 0
+    this.arcApexY = this.ball.y
+    this.serveMode = true
+    this.serveHint?.setVisible(true)
+
+    // A loja é uma pausa: recarrega a estamina para o saque nunca travar.
+    this.stamina.reset()
+    this.updateStaminaUi()
+
+    // O mesmo toque do CONTINUE não pode virar chute na Play.
+    this.pitStopInputLockUntil = this.game.loop.time + 180
+    this.lastWholeMeters = Math.floor(this.meters)
+    this.hud.setMeters(this.lastWholeMeters)
+    this.syncView()
+  }
+
+  /** Desloca deadlines absolutos de buffs/powerups pelo tempo que a Play passou pausada. */
+  private shiftDeadlines(deltaMs: number): void {
+    if (!Number.isFinite(deltaMs) || deltaMs <= 0) return
+    const shift = (value: number): number => (value > 0 ? value + deltaMs : value)
+    this.magnetEndsAt = shift(this.magnetEndsAt)
+    this.feverUntil = shift(this.feverUntil)
+    this.shieldUntil = shift(this.shieldUntil)
+    this.sweetUntil = shift(this.sweetUntil)
+    this.slowFallUntil = shift(this.slowFallUntil)
+    this.aimEndsAt = shift(this.aimEndsAt)
+    this.hitStopUntil = shift(this.hitStopUntil)
+    this.magnetHudAt = shift(this.magnetHudAt)
+    this.shieldHudAt = shift(this.shieldHudAt)
+    this.sweetHudAt = shift(this.sweetHudAt)
+    this.featherHudAt = shift(this.featherHudAt)
+    this.feverHudAt = shift(this.feverHudAt)
+    this.coinDoublerHudAt = shift(this.coinDoublerHudAt)
+    this.trailAt = shift(this.trailAt)
+    this.fillerAt = shift(this.fillerAt)
+    if (this.bufferedTap) this.bufferedTap.until = shift(this.bufferedTap.until)
+  }
+
+  /** Remove obstáculos da área visível/abaixo para o saque não morrer de surpresa. */
+  private clearResumeObstacles(): void {
+    const clearBelow = this.cameraY - TUNING.obstacle.despawnMargin
+    for (let i = this.obstacles.length - 1; i >= 0; i -= 1) {
+      const obstacle = this.obstacles[i]
+      if (!obstacle) continue
+      if (obstacle.bounds.bottom >= clearBelow) {
+        obstacle.destroy()
+        this.obstacles.splice(i, 1)
+      }
+    }
+  }
+
+  /** Snapshot estável do estado do Pit-Stop para smoke/verificação. */
+  getPitStopSnapshot(): {
+    pitStopOpen: boolean
+    completedCheckpoints: number
+    bankedRunCoins: number
+    coinDoublerActive: boolean
+    pitStopMilestone: number
+    pitStopCheckpointIndex: number
+    nextMilestone: number
+    serveMode: boolean
+    meters: number
+    coins: number
+  } {
+    return {
+      pitStopOpen: this.pitStopOpen,
+      completedCheckpoints: this.completedCheckpoints,
+      bankedRunCoins: this.bankedRunCoins,
+      coinDoublerActive: this.coinDoublerActive,
+      pitStopMilestone: this.pitStopMilestone,
+      pitStopCheckpointIndex: this.pitStopCheckpointIndex,
+      nextMilestone: nextCheckpointMeters(this.completedCheckpoints),
+      serveMode: this.serveMode,
+      meters: this.meters,
+      coins: this.coins,
+    }
   }
 
   /** Ajusta cor e contorno do popup para o regime claro/escuro de `themeAt(meters)`. */
@@ -2795,6 +3176,9 @@ export class PlayScene extends Phaser.Scene {
     this.applyContentZoom()
     this.aiming = false
     this.bufferedTap = null
+    this.serveMode = false
+    this.serveHint?.setVisible(false)
+    this.pitStopOpen = false
     this.aimedArmed = false
     this.magnetEndsAt = 0
     this.clearMagnetLatches()
@@ -2804,6 +3188,9 @@ export class PlayScene extends Phaser.Scene {
     this.powerupHud.setShield(false, 0, TUNING.powerup.shieldDurationMs)
     this.powerupHud.setSweet(false, 0, TUNING.powerup.sweetDurationMs)
     this.powerupHud.setFeather(false, 0, TUNING.powerup.featherDurationMs)
+    this.powerupHud.setCoinDoubler(false, 0, TUNING.checkpoint.intervalMeters)
+    this.coinDoublerActive = false
+    this.coinDoublerHudAt = 0
     this.magnetAura.setVisible(false)
     this.shieldAura.setVisible(false)
     this.shieldUntil = 0
@@ -2859,7 +3246,7 @@ export class PlayScene extends Phaser.Scene {
 
   private saveWithNet(): void {
     this.netReady = false
-    this.consumeRunItem('net')
+    this.consumePassive('net')
     this.ball.x = TUNING.world.width / 2
     this.ball.y = this.cameraY + TUNING.world.height - TUNING.consumable.netRescueY
     this.ball.vx = 0
@@ -2889,7 +3276,10 @@ export class PlayScene extends Phaser.Scene {
     this.missionBonusCoins = resolution.coinsEarned
 
     const bestMeters = Math.max(save.bestMeters, whole)
-    const totalCoins = save.totalCoins + this.coins
+    // Carteira sincronizada no Pit-Stop: liquida só o delta ainda não banqueado
+    // (sem Pit-Stop, banked = 0 e o delta é a run inteira).
+    const totalCoins = save.totalCoins + runCoinsToSettle(this.coins, this.bankedRunCoins)
+    this.bankedRunCoins = Math.max(this.bankedRunCoins, this.coins)
 
     // Capítulos: o melhor de cada faixa é o ponto mais alto atingido nela
     // (limitado pelo goal), e a medalha da run é mesclada com a persistida.

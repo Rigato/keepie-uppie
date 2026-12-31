@@ -8,6 +8,16 @@ const stage = TUNING.difficulty.stageMeters
 const limit = TUNING.difficulty.fallSpeedLimit
 
 describe('dificuldade por altitude', () => {
+  it('W7: estágio a cada 800 m (antes 500) e satura em 3200 m (4 degraus)', () => {
+    expect(stage).toBe(800)
+    expect(fallSpeedLimitAt(800 - 0.01)).toBe(base)
+    expect(fallSpeedLimitAt(800)).toBe(base + step)
+    expect(fallSpeedLimitAt(2400 - 0.01)).toBe(base + step * 2)
+    expect(fallSpeedLimitAt(3200 - 0.01)).toBe(base + step * 3)
+    expect(fallSpeedLimitAt(3200)).toBe(limit)
+    expect(fallSpeedLimitAt(5000)).toBe(limit)
+  })
+
   it('começa no teto aprovado e só sobe no degrau seguinte', () => {
     expect(fallSpeedLimitAt(0)).toBe(base)
     expect(fallSpeedLimitAt(stage - 0.01)).toBe(base)

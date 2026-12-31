@@ -3,7 +3,7 @@ import { FONT_MONO } from '../game/config'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 
-type TimedIcon = 'magnet' | 'shield' | 'sweet' | 'feather'
+type TimedIcon = 'magnet' | 'shield' | 'sweet' | 'feather' | 'coin_doubler'
 
 interface ChipLayout {
   x: number
@@ -30,6 +30,7 @@ const LAYOUT = {
   shield: { x: TUNING.ui.hudMargin, y: 190, ...CHIP },
   sweet: { x: TUNING.ui.hudMargin, y: 226, ...CHIP },
   feather: { x: TUNING.ui.hudMargin, y: 262, ...CHIP },
+  coinDoubler: { x: TUNING.ui.hudMargin, y: 298, ...CHIP },
 } as const
 
 /** Chip de powerup com duração: fundo, ícone, texto e barra de progresso. */
@@ -40,7 +41,7 @@ class TimedChip {
   private readonly icon: TimedIcon
   private readonly layout: ChipLayout
   /** -1 força a atualização do texto na próxima ativação. */
-  private seconds = -1
+  private lastValue = -1
 
   constructor(
     scene: Phaser.Scene,
@@ -66,23 +67,39 @@ class TimedChip {
   }
 
   set(active: boolean, remainingMs: number, durationMs: number, prefix: string): void {
+    const seconds = Math.max(0, Math.ceil(remainingMs / 1000))
+    this.update(active, remainingMs, durationMs, `${prefix} ${seconds}s`, seconds)
+  }
+
+  /** Variante em metros (ex.: COIN DOUBLER até o próximo checkpoint). */
+  setDistance(active: boolean, remaining: number, span: number, prefix: string): void {
+    const meters = Math.max(0, Math.ceil(remaining))
+    this.update(active, remaining, span, `${prefix} ${meters} m`, meters)
+  }
+
+  private update(
+    active: boolean,
+    remaining: number,
+    duration: number,
+    text: string,
+    value: number,
+  ): void {
     if (!active) {
       this.gfx.setVisible(false)
       this.label.setVisible(false)
-      this.seconds = -1
+      this.lastValue = -1
       return
     }
 
     this.gfx.setVisible(true)
     this.label.setVisible(true)
 
-    const seconds = Math.max(0, Math.ceil(remainingMs / 1000))
-    if (seconds !== this.seconds) {
-      this.seconds = seconds
-      this.label.setText(`${prefix} ${seconds}s`)
+    if (value !== this.lastValue) {
+      this.lastValue = value
+      this.label.setText(text)
     }
 
-    const ratio = durationMs > 0 ? Math.min(1, Math.max(0, remainingMs / durationMs)) : 0
+    const ratio = duration > 0 ? Math.min(1, Math.max(0, remaining / duration)) : 0
     this.draw(ratio)
   }
 
@@ -141,6 +158,17 @@ class TimedChip {
       return
     }
 
+    if (this.icon === 'coin_doubler') {
+      // Moeda com anel duplo (mesmo motivo do ícone PNG de Coin Doubler).
+      g.lineStyle(1.8, this.color, 1)
+      g.strokeCircle(cx, cy, 5.2)
+      g.lineStyle(1.2, this.color, 0.9)
+      g.strokeCircle(cx, cy, 2.8)
+      g.fillStyle(this.color, 1)
+      g.fillCircle(cx, cy, 1)
+      return
+    }
+
     if (this.icon === 'feather') {
       g.lineStyle(1.5, this.color, 1)
       g.beginPath()
@@ -173,6 +201,7 @@ export class PowerupHud {
   private readonly shield: TimedChip
   private readonly sweet: TimedChip
   private readonly feather: TimedChip
+  private readonly coinDoubler: TimedChip
   private readonly aimedGfx: Phaser.GameObjects.Graphics
   private readonly aimedText: Phaser.GameObjects.Text
 
@@ -186,6 +215,13 @@ export class PowerupHud {
       'feather',
       PALETTE.feather,
       'FEATHER 0s',
+    )
+    this.coinDoubler = new TimedChip(
+      scene,
+      LAYOUT.coinDoubler,
+      'coin_doubler',
+      PALETTE.gold,
+      '×2 COINS · 0 m',
     )
 
     this.aimedGfx = scene.add
@@ -227,6 +263,11 @@ export class PowerupHud {
 
   setFeather(active: boolean, remainingMs: number, durationMs: number): void {
     this.feather.set(active, remainingMs, durationMs, 'FEATHER')
+  }
+
+  /** Chip discreto do passivo Coin Doubler (×2 até o próximo checkpoint). */
+  setCoinDoubler(active: boolean, remainingMeters: number, intervalMeters: number): void {
+    this.coinDoubler.setDistance(active, remainingMeters, intervalMeters, '×2 COINS ·')
   }
 
   setAimed(armed: boolean): void {

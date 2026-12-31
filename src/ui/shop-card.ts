@@ -4,12 +4,17 @@ import { canBuy, canEquip, isEquipped, ownedCount } from '../core/shop'
 import { FONT_MONO, FONT_SANS } from '../game/config'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import type { SaveV1 } from '../platform/storage'
-import { CONSUMABLE_COLORS, drawConsumableIcon } from './consumable-icons'
+import {
+  CONSUMABLE_COLORS,
+  addConsumableIcon,
+  drawConsumableIcon,
+} from './consumable-icons'
 
 export const SHOP_CARD_WIDTH = 460
 export const SHOP_CARD_HEIGHT = 118
+/** Altura do card compacto usado na aba BOOSTS com 7 consumíveis. */
+export const SHOP_CARD_COMPACT_HEIGHT = 76
 
-const CARD_RADIUS = 12
 /** Moldura do ícone; o desenho compartilhado usa 60 para ficar legível. */
 const ICON_SIZE = 56
 const ICON_DRAW_SIZE = 60
@@ -28,22 +33,100 @@ const BUTTON_GAP = 44
 /** Texto claro sobre o botão primário (teal escuro). */
 const TEXT_ON_DARK = '#f8f4e8'
 
+/** Configuração geométrica interna do card (normal e compacta). */
+interface CardLayout {
+  height: number
+  radius: number
+  iconSize: number
+  iconDrawSize: number
+  iconX: number
+  iconY: number
+  textX: number
+  nameY: number
+  nameSize: string
+  descriptionY: number
+  descriptionSize: string
+  descriptionWrap: number
+  priceY: number
+  priceSize: string
+  ownedX: number
+  ownedY: number
+  ownedSize: string
+  buttonX: number
+  buttonWidth: number
+  buttonHeight: number
+  buttonFontSize: string
+  buttonGap: number
+  buttonTouchWidth: number
+  buttonTouchHeight: number
+  buttonTouchOffset: number
+}
+
 /**
  * Coordenadas locais ao centro do card (230, 59). A coluna de texto termina
  * antes da coluna dos botões, que ocupam a direita do card.
  */
-const LOCAL = {
+const STANDARD_LAYOUT: CardLayout = {
+  height: SHOP_CARD_HEIGHT,
+  radius: 12,
+  iconSize: ICON_SIZE,
+  iconDrawSize: ICON_DRAW_SIZE,
   iconX: -186,
   iconY: 0,
   textX: -142,
   nameY: -44,
+  nameSize: '18px',
   descriptionY: -20,
+  descriptionSize: '11px',
+  descriptionWrap: 234,
   priceY: 20,
+  priceSize: '13px',
   ownedX: 92,
+  ownedY: 22,
+  ownedSize: '11px',
   buttonX: 160,
-  buyY: -BUTTON_GAP / 2,
-  equipY: BUTTON_GAP / 2,
-} as const
+  buttonWidth: BUTTON_WIDTH,
+  buttonHeight: BUTTON_HEIGHT,
+  buttonFontSize: '14px',
+  buttonGap: BUTTON_GAP,
+  buttonTouchWidth: BUTTON_TOUCH_WIDTH,
+  buttonTouchHeight: BUTTON_TOUCH_HEIGHT,
+  buttonTouchOffset: BUTTON_TOUCH_OFFSET,
+}
+
+/** Card compacto (76 px): cabe 7 itens em duas seções na aba BOOSTS. */
+const COMPACT_LAYOUT: CardLayout = {
+  height: SHOP_CARD_COMPACT_HEIGHT,
+  radius: 10,
+  iconSize: 44,
+  iconDrawSize: 44,
+  iconX: -198,
+  iconY: 0,
+  textX: -168,
+  nameY: -27,
+  nameSize: '14px',
+  descriptionY: -7,
+  descriptionSize: '10px',
+  descriptionWrap: 272,
+  priceY: 19,
+  priceSize: '11px',
+  ownedX: 106,
+  ownedY: 21,
+  ownedSize: '10px',
+  buttonX: 172,
+  buttonWidth: 96,
+  buttonHeight: 24,
+  buttonFontSize: '12px',
+  buttonGap: 30,
+  buttonTouchWidth: 108,
+  buttonTouchHeight: 30,
+  buttonTouchOffset: 0,
+}
+
+export interface ShopCardOptions {
+  /** Layout de 76 px usado na aba BOOSTS para caber os 7 consumíveis. */
+  compact?: boolean
+}
 
 export type ShopButtonVariant = 'primary' | 'secondary' | 'active'
 
@@ -216,7 +299,8 @@ export interface ShopCardHandlers {
 
 /**
  * Card de um consumível. A parte visual é criada uma vez; `update(save)`
- * atualiza apenas os textos e os estados dos botões.
+ * atualiza apenas os textos e os estados dos botões. Passivos (`net`,
+ * `coin_doubler`) não têm botão de equipar: mostram um selo `AUTO`.
  */
 export class ShopCard {
   readonly root: Phaser.GameObjects.Container
@@ -225,7 +309,7 @@ export class ShopCard {
   private readonly color: number
   private readonly ownedText: Phaser.GameObjects.Text
   private readonly buyButton: ShopButton
-  private readonly equipButton: ShopButton
+  private readonly equipButton?: ShopButton
 
   constructor(
     scene: Phaser.Scene,
@@ -233,71 +317,75 @@ export class ShopCard {
     x: number,
     y: number,
     handlers: ShopCardHandlers,
+    options: ShopCardOptions = {},
   ) {
     const def = CONSUMABLES[id]
+    const layout = options.compact ? COMPACT_LAYOUT : STANDARD_LAYOUT
     this.scene = scene
     this.id = id
     this.color = CONSUMABLE_COLORS[id]
 
     this.root = scene.add.container(
       x + SHOP_CARD_WIDTH / 2,
-      y + SHOP_CARD_HEIGHT / 2,
+      y + layout.height / 2,
     )
+
+    const halfW = SHOP_CARD_WIDTH / 2
+    const halfH = layout.height / 2
 
     const bg = scene.add.graphics()
     bg.fillStyle(PALETTE.bgSoft, 0.92)
-    bg.fillRoundedRect(
-      -SHOP_CARD_WIDTH / 2,
-      -SHOP_CARD_HEIGHT / 2,
-      SHOP_CARD_WIDTH,
-      SHOP_CARD_HEIGHT,
-      CARD_RADIUS,
-    )
+    bg.fillRoundedRect(-halfW, -halfH, SHOP_CARD_WIDTH, layout.height, layout.radius)
     bg.lineStyle(1.5, PALETTE.accent, 0.28)
-    bg.strokeRoundedRect(
-      -SHOP_CARD_WIDTH / 2,
-      -SHOP_CARD_HEIGHT / 2,
-      SHOP_CARD_WIDTH,
-      SHOP_CARD_HEIGHT,
-      CARD_RADIUS,
-    )
+    bg.strokeRoundedRect(-halfW, -halfH, SHOP_CARD_WIDTH, layout.height, layout.radius)
     this.root.add(bg)
 
     const tile = scene.add.graphics()
     tile.fillStyle(PALETTE.bg, 0.55)
     tile.fillRoundedRect(
-      LOCAL.iconX - ICON_SIZE / 2,
-      LOCAL.iconY - ICON_SIZE / 2,
-      ICON_SIZE,
-      ICON_SIZE,
+      layout.iconX - layout.iconSize / 2,
+      layout.iconY - layout.iconSize / 2,
+      layout.iconSize,
+      layout.iconSize,
       11,
     )
     tile.lineStyle(1, this.color, 0.3)
     tile.strokeRoundedRect(
-      LOCAL.iconX - ICON_SIZE / 2,
-      LOCAL.iconY - ICON_SIZE / 2,
-      ICON_SIZE,
-      ICON_SIZE,
+      layout.iconX - layout.iconSize / 2,
+      layout.iconY - layout.iconSize / 2,
+      layout.iconSize,
+      layout.iconSize,
       11,
     )
     this.root.add(tile)
 
-    const icon = scene.add.graphics()
-    drawConsumableIcon(
-      icon,
+    const iconPng = addConsumableIcon(
+      scene,
       id,
-      LOCAL.iconX,
-      LOCAL.iconY,
-      this.color,
-      ICON_DRAW_SIZE,
+      layout.iconX,
+      layout.iconY,
+      layout.iconSize,
     )
-    this.root.add(icon)
+    if (iconPng) {
+      this.root.add(iconPng)
+    } else {
+      const icon = scene.add.graphics()
+      drawConsumableIcon(
+        icon,
+        id,
+        layout.iconX,
+        layout.iconY,
+        this.color,
+        layout.iconDrawSize,
+      )
+      this.root.add(icon)
+    }
 
     this.root.add(
       scene.add
-        .text(LOCAL.textX, LOCAL.nameY, def.name, {
+        .text(layout.textX, layout.nameY, def.name, {
           fontFamily: FONT_SANS,
-          fontSize: '18px',
+          fontSize: layout.nameSize,
           color: CSS_PALETTE.ink,
           fontStyle: 'bold',
         })
@@ -305,52 +393,92 @@ export class ShopCard {
     )
 
     this.root.add(
-      scene.add.text(LOCAL.textX, LOCAL.descriptionY, def.description, {
+      scene.add.text(layout.textX, layout.descriptionY, def.description, {
         fontFamily: FONT_SANS,
-        fontSize: '11px',
+        fontSize: layout.descriptionSize,
         color: CSS_PALETTE.inkDim,
-        wordWrap: { width: 234 },
-        lineSpacing: 1,
+        wordWrap: { width: layout.descriptionWrap },
+        lineSpacing: 0,
       }),
     )
 
     this.root.add(
-      scene.add.text(LOCAL.textX, LOCAL.priceY, `${def.price} COINS`, {
+      scene.add.text(layout.textX, layout.priceY, `${def.price} COINS`, {
         fontFamily: FONT_MONO,
-        fontSize: '13px',
+        fontSize: layout.priceSize,
         color: CSS_PALETTE.ball,
         fontStyle: 'bold',
       }),
     )
 
     this.ownedText = scene.add
-      .text(LOCAL.ownedX, LOCAL.priceY + 2, 'OWNED 0', {
+      .text(layout.ownedX, layout.ownedY, 'OWNED 0', {
         fontFamily: FONT_MONO,
-        fontSize: '11px',
+        fontSize: layout.ownedSize,
         color: CSS_PALETTE.inkDim,
       })
       .setOrigin(1, 0)
     this.root.add(this.ownedText)
 
-    this.buyButton = new ShopButton(scene, LOCAL.buttonX, LOCAL.buyY, {
+    const halfGap = layout.buttonGap / 2
+    this.buyButton = new ShopButton(scene, layout.buttonX, -halfGap, {
       label: 'BUY',
-      width: BUTTON_WIDTH,
-      height: BUTTON_HEIGHT,
+      width: layout.buttonWidth,
+      height: layout.buttonHeight,
       variant: 'primary',
-      touchOffsetY: -BUTTON_TOUCH_OFFSET,
-      fontSize: '14px',
+      touchWidth: layout.buttonTouchWidth,
+      touchHeight: layout.buttonTouchHeight,
+      touchOffsetY: -layout.buttonTouchOffset,
+      fontSize: layout.buttonFontSize,
       onClick: () => handlers.onBuy(id),
     })
-    this.equipButton = new ShopButton(scene, LOCAL.buttonX, LOCAL.equipY, {
-      label: 'EQUIP',
-      width: BUTTON_WIDTH,
-      height: BUTTON_HEIGHT,
-      variant: 'secondary',
-      touchOffsetY: BUTTON_TOUCH_OFFSET,
-      fontSize: '14px',
-      onClick: () => handlers.onEquip(id),
-    })
-    this.root.add([this.buyButton.root, this.equipButton.root])
+    this.root.add(this.buyButton.root)
+
+    if (def.passive) {
+      // Passivos não entram no loadout: selo AUTO no lugar do botão EQUIP.
+      const badge = scene.add.graphics()
+      const badgeW = layout.buttonWidth
+      const badgeH = layout.buttonHeight
+      badge.fillStyle(PALETTE.accent, 0.14)
+      badge.fillRoundedRect(
+        layout.buttonX - badgeW / 2,
+        halfGap - badgeH / 2,
+        badgeW,
+        badgeH,
+        8,
+      )
+      badge.lineStyle(1, PALETTE.accent, 0.5)
+      badge.strokeRoundedRect(
+        layout.buttonX - badgeW / 2,
+        halfGap - badgeH / 2,
+        badgeW,
+        badgeH,
+        8,
+      )
+      const autoText = scene.add
+        .text(layout.buttonX, halfGap, 'AUTO', {
+          fontFamily: FONT_SANS,
+          fontSize: layout.buttonFontSize,
+          color: CSS_PALETTE.accent,
+          fontStyle: 'bold',
+        })
+        .setOrigin(0.5)
+        .setLetterSpacing(1)
+      this.root.add([badge, autoText])
+    } else {
+      this.equipButton = new ShopButton(scene, layout.buttonX, halfGap, {
+        label: 'EQUIP',
+        width: layout.buttonWidth,
+        height: layout.buttonHeight,
+        variant: 'secondary',
+        touchWidth: layout.buttonTouchWidth,
+        touchHeight: layout.buttonTouchHeight,
+        touchOffsetY: layout.buttonTouchOffset,
+        fontSize: layout.buttonFontSize,
+        onClick: () => handlers.onEquip(id),
+      })
+      this.root.add(this.equipButton.root)
+    }
   }
 
   /** Atualiza posse, preço e estados dos botões a partir do save atual. */
@@ -363,11 +491,13 @@ export class ShopCard {
       .setAlpha(owned > 0 ? 0.95 : 0.7)
 
     this.buyButton.set('BUY', canBuy(save, this.id), 'primary')
-    this.equipButton.set(
-      equipped ? 'UNEQUIP' : 'EQUIP',
-      equipped || canEquip(save, this.id),
-      equipped ? 'active' : 'secondary',
-    )
+    if (this.equipButton) {
+      this.equipButton.set(
+        equipped ? 'UNEQUIP' : 'EQUIP',
+        equipped || canEquip(save, this.id),
+        equipped ? 'active' : 'secondary',
+      )
+    }
   }
 
   /** Pulso curto no card, usado como feedback de compra/equipar. */

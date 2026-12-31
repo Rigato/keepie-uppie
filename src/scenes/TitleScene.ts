@@ -11,6 +11,7 @@ import { TUNING } from '../game/tuning'
 import type { PlatformService } from '../platform/types'
 import { formatMeters, type SaveV1 } from '../platform/storage'
 import { createBallView, preloadBallAssets, type BallView } from '../ui/ball'
+import { preloadConsumableIcons } from '../ui/consumable-icons'
 import { setPageAtmosphere } from '../ui/page-atmosphere'
 import { Parallax } from '../ui/parallax'
 import { preloadPropAssets } from '../ui/props'
@@ -27,6 +28,7 @@ export class BootScene extends Phaser.Scene {
   preload(): void {
     preloadBallAssets(this)
     preloadPropAssets(this)
+    preloadConsumableIcons(this)
   }
 
   create(): void {

@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import {
-  CONSUMABLE_IDS,
+  ACTIVATABLE_IDS,
+  PASSIVE_IDS,
   type ConsumableId,
 } from '../core/consumables'
 import {
@@ -14,7 +15,7 @@ import {
   unlockBall,
   unlockTrail,
 } from '../core/cosmetics'
-import { buy, canBuy, canEquip, isEquipped, toggleEquip } from '../core/shop'
+import { buy, canBuy, canEquip, equippedIds, isEquipped, toggleEquip } from '../core/shop'
 import { audio } from '../fx/audio'
 import { BUILD_LABEL } from '../game/build-info'
 import { FONT_MONO, FONT_SANS } from '../game/config'
@@ -27,18 +28,32 @@ import {
 } from '../platform/storage'
 import { drawBackdrop } from '../ui/backdrop'
 import { createBallPreview } from '../ui/ball'
-import { SHOP_CARD_WIDTH, ShopButton, ShopCard } from '../ui/shop-card'
+import {
+  SHOP_CARD_COMPACT_HEIGHT,
+  SHOP_CARD_WIDTH,
+  ShopButton,
+  ShopCard,
+} from '../ui/shop-card'
 import { LoadoutPanel } from '../ui/shop-loadout'
 import { setPageAtmosphere } from '../ui/page-atmosphere'
 import { drawTrailPreview } from '../ui/trail'
 
 const CARD_X = 40
-/** Quatro cards compactos: 118 de altura, gaps de 10. */
-const CARD_TOPS = [216, 344, 472, 600] as const
-const NOTE_Y = 732
-const LOADOUT_Y = 752
+/** Cards compactos (76 px) empilhados em duas seções: 2 passivos + 5 ativáveis. */
+const CARD_GAP = 6
+const PASSIVE_HEADER_Y = 215
+const PASSIVE_TOP = 228
+const ACTIVATABLE_HEADER_Y = 397
+const ACTIVATABLE_TOP = 409
+const NOTE_Y = 828
+const LOADOUT_Y = 840
 const BACK_Y = 976
 const BUILD_Y = 1040
+
+/** Topo (Y) do card de índice `index` em uma seção empilhada. */
+function cardTop(base: number, index: number): number {
+  return base + index * (SHOP_CARD_COMPACT_HEIGHT + CARD_GAP)
+}
 
 const S = TUNING.shop
 const BALANCE_Y = S.balanceY
@@ -215,32 +230,46 @@ export class ShopScene extends Phaser.Scene {
 
   private createBoostsTab(width: number): void {
     this.add
-      .text(width / 2, S.boostsSubtitleY, 'BUY · EQUIP UP TO 3 · TAP ITEMS IN-GAME', {
-        fontFamily: FONT_SANS,
-        fontSize: '11px',
-        color: CSS_PALETTE.inkDim,
-      })
+      .text(
+        width / 2,
+        S.boostsSubtitleY,
+        'PASSIVES APPLY AUTOMATICALLY · EQUIP UP TO 3 ACTIVATABLES',
+        {
+          fontFamily: FONT_SANS,
+          fontSize: '10px',
+          color: CSS_PALETTE.inkDim,
+        },
+      )
       .setOrigin(0.5)
-      .setLetterSpacing(2)
+      .setLetterSpacing(1)
 
     // Régua discreta separando o cabeçalho dos cards.
     const rule = this.add.graphics()
     rule.lineStyle(1, PALETTE.accent, 0.14)
     rule.lineBetween(CARD_X, S.boostsRuleY, CARD_X + SHOP_CARD_WIDTH, S.boostsRuleY)
 
-    CONSUMABLE_IDS.forEach((id, index) => {
+    const handlers = {
+      onBuy: (item: ConsumableId) => this.buyItem(item),
+      onEquip: (item: ConsumableId) => this.toggleEquipItem(item),
+    }
+
+    this.addSectionHeader(CARD_X, PASSIVE_HEADER_Y, 'PASSIVES (AUTO)')
+    PASSIVE_IDS.forEach((id, index) => {
       this.cards.set(
         id,
-        new ShopCard(
-          this,
-          id,
-          CARD_X,
-          CARD_TOPS[index],
-          {
-            onBuy: (item) => this.buyItem(item),
-            onEquip: (item) => this.toggleEquipItem(item),
-          },
-        ),
+        new ShopCard(this, id, CARD_X, cardTop(PASSIVE_TOP, index), handlers, {
+          compact: true,
+        }),
+      )
+    })
+
+    this.addSectionHeader(CARD_X, ACTIVATABLE_HEADER_Y, 'ACTIVATABLES · 3 SLOTS')
+    ACTIVATABLE_IDS.forEach((id, index) => {
+      this.cards.set(
+        id,
+        new ShopCard(this, id, CARD_X, cardTop(ACTIVATABLE_TOP, index), handlers, {
+          compact: true,
+        }),
       )
     })
 
@@ -248,17 +277,30 @@ export class ShopScene extends Phaser.Scene {
       .text(
         width / 2,
         NOTE_Y,
-        'Active items appear in-game: tap to use. Safety Net saves automatically.',
+        'Tap active items in-game to use them. Passives trigger automatically.',
         {
           fontFamily: FONT_SANS,
-          fontSize: '11px',
+          fontSize: '10px',
           color: CSS_PALETTE.inkDim,
         },
       )
       .setOrigin(0.5)
       .setAlpha(0.8)
 
-    this.loadout = new LoadoutPanel(this, CARD_X, LOADOUT_Y)
+    this.loadout = new LoadoutPanel(this, CARD_X, LOADOUT_Y, { compact: true })
+  }
+
+  /** Cabeçalho de seção da aba BOOSTS (alinhado à esquerda, sobre os cards). */
+  private addSectionHeader(x: number, y: number, label: string): void {
+    this.add
+      .text(x, y, label, {
+        fontFamily: FONT_SANS,
+        fontSize: '11px',
+        color: CSS_PALETTE.accent,
+        fontStyle: 'bold',
+      })
+      .setOrigin(0, 0.5)
+      .setLetterSpacing(1.5)
   }
 
   /** Grade 2 colunas: 7 bolas (4 linhas) ou 5 rastros (3 linhas) cabem sem scroll. */
@@ -298,7 +340,7 @@ export class ShopScene extends Phaser.Scene {
     const save = this.currentSave()
     this.syncBalance(save.totalCoins)
     for (const card of this.cards.values()) card.update(save)
-    this.loadout?.update(save.loadout)
+    this.loadout?.update(equippedIds(save))
     for (const card of this.gearCards) card.update(save)
   }
 

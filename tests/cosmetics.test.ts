@@ -167,29 +167,53 @@ describe('cosméticos: badge da loja (menor item não possuído)', () => {
     expect(60 >= (threshold ?? Infinity)).toBe(true)
   })
 
-  it('com todos os consumíveis possuídos, cai para o cosmético mais barato (chalk 150)', () => {
-    const inventory = { net: 1, magnet: 1, chutao: 1, streak: 1 }
+  it('com todos os 7 consumíveis possuídos, cai para o cosmético mais barato (chalk 150)', () => {
+    const inventory = {
+      ...emptyInventory(),
+      net: 1,
+      magnet: 1,
+      chutao: 1,
+      streak: 1,
+      fever: 1,
+      slow_fall: 1,
+      coin_doubler: 1,
+    }
+    expect(Object.keys(inventory)).toHaveLength(7)
     expect(cheapestUnownedPrice({ inventory, unlockedBalls: ['classic'], unlockedTrails: ['classic'] })).toBe(150)
     // Mesmo valor com loadout cheio/parcial: posse é pelo inventário.
     expect(
       cheapestUnownedPrice({
         inventory,
-        loadout: ['net', 'magnet', 'chutao'],
+        loadout: ['magnet', 'chutao', 'streak'],
         unlockedBalls: ['classic'],
         unlockedTrails: ['classic'],
       }),
     ).toBe(150)
   })
 
-  it('considera consumível não possuído mais caro que cosmético em falta', () => {
-    const inventory = { net: 0, magnet: 0, chutao: 0, streak: 1 }
-    expect(cheapestUnownedPrice({ inventory })).toBe(CONSUMABLES.magnet.price)
+  it('entre os novos consumíveis, slow_fall (70) é o mais barato não possuído acima do streak (60)', () => {
+    const inventory = { ...emptyInventory(), streak: 1 }
+    // Só o streak está possuído; sobram slow_fall 70, magnet 75, chutao 100...
+    expect(cheapestUnownedPrice({ inventory })).toBe(CONSUMABLES.slow_fall.price)
+    expect(CONSUMABLES.slow_fall.price).toBe(70)
+    // Se só o fever (140) falta com todos os outros possuídos, ele vence chalk 150.
+    const missingFever = { ...emptyInventory(), net: 1, magnet: 1, chutao: 1, streak: 1, slow_fall: 1, coin_doubler: 1, fever: 0 }
+    expect(cheapestUnownedPrice({ inventory: missingFever })).toBe(CONSUMABLES.fever.price)
   })
 
   it('retorna null quando tudo já foi possuído', () => {
     expect(
       cheapestUnownedPrice({
-        inventory: { net: 1, magnet: 1, chutao: 1, streak: 1 },
+        inventory: {
+          ...emptyInventory(),
+          net: 1,
+          magnet: 1,
+          chutao: 1,
+          streak: 1,
+          fever: 1,
+          slow_fall: 1,
+          coin_doubler: 1,
+        },
         unlockedBalls: BALLS.map((ball) => ball.id),
         unlockedTrails: TRAILS.map((trail) => trail.id),
       }),
@@ -204,11 +228,14 @@ describe('cosméticos: badge da loja (menor item não possuído)', () => {
           magnet: -2,
           chutao: 0,
           streak: 1,
+          fever: Number.POSITIVE_INFINITY,
+          slow_fall: 0,
+          coin_doubler: 0,
         },
         unlockedBalls: ['classic', 'street_beat', 'golden_sunset'],
         unlockedTrails: ['classic', 'chalk', 'sparks'],
       }),
-    ).toBe(CONSUMABLES.magnet.price)
+    ).toBe(CONSUMABLES.slow_fall.price)
   })
 
   it('todos os consumíveis com posse e só street_beat faltando → 200', () => {

@@ -2,7 +2,11 @@ import type Phaser from 'phaser'
 import { ACTIVATABLE_IDS, type ActivatableId } from '../core/consumables'
 import { FONT_SANS } from '../game/config'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
-import { CONSUMABLE_COLORS, drawConsumableIcon } from './consumable-icons'
+import {
+  CONSUMABLE_COLORS,
+  addConsumableIcon,
+  drawConsumableIcon,
+} from './consumable-icons'
 
 /**
  * Layout da barra em unidades de tela. A barra fica presa à câmera no canto
@@ -18,6 +22,8 @@ const LAYOUT = {
   firstCenterX: 72,
   centerY: 1002,
   iconSize: 64,
+  /** Tamanho de exibição do PNG (128×128) dentro do slot de 72. */
+  iconPngSize: 60,
   /** O desenho do ícone sobe um pouco para o rótulo caber dentro do slot. */
   iconY: -9,
   labelY: 26,
@@ -34,6 +40,8 @@ const SHORT_LABEL: Record<ActivatableId, string> = {
   magnet: 'MAGNET',
   chutao: 'KICK',
   streak: 'STREAK',
+  fever: 'FEVER',
+  slow_fall: 'SLOW',
 }
 
 interface SlotView {
@@ -140,30 +148,48 @@ export class ConsumableBar {
       .setVisible(false)
 
     const ring = this.scene.add.graphics()
-    ring.lineStyle(6, color, 0.22)
+    ring.lineStyle(7, color, 0.32)
     ring.strokeRoundedRect(-ringHalf, -ringHalf, LAYOUT.ringSize, LAYOUT.ringSize, LAYOUT.ringRadius)
-    ring.lineStyle(2.5, color, 1)
+    ring.lineStyle(2.5, PALETTE.cream, 0.95)
     ring.strokeRoundedRect(-ringHalf, -ringHalf, LAYOUT.ringSize, LAYOUT.ringSize, LAYOUT.ringRadius)
     ring.setVisible(false)
 
+    // Fundo escuro semi-opaco + borda colorida: legível em qualquer capítulo.
     const card = this.scene.add.graphics()
-    card.fillStyle(PALETTE.bgSoft, 0.94)
+    card.fillStyle(PALETTE.inkNavy, 0.86)
     card.fillRoundedRect(-half, -half, LAYOUT.slotSize, LAYOUT.slotSize, LAYOUT.slotRadius)
-    card.lineStyle(2, color, 0.7)
+    card.lineStyle(2.5, color, 0.9)
     card.strokeRoundedRect(-half, -half, LAYOUT.slotSize, LAYOUT.slotSize, LAYOUT.slotRadius)
+    card.lineStyle(1, PALETTE.cream, 0.14)
+    card.strokeRoundedRect(
+      -half + 3,
+      -half + 3,
+      LAYOUT.slotSize - 6,
+      LAYOUT.slotSize - 6,
+      LAYOUT.slotRadius - 3,
+    )
 
-    const icon = this.scene.add.graphics()
-    drawConsumableIcon(icon, id, 0, LAYOUT.iconY, color, LAYOUT.iconSize)
+    // PNG quando carregado; fallback vetorial automático caso contrário.
+    const iconPng = addConsumableIcon(this.scene, id, 0, LAYOUT.iconY, LAYOUT.iconPngSize)
+    let icon: Phaser.GameObjects.Image | Phaser.GameObjects.Graphics
+    if (iconPng) {
+      icon = iconPng
+    } else {
+      const fallback = this.scene.add.graphics()
+      drawConsumableIcon(fallback, id, 0, LAYOUT.iconY, color, LAYOUT.iconSize)
+      icon = fallback
+    }
 
     const label = this.scene.add
       .text(0, LAYOUT.labelY, SHORT_LABEL[id], {
         fontFamily: FONT_SANS,
         fontSize: `${LAYOUT.labelSize}px`,
-        color: CSS_PALETTE.inkDim,
+        color: CSS_PALETTE.cream,
         fontStyle: 'bold',
       })
       .setOrigin(0.5)
       .setLetterSpacing(0.5)
+      .setShadow(0, 1, '#0a1024', 2, true, true)
 
     container.add([ring, card, icon, label])
 

@@ -112,27 +112,43 @@ describe('skyline integrado', () => {
     expect(skylineVerticalOffset(Number.NEGATIVE_INFINITY)).toBe(0)
   })
 
-  it('calibração: 1 em 0/300/350 m, fade em ~415–535 m e 0 em ~550 m', () => {
+  it('taxa W7: offset cresce como meters × 20 × SKYLINE_SCROLL_RATE', () => {
+    expect(SKYLINE_SCROLL_RATE).toBeCloseTo(0.0167, 6)
+    for (const meters of [0, 40, 300, 800, 1100, 1500, 1600]) {
+      expect(skylineVerticalOffset(camAtMeters(meters))).toBeCloseTo(
+        meters * TUNING.physics.pxPerMeter * SKYLINE_SCROLL_RATE,
+        8,
+      )
+    }
+  })
+
+  it('calibração W7: 1 em 40/1100 m, fade ~1420–1600 m e 0 em 1750 m', () => {
     expect(skylineVisibility(0)).toBe(1)
-    expect(skylineVisibility(120)).toBe(1)
+    // 40 m: ainda em C1 STREET, alpha cheio.
+    expect(skylineVisibility(camAtMeters(40))).toBe(1)
+    // 1100 m: C2 ROOFS com alpha cheio (~167 u superiores visíveis).
+    expect(skylineVerticalOffset(camAtMeters(1100))).toBeCloseTo(
+      1100 * TUNING.physics.pxPerMeter * SKYLINE_SCROLL_RATE,
+      8,
+    )
+    expect(skylineVisibility(camAtMeters(1100))).toBe(1)
 
-    // 300 m: offset 300 u → ~235 u superiores visíveis, alpha cheio.
-    expect(skylineVerticalOffset(camAtMeters(300))).toBeCloseTo(300, 8)
-    expect(skylineVisibility(camAtMeters(300))).toBe(1)
-    // 350 m: offset 350 u → ~185 u superiores (telhados/caixas de C2), alpha cheio.
-    expect(skylineVerticalOffset(camAtMeters(350))).toBeCloseTo(350, 8)
-    expect(skylineVisibility(camAtMeters(350))).toBe(1)
-
-    // Fade nos últimos 120 u de offset (~415–535 m).
-    const at470 = skylineVisibility(camAtMeters(470))
-    expect(at470).toBeGreaterThan(0)
-    expect(at470).toBeLessThan(1)
-    expect(skylineVisibility(camAtMeters(550))).toBe(0)
+    // Início do fade (~1420 m): ainda cheio um pouco antes.
+    expect(skylineVisibility(camAtMeters(1400))).toBe(1)
+    // Fade intermediário dentro de C2, rumo a C3 SKY.
+    const at1500 = skylineVisibility(camAtMeters(1500))
+    expect(at1500).toBeGreaterThan(0)
+    expect(at1500).toBeLessThan(1)
+    // Sai da tela por volta de ~1600 m (fronteira C2 → C3).
+    expect(skylineVerticalOffset(camAtMeters(1600))).toBeLessThan(SKYLINE_LEFT_HEIGHT)
+    expect(skylineVisibility(camAtMeters(1650))).toBe(0)
+    // Em 1750 m (já em C3 SKY) certamente 0.
+    expect(skylineVisibility(camAtMeters(1750))).toBe(0)
     expect(skylineVisibility(Number.NaN)).toBe(1)
 
     // Monotônica: quanto mais alto (cameraY menor), menor a visibilidade.
     let previous = 1
-    for (let meters = 0; meters <= 600; meters += 25) {
+    for (let meters = 0; meters <= 1800; meters += 25) {
       const visibility = skylineVisibility(camAtMeters(meters))
       expect(visibility).toBeLessThanOrEqual(previous + 1e-12)
       expect(visibility).toBeGreaterThanOrEqual(0)
@@ -191,26 +207,27 @@ describe('props da paralaxe', () => {
     }
   })
 
-  it('acompanha o skyline em C1/C2 e some suavemente até ~550 m', () => {
+  it('acompanha o skyline em C1/C2 e some suavemente até ~1600 m', () => {
     const floats = PARALLAX_PROPS.filter(
       (item): item is FloatingPropSpec => item.mode === 'float',
     )
     for (const spec of floats) {
       const atStart = propPoseAt(spec, 0, 800)
-      const at300 = propPoseAt(spec, camAtMeters(300), 800)
-      const at350 = propPoseAt(spec, camAtMeters(350), 800)
-      const at470 = propPoseAt(spec, camAtMeters(470), 800)
-      const at550 = propPoseAt(spec, camAtMeters(550), 800)
+      const at40 = propPoseAt(spec, camAtMeters(40), 800)
+      const at1100 = propPoseAt(spec, camAtMeters(1100), 800)
+      const at1500 = propPoseAt(spec, camAtMeters(1500), 800)
+      const at1750 = propPoseAt(spec, camAtMeters(1750), 800)
 
-      expect(at300.y - atStart.y).toBeCloseTo(skylineVerticalOffset(camAtMeters(300)), 8)
-      expect(at350.y - atStart.y).toBeCloseTo(skylineVerticalOffset(camAtMeters(350)), 8)
-      // 300 m e 350 m ainda com alpha cheio (C2 ROOFS visível).
-      expect(at300.alpha).toBeCloseTo(atStart.alpha, 8)
-      expect(at350.alpha).toBeCloseTo(atStart.alpha, 8)
-      // Fade nos últimos 120 u (~415–535 m).
-      expect(at470.alpha).toBeGreaterThan(0)
-      expect(at470.alpha).toBeLessThan(atStart.alpha)
-      expect(at550.alpha).toBe(0)
+      expect(at40.y - atStart.y).toBeCloseTo(skylineVerticalOffset(camAtMeters(40)), 8)
+      expect(at1100.y - atStart.y).toBeCloseTo(skylineVerticalOffset(camAtMeters(1100)), 8)
+      // 40 m e 1100 m (C2 ROOFS) ainda com alpha cheio.
+      expect(at40.alpha).toBeCloseTo(atStart.alpha, 8)
+      expect(at1100.alpha).toBeCloseTo(atStart.alpha, 8)
+      // Fade suave rumo ao C3 SKY (~1420–1600 m).
+      expect(at1500.alpha).toBeGreaterThan(0)
+      expect(at1500.alpha).toBeLessThan(atStart.alpha)
+      // Em 1750 m (já em C3 SKY) a pipa sumiu.
+      expect(at1750.alpha).toBe(0)
     }
   })
 
@@ -289,23 +306,23 @@ describe('linha curva das pipas', () => {
     }
   })
 
-  it('acompanha o fade do skyline: cheia em 300/350 m, suave em ~470 m e some em ~550 m', () => {
+  it('acompanha o fade do skyline: cheia em 1100 m, suave em ~1500 m e some em 1750 m', () => {
     for (const spec of kites) {
-      const pose350 = propPoseAt(spec, camAtMeters(350), 0)
-      const curve350 = kiteLineCurve(spec, pose350, camAtMeters(350))
-      expect(curve350).not.toBeNull()
-      if (curve350) expect(curve350.alpha).toBeCloseTo(KITE_LINE_ALPHA, 8)
+      const pose1100 = propPoseAt(spec, camAtMeters(1100), 0)
+      const curve1100 = kiteLineCurve(spec, pose1100, camAtMeters(1100))
+      expect(curve1100).not.toBeNull()
+      if (curve1100) expect(curve1100.alpha).toBeCloseTo(KITE_LINE_ALPHA, 8)
 
-      const pose470 = propPoseAt(spec, camAtMeters(470), 0)
-      const curve470 = kiteLineCurve(spec, pose470, camAtMeters(470))
-      expect(curve470).not.toBeNull()
-      if (curve470) {
-        expect(curve470.alpha).toBeLessThan(KITE_LINE_ALPHA)
-        expect(curve470.alpha).toBeGreaterThan(0)
+      const pose1500 = propPoseAt(spec, camAtMeters(1500), 0)
+      const curve1500 = kiteLineCurve(spec, pose1500, camAtMeters(1500))
+      expect(curve1500).not.toBeNull()
+      if (curve1500) {
+        expect(curve1500.alpha).toBeLessThan(KITE_LINE_ALPHA)
+        expect(curve1500.alpha).toBeGreaterThan(0)
       }
 
-      const at550 = propPoseAt(spec, camAtMeters(550), 0)
-      expect(kiteLineCurve(spec, at550, camAtMeters(550))).toBeNull()
+      const at1750 = propPoseAt(spec, camAtMeters(1750), 0)
+      expect(kiteLineCurve(spec, at1750, camAtMeters(1750))).toBeNull()
     }
   })
 })
@@ -349,7 +366,7 @@ describe('tema do capítulo para a paralaxe', () => {
     expect(blendThemes(street, roofs, 0.5).chapterId).toBe(2)
     expect(blendThemes(street, roofs, 1).chapterId).toBe(2)
     expect(themeAt(140).chapterId).toBe(1)
-    expect(themeAt(750).chapterId).toBe(3)
-    expect(themeAt(2200).chapterId).toBe(6)
+    expect(themeAt(2000).chapterId).toBe(3)
+    expect(themeAt(5500).chapterId).toBe(6)
   })
 })

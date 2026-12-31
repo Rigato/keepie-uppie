@@ -34,30 +34,31 @@ export type MissionMetric =
 
 const MISSION_DEFS = [
   // [TESTE] Missões de altitude medem o GANHO na run (`meters - startOffset`),
-  // não a altitude absoluta — ver `metersGained`. Recalibrar distâncias se
-  // parecerem fáceis no playtest depois dos checkpoints C1–C3.
-  {
-    id: 'reach_200m',
-    title: 'Reach 200 m in one run',
-    mode: 'run',
-    metric: 'meters',
-    target: 200,
-    reward: 30,
-  },
+  // não a altitude absoluta — ver `metersGained`. W7 / B7.1: recalibradas para
+  // a nova escala de capítulos/checkpoints (400/1000/2000 m), mantendo o mesmo
+  // raciocínio de recompensa (30/50/80) das antigas 200/400/750 m.
   {
     id: 'reach_400m',
     title: 'Reach 400 m in one run',
     mode: 'run',
     metric: 'meters',
     target: 400,
+    reward: 30,
+  },
+  {
+    id: 'reach_1000m',
+    title: 'Reach 1000 m in one run',
+    mode: 'run',
+    metric: 'meters',
+    target: 1000,
     reward: 50,
   },
   {
-    id: 'reach_750m',
-    title: 'Reach 750 m in one run',
+    id: 'reach_2000m',
+    title: 'Reach 2000 m in one run',
     mode: 'run',
     metric: 'meters',
-    target: 750,
+    target: 2000,
     reward: 80,
   },
   {

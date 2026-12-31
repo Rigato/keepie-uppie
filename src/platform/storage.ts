@@ -2,7 +2,7 @@ import {
   CONSUMABLE_IDS,
   LOADOUT_SIZE,
   emptyInventory,
-  isConsumableId,
+  isActivatable,
   type ConsumableId,
 } from '../core/consumables'
 import type { Medal } from '../core/chapters'
@@ -96,8 +96,10 @@ function sanitizeInventory(raw: unknown): Record<ConsumableId, number> {
 }
 
 /**
- * Loadout válido: só ids conhecidos, sem repetição, com posse e no máximo 3.
- * Entradas inválidas de um save antigo/corrompido são descartadas em silêncio.
+ * Loadout válido: só ids ATIVÁVEIS (W7 / B7.2), sem repetição, com posse e no
+ * máximo 3. Passivos ('net', 'coin_doubler') nunca entram no loadout: um save
+ * antigo com `'net'` no loadout perde só essa entrada, preservando
+ * `inventory.net`. Entradas inválidas/corrompidas são descartadas em silêncio.
  */
 function sanitizeLoadout(
   raw: unknown,
@@ -106,10 +108,12 @@ function sanitizeLoadout(
   if (!Array.isArray(raw)) return []
   const loadout: ConsumableId[] = []
   for (const value of raw) {
-    if (!isConsumableId(value)) continue
-    if (loadout.includes(value)) continue
-    if (inventory[value] <= 0) continue
-    loadout.push(value)
+    if (typeof value !== 'string') continue
+    const id = value as ConsumableId
+    if (!isActivatable(id)) continue
+    if (loadout.includes(id)) continue
+    if (inventory[id] <= 0) continue
+    loadout.push(id)
     if (loadout.length >= LOADOUT_SIZE) break
   }
   return loadout

@@ -1,5 +1,10 @@
 import type Phaser from 'phaser'
-import type { ConsumableId } from '../core/consumables'
+import {
+  CONSUMABLE_IDS,
+  consumableIconAssetPath,
+  consumableIconTextureKey,
+  type ConsumableId,
+} from '../core/consumables'
 import { PALETTE } from '../game/palette'
 
 /** Cor de identidade de cada consumível (ícone, card e slot do loadout). */
@@ -8,6 +13,39 @@ export const CONSUMABLE_COLORS: Record<ConsumableId, number> = {
   magnet: PALETTE.magnet,
   chutao: PALETTE.aimed,
   streak: PALETTE.fever,
+  fever: PALETTE.coral,
+  slow_fall: PALETTE.shield,
+  coin_doubler: PALETTE.gold,
+}
+
+/**
+ * Pré-carrega os PNGs dos ícones de consumível (`./assets/icons/<id>.png`,
+ * caminhos estritamente relativos). Chamado no `preload` do BootScene; uma
+ * falha de imagem não interrompe o boot — os ícones caem no fallback vetorial.
+ */
+export function preloadConsumableIcons(scene: Phaser.Scene): void {
+  for (const id of CONSUMABLE_IDS) {
+    const key = consumableIconTextureKey(id)
+    if (scene.textures.exists(key)) continue
+    scene.load.image(key, consumableIconAssetPath(id))
+  }
+}
+
+/**
+ * Cria a imagem do ícone PNG do consumível centrada em (x, y), com tamanho
+ * `size × size`. Retorna `null` quando a textura não foi carregada — o
+ * chamador decide desenhar o fallback procedural (`drawConsumableIcon`).
+ */
+export function addConsumableIcon(
+  scene: Phaser.Scene,
+  id: ConsumableId,
+  x: number,
+  y: number,
+  size: number,
+): Phaser.GameObjects.Image | null {
+  const key = consumableIconTextureKey(id)
+  if (!scene.textures.exists(key)) return null
+  return scene.add.image(x, y, key).setOrigin(0.5).setDisplaySize(size, size)
 }
 
 /**
@@ -75,6 +113,63 @@ export function drawConsumableIcon(
     return
   }
 
+  if (id === 'fever') {
+    // Chama estilizada: contorno escuro, corpo colorido e núcleo claro.
+    const outer = flamePoints(cx, cy, s, 1, 0)
+    g.fillStyle(color, 0.96)
+    g.lineStyle(line(3), ink, 1)
+    g.fillPoints(outer, true)
+    g.strokePoints(outer, true)
+    const inner = flamePoints(cx, cy, s, 0.5, 6)
+    g.fillStyle(PALETTE.ballBase, 0.95)
+    g.fillPoints(inner, true)
+    return
+  }
+
+  if (id === 'slow_fall') {
+    // Paraquedas: cúpula colorida, cordas e uma bolinha pendurada.
+    const r = 17 * s
+    const domeY = cy - 5 * s
+    const payloadY = cy + 14 * s
+    g.lineStyle(line(3), ink, 1)
+    g.fillStyle(color, 0.95)
+    g.beginPath()
+    g.arc(cx, domeY, r, Math.PI, 0, false)
+    g.closePath()
+    g.fillPath()
+    g.strokePath()
+    g.lineStyle(line(2), ink, 0.85)
+    g.lineBetween(cx - r * 0.9, domeY, cx, payloadY - 5 * s)
+    g.lineBetween(cx + r * 0.9, domeY, cx, payloadY - 5 * s)
+    g.lineBetween(cx, domeY, cx, payloadY - 5 * s)
+    g.fillStyle(PALETTE.ballBase, 1)
+    g.lineStyle(line(2.5), ink, 1)
+    g.fillCircle(cx, payloadY, 5 * s)
+    g.strokeCircle(cx, payloadY, 5 * s)
+    g.fillStyle(ink, 1)
+    g.fillCircle(cx, payloadY, 1.6 * s)
+    return
+  }
+
+  if (id === 'coin_doubler') {
+    // Duas moedas sobrepostas: o dobro de moedas.
+    const r = 13 * s
+    const backX = cx + 7 * s
+    const backY = cy - 7 * s
+    const frontX = cx - 4 * s
+    const frontY = cy + 4 * s
+    g.lineStyle(line(3), ink, 1)
+    g.fillStyle(color, 0.55)
+    g.fillCircle(backX, backY, r)
+    g.strokeCircle(backX, backY, r)
+    g.fillStyle(color, 1)
+    g.fillCircle(frontX, frontY, r)
+    g.strokeCircle(frontX, frontY, r)
+    g.lineStyle(line(2), PALETTE.ballShade, 0.9)
+    g.strokeCircle(frontX, frontY, r * 0.6)
+    return
+  }
+
   // Streak Saver: escudo colorido com um check de "salvo".
   const w = 30 * s
   const h = 34 * s
@@ -89,6 +184,29 @@ export function drawConsumableIcon(
   g.lineTo(cx - 2 * s, cy + 8 * s)
   g.lineTo(cx + 11 * s, cy - 8 * s)
   g.strokePath()
+}
+
+/** Polígono de chama em espaço 64×64 escalado por `k` e deslocado em Y. */
+function flamePoints(
+  cx: number,
+  cy: number,
+  s: number,
+  k: number,
+  dy: number,
+): { x: number; y: number }[] {
+  const base: [number, number][] = [
+    [0, -22],
+    [8, -11],
+    [14, 0],
+    [11, 12],
+    [4, 19],
+    [-4, 19],
+    [-11, 12],
+    [-14, 0],
+    [-8, -11],
+    [-4, -16],
+  ]
+  return base.map(([px, py]) => ({ x: cx + px * s * k, y: cy + (py * k + dy) * s }))
 }
 
 /** Caminho de escudo (ponta para baixo), centrado em (cx, cy). */

@@ -17,12 +17,14 @@ export const TUNING = {
    * Nomes e números são `[TESTE]`.
    */
   chapters: [
-    { id: 1, name: 'STREET', start: 0, goal: 250, obstacleStep: 80, interactiveStep: 70, coinGoal: 15, perfectGoal: 3 },
-    { id: 2, name: 'ROOFS', start: 250, goal: 500, obstacleStep: 72, interactiveStep: 62, coinGoal: 40, perfectGoal: 6 },
-    { id: 3, name: 'SKY', start: 500, goal: 1000, obstacleStep: 62, interactiveStep: 54, coinGoal: 80, perfectGoal: 10 },
-    { id: 4, name: 'STRATOSPHERE', start: 1000, goal: 1500, obstacleStep: 48, interactiveStep: 44, coinGoal: 120, perfectGoal: 15 },
-    { id: 5, name: 'SPACE', start: 1500, goal: 2000, obstacleStep: 35, interactiveStep: 36, coinGoal: 200, perfectGoal: 20 },
-    { id: 6, name: 'LEGEND', start: 2000, goal: Number.POSITIVE_INFINITY, obstacleStep: 35, interactiveStep: 34, coinGoal: 0, perfectGoal: 0 },
+    // W7 / B7.1: novos marcos aprovados (800/1600/2400/3500/5000).
+    // coinGoal/perfectGoal recalibrados proporcionalmente à nova escala. [TESTE]
+    { id: 1, name: 'STREET', start: 0, goal: 800, obstacleStep: 80, interactiveStep: 70, coinGoal: 35, perfectGoal: 5 },
+    { id: 2, name: 'ROOFS', start: 800, goal: 1600, obstacleStep: 72, interactiveStep: 62, coinGoal: 70, perfectGoal: 10 },
+    { id: 3, name: 'SKY', start: 1600, goal: 2400, obstacleStep: 62, interactiveStep: 54, coinGoal: 100, perfectGoal: 15 },
+    { id: 4, name: 'STRATOSPHERE', start: 2400, goal: 3500, obstacleStep: 48, interactiveStep: 44, coinGoal: 140, perfectGoal: 22 },
+    { id: 5, name: 'SPACE', start: 3500, goal: 5000, obstacleStep: 35, interactiveStep: 36, coinGoal: 200, perfectGoal: 30 },
+    { id: 6, name: 'LEGEND', start: 5000, goal: Number.POSITIVE_INFINITY, obstacleStep: 35, interactiveStep: 34, coinGoal: 0, perfectGoal: 0 },
   ],
 
   /** Transição visual entre capítulos: meia-largura da mistura, em metros. */
@@ -87,11 +89,11 @@ export const TUNING = {
 
   difficulty: {
     /**
-     * Dificuldade por ritmo: a cada 500 m de altitude de pico, o teto de queda
-     * sobe um degrau de 75 u/s. A 0.2.0 começa nos 900 aprovados e chega a
-     * 1200 no topo da curva. [TESTE]
+     * Dificuldade por ritmo: a cada 800 m de altitude de pico (W7 / B7.1,
+     * antes 500), o teto de queda sobe um degrau de 75 u/s. Começa nos 900
+     * aprovados e chega a 1200 no topo da curva (a partir de 3200 m). [TESTE]
      */
-    stageMeters: 500,
+    stageMeters: 800,
     fallSpeedStep: 75,
     /**
      * Limite do teto de queda. Com 1200 u/s a janela de toque ainda fica em
@@ -410,9 +412,9 @@ export const TUNING = {
     firstAtMeters: 18,
     /**
      * O passo dos interativos não vive mais aqui: vem de
-     * `interactiveStepAt(meters)` em `src/core/chapters.ts`, derivado dos
-     * `interactiveStep` dos capítulos (70 m em 0 → 54 em 500 → 44 em 1000 →
-     * 36 em 1500 → 34 no Lenda, sem degrau). [TESTE]
+   * `interactiveStepAt(meters)` em `src/core/chapters.ts`, derivado dos
+   * `interactiveStep` dos capítulos (70 m em 0 → 62 em 800 → 54 em 1600 →
+   * 44 em 2400 → 36 em 3500 → 34 no Lenda, sem degrau). [TESTE]
      *
      * Interativos nascem acima do topo da câmera.
      */
@@ -515,6 +517,25 @@ export const TUNING = {
      * fundo (2600) e abaixo da mola (2850); o Perfect soma +60. [TESTE]
      */
     chutaoSpeed: 3025,
+    /**
+     * Duração do Slow Fall (consumível ativável da barra): aplica
+     * `powerup.featherFallScale` (0.7×) ao teto de queda. [TESTE]
+     */
+    slowFallDurationMs: 15000,
+    /**
+     * Multiplicador do Coin Doubler (passivo): dobra todas as moedas
+     * coletadas até o próximo checkpoint. Stacka com `streak.coinMultiplier`
+     * (Fever) de forma multiplicativa. [TESTE]
+     */
+    coinDoublerMultiplier: 2,
+  },
+
+  /**
+   * Checkpoints da run (W7 / B7.3): a cada `intervalMeters` em run normal abre
+   * o Pit-Stop Shop com preços inflacionados. Desabilitado no DAILY. [TESTE]
+   */
+  checkpoint: {
+    intervalMeters: 1000,
   },
 
   goal: {

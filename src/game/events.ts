@@ -1,3 +1,4 @@
+import type { ActivatableId } from '../core/consumables'
 import type { EntityKind } from './contracts'
 
 /**
@@ -20,7 +21,7 @@ export type GameEventMap = {
   ring: { x: number; y: number }
   spring: { x: number; y: number }
   pickup: { x: number; y: number; kind: 'magnet' | 'aimed' | 'shield' | 'sweet' | 'feather' }
-  consumable: { id: 'magnet' | 'chutao' | 'streak' }
+  consumable: { id: ActivatableId }
   goal: { x: number; y: number; coins: number }
   powerupStart: { kind: 'magnet' | 'aimed' | 'shield' | 'sweet'; durationMs: number }
   powerupEnd: { kind: 'magnet' | 'aimed' | 'shield' | 'sweet' }

@@ -156,30 +156,34 @@ describe('themeAt', () => {
   })
 
   it('pré-fronteira mistura o capítulo atual com o próximo', () => {
-    expect(chapterBlendAt(245).t).toBeGreaterThan(0)
-    expect(chapterBlendAt(245).t).toBeLessThan(0.5)
-    checkBlend(245, 1, 2)
-    expect(themeAt(245)).not.toBe(street)
-    expect(themeAt(245)).not.toBe(roofs)
+    expect(chapterBlendAt(795).t).toBeGreaterThan(0)
+    expect(chapterBlendAt(795).t).toBeLessThan(0.5)
+    checkBlend(795, 1, 2)
+    expect(themeAt(795)).not.toBe(street)
+    expect(themeAt(795)).not.toBe(roofs)
 
-    expect(chapterBlendAt(495).t).toBeGreaterThan(0)
-    expect(chapterBlendAt(495).t).toBeLessThan(0.5)
-    checkBlend(495, 2, 3)
+    expect(chapterBlendAt(1595).t).toBeGreaterThan(0)
+    expect(chapterBlendAt(1595).t).toBeLessThan(0.5)
+    checkBlend(1595, 2, 3)
   })
 
   it('na fronteira os dois lados da mistura coincidem em t=0.5', () => {
-    expect(chapterBlendAt(250).t).toBe(0.5)
-    expect(chapterBlendAt(500).t).toBe(0.5)
-    expect(chapterBlendAt(2000).t).toBe(0.5)
-    checkBlend(250, 1, 2)
-    checkBlend(500, 2, 3)
-    checkBlend(2000, 5, 6)
+    expect(chapterBlendAt(800).t).toBe(0.5)
+    expect(chapterBlendAt(1600).t).toBe(0.5)
+    expect(chapterBlendAt(2400).t).toBe(0.5)
+    expect(chapterBlendAt(3500).t).toBe(0.5)
+    expect(chapterBlendAt(5000).t).toBe(0.5)
+    checkBlend(800, 1, 2)
+    checkBlend(1600, 2, 3)
+    checkBlend(2400, 3, 4, false)
+    checkBlend(3500, 4, 5)
+    checkBlend(5000, 5, 6)
   })
 
   it('transição para o Lenda funciona e nunca lança', () => {
-    expect(chapterBlendAt(1990).t).toBeGreaterThan(0)
-    checkBlend(1990, 5, 6)
-    for (const value of [0, 245, 250, 495, 500, 1990, 2000, 5000, NaN, Infinity, -Infinity]) {
+    expect(chapterBlendAt(4990).t).toBeGreaterThan(0)
+    checkBlend(4990, 5, 6)
+    for (const value of [0, 795, 800, 1595, 1600, 4990, 5000, 9000, NaN, Infinity, -Infinity]) {
       expect(() => themeAt(value)).not.toThrow()
     }
   })
@@ -187,11 +191,11 @@ describe('themeAt', () => {
   it('themeAt nos capítulos C1–C6 devolve o tema do capítulo', () => {
     const samples: Array<[number, number]> = [
       [140, 1],
-      [375, 2],
-      [750, 3],
-      [1250, 4],
-      [1750, 5],
-      [2200, 6],
+      [1200, 2],
+      [2000, 3],
+      [3000, 4],
+      [4200, 5],
+      [5500, 6],
     ]
     for (const [meters, id] of samples) {
       expect(themeAt(meters)).toBe(CHAPTER_THEMES[id])
@@ -199,11 +203,11 @@ describe('themeAt', () => {
   })
 
   it('fronteiras de C4–C6 interpolam os campos de UI em 60 m; C3↔C4 mantém só o scrim suave', () => {
-    checkBlend(1500, 4, 5)
-    checkBlend(2000, 5, 6)
+    checkBlend(3500, 4, 5)
+    checkBlend(5000, 5, 6)
     // No cruzamento claro↔escuro os campos não-UI e o scrim seguem interpolados.
-    checkBlend(1000, 3, 4, false)
-    const mid = themeAt(1000)
+    checkBlend(2400, 3, 4, false)
+    const mid = themeAt(2400)
     const mixed = blendThemes(CHAPTER_THEMES[3], CHAPTER_THEMES[4], 0.5)
     expect(mid.scrimColor).toBe(mixed.scrimColor)
     expect(mid.scrimColor).not.toBe(CHAPTER_THEMES[3].scrimColor)
@@ -251,7 +255,7 @@ describe('contraste dos temas de UI', () => {
   })
 
   it('C3↔C4: a UI escolhe uma paleta legível (não o cinza interpolado) e o scrim segue suave', () => {
-    const mid = themeAt(1000)
+    const mid = themeAt(2400)
     const mixed = blendThemes(CHAPTER_THEMES[3], CHAPTER_THEMES[4], 0.5)
     expect(mid.scrimColor).toBe(mixed.scrimColor)
     // hudInk nunca é o cinza do meio (contraste ~1:1 no blend linear).
@@ -264,11 +268,11 @@ describe('contraste dos temas de UI', () => {
   })
 
   const blends: ReadonlyArray<readonly [string, number, number]> = [
-    ['C1↔C2', 190, 310],
-    ['C2↔C3', 440, 560],
-    ['C3↔C4', 940, 1060],
-    ['C4↔C5', 1440, 1560],
-    ['C5↔C6', 1940, 2060],
+    ['C1↔C2', 740, 860],
+    ['C2↔C3', 1540, 1660],
+    ['C3↔C4', 2340, 2460],
+    ['C4↔C5', 3440, 3560],
+    ['C5↔C6', 4940, 5060],
   ]
 
   it.each(blends)(

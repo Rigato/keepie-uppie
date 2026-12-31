@@ -273,22 +273,24 @@ describe('InteractiveSpawner', () => {
 
   it('passo dos interativos segue a curva unificada de interactiveStepAt', () => {
     expect(interactiveStepAt(0)).toBeCloseTo(70, 5)
-    expect(interactiveStepAt(100)).toBeCloseTo(67.184, 3)
-    expect(interactiveStepAt(250)).toBeCloseTo(62, 5)
-    expect(interactiveStepAt(300)).toBeCloseTo(61.168, 3)
-    expect(interactiveStepAt(500)).toBeCloseTo(54, 5)
-    expect(interactiveStepAt(1000)).toBeCloseTo(44, 5)
-    expect(interactiveStepAt(1500)).toBeCloseTo(36, 5)
-    expect(interactiveStepAt(2000)).toBeCloseTo(34, 5)
+    // 100 m: smoothstep(100/800) = 0.04296875 → 70 - 8×0.04296875 = 69.65625.
+    expect(interactiveStepAt(100)).toBeCloseTo(69.65625, 5)
+    // 400 m: meio do C1 → 66 m.
+    expect(interactiveStepAt(400)).toBeCloseTo(66, 5)
+    expect(interactiveStepAt(800)).toBeCloseTo(62, 5)
+    expect(interactiveStepAt(1600)).toBeCloseTo(54, 5)
+    expect(interactiveStepAt(2400)).toBeCloseTo(44, 5)
+    expect(interactiveStepAt(3500)).toBeCloseTo(36, 5)
+    expect(interactiveStepAt(5000)).toBeCloseTo(34, 5)
     // Sem degrau nas fronteiras de capítulo.
-    expect(Math.abs(interactiveStepAt(249) - interactiveStepAt(251))).toBeLessThan(0.1)
-    expect(Math.abs(interactiveStepAt(499) - interactiveStepAt(501))).toBeLessThan(0.1)
-    expect(Math.abs(interactiveStepAt(999) - interactiveStepAt(1001))).toBeLessThan(0.1)
-    expect(Math.abs(interactiveStepAt(1499) - interactiveStepAt(1501))).toBeLessThan(0.1)
+    expect(Math.abs(interactiveStepAt(799) - interactiveStepAt(801))).toBeLessThan(0.1)
+    expect(Math.abs(interactiveStepAt(1599) - interactiveStepAt(1601))).toBeLessThan(0.1)
+    expect(Math.abs(interactiveStepAt(2399) - interactiveStepAt(2401))).toBeLessThan(0.1)
+    expect(Math.abs(interactiveStepAt(3499) - interactiveStepAt(3501))).toBeLessThan(0.1)
   })
 
   it('o passo agendado pelo spawner coincide com interactiveStepAt', () => {
-    for (const meters of [0, 100, 300, 500, 1000, 1200, 1500, 2000]) {
+    for (const meters of [0, 100, 400, 800, 1200, 1600, 2400, 3500, 5000]) {
       const spawner = new InteractiveSpawner(9)
       const internals = spawner as unknown as { nextAt: number }
       internals.nextAt = meters
