@@ -1,4 +1,6 @@
 import Phaser from 'phaser'
+import { PALETTE } from '../game/palette'
+import { TUNING } from '../game/tuning'
 import { DEFAULT_SAVE, type SaveStore, type SaveV1 } from '../platform/storage'
 import { preloadConsumableIcons } from '../ui/consumable-icons'
 import { PitStopShop, type PitStopShopSnapshot } from '../ui/pitstop-shop'
@@ -66,6 +68,26 @@ export class PitStopScene extends Phaser.Scene {
       this.shop.continueRect.y,
       this.shop.continueRect.width,
       this.shop.continueRect.height,
+    )
+    this.fadeInOverlay()
+  }
+
+  /**
+   * Fade-in curto (W9.1): a câmera do Pit-Stop sai do scrim `skyDeep` até o
+   * overlay em `TUNING.checkpoint.fadeInMs`. Não bloqueia input nem altera o
+   * layout — o botão CONTINUE continua clicável durante o fade.
+   */
+  private fadeInOverlay(): void {
+    const duration = TUNING.checkpoint.fadeInMs
+    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) return
+    const camera = this.cameras.main
+    camera.resetFX()
+    const color = PALETTE.skyDeep
+    camera.fadeIn(
+      Math.round(duration),
+      (color >> 16) & 0xff,
+      (color >> 8) & 0xff,
+      color & 0xff,
     )
   }
 

@@ -53,13 +53,13 @@ O workflow também pode ser disparado manualmente (`workflow_dispatch`). Se o ce
 
 ## Estado do projeto
 
-**Build publicada (`W8.2 · 0.18.0-mvp1`):** evolução v2 concluída (`W1–W5.1`) e evolução v3 em andamento (`W6`, `W7`, `W8.1`, `W8.1.1` e `W8.2` concluídas). Jogável em https://rigato.github.io/keepie-uppie/.
+**Build publicada (`W9.1 · 0.19.0-mvp1`):** evolução v2 concluída (`W1–W5.1`) e evolução v3 em andamento (`W6`, `W7`, `W8.1`, `W8.1.1`, `W8.2` e `W9.1` concluídas). Jogável em https://rigato.github.io/keepie-uppie/.
 
 Principais destaques atuais:
 - **Core & Game Feel:** toque direto na bola em queda, estamina com safeguard de emergência (`y >= 70%`), `CLUTCH!` nos 20% inferiores, `VOLLEY!`/`BANK!`, `ON FIRE!` (Fever com breakables comuns quebrando em qualquer velocidade), `Aimed Shot` estilingue 100% força, `MAGNET` com fisgada (`latch`), feedback completo nos pássaros (`birdHit` + cambalhota + penas) e `Goal` esmaecido/sem colisão após pontuar.
 - **Progressão & Economia:** 6 cenários (`STREET` `0–800 m`, `ROOFS` `800–1600 m`, `SKY` `1600–2400 m`, `STRATOSPHERE` `2400–3500 m`, `SPACE` `3500–5000 m`, `LEGEND` `5000 m+`), **Pit-Stop Shop a cada `1000 m`** com inflação progressiva e retomada segura (`TAP TO RESUME`), 7 consumíveis (2 passivos automáticos + 5 ativáveis para 3 slots), 3 missões rotativas + `RANK`, Desafio Diário (`DAILY`) e resumo financeiro completo no `GAME OVER` (`EARNED / SPENT / NET / BANK`).
 - **Arte `Golden Hour Pelada` (pipeline híbrido PNG + procedural):** 6 bolas PNG, 7 ícones PNG de consumíveis, 5 props (incluindo skyline integrado `C1–C2`, pardal, pipa, satélite), 14 sprites (6 da Leva 1, 3 breakables e 5 pickups) e 3 capas de portal em `store/`.
-- **Qualidade:** `537` testes unitários (`36` arquivos), smoke E2E `19/19`, ZIP validado em `~1,65 MiB` (caminhos 100% relativos, zero requests externos).
+- **Qualidade:** `570` testes unitários (`37` arquivos), smoke E2E `19/19`, ZIP validado em `~1,49 MiB` (caminhos 100% relativos, zero requests externos).
 
 ## Documentação
 

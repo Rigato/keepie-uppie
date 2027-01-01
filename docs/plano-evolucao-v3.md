@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Em andamento — `W6`, `W7`, `W8.1` e `W8.1.1` concluídas; próxima entrega: **`W8.2`** (`0.18.0-mvp1`) |
+| **Status** | Concluído (`W6`, `W7`, `W8.1`, `W8.1.1` e `W8.2` entregues); GDD consolidado em `v2.0`; próxima fase: revisão de powerups/combos & polimentos (`W9`) |
 | **Data** | 01/01/2027 (criado em 31/12/2026) |
-| **Base atual** | `0.17.1-mvp1` (`W8.1.1`, commit `28f4f2e` em `main`, GitHub Pages publicado) |
+| **Base atual** | `0.18.0-mvp1` (`W8.2`, commit `809a007` em `main`, GitHub Pages publicado) |
 | **Fluxo duplo** | **Antigravity (Gemini):** Planejador Master & Diretor/Criador de Arte · **OpenChamber (sobre OpenCode):** Orquestrador + subagentes pré-definidos (`orchestrator`, `explorer`, `coder`, `debugger`, `verifier`) |
 | **Idioma** | Documentos/prompts: **português** · Texto in-game: **100% inglês** |
 | **GDD** | `docs/gdd-keepie-uppie.md` permanece **congelado** até as novas ondas serem testadas e confirmadas pelo usuário |
@@ -63,8 +63,8 @@ Análise feita diretamente sobre o código da `W5.1` (`9e52b3d`):
 | **Onda 7 (`W7`)** | `0.16.0-mvp1` | **Checkpoints (Pit-Stop `1000 m`), Novo Espaçamento, 3 Novos Consumíveis & Ícones PNG** | **Concluída** (`4c37a7d`) |
 | **Onda 8.1 (`W8.1`)** | `0.17.0-mvp1` | **Sprites `Golden Hour Pelada` — Leva 1** (moedas, barreira, bumper, spring) | **Concluída** (`fc8ffb3`) |
 | **Hotfix `W8.1.1`** | `0.17.1-mvp1` | **Barreira ombro a ombro (`52×108`), `Aimed Shot` 100%, `Goal` pós-gol e resumo financeiro no `GAME OVER`** | **Concluída** (`28f4f2e`) |
-| **Onda 8.2 (`W8.2`)** | `0.18.0-mvp1` | **Sprites `Golden Hour Pelada` — Leva 2** (`breakable_*` 5:1 + medalhões dos pickups + decisão `Shield` + folga no `smoke.mjs` contra flake de zoom no CI) | **Próxima** |
-| **Onda 9 (`W9`)** | `0.19.0-mvp1` | **Consolidação do GDD & Trilha de Portais** *(pós-validação da v3)* | Pendente |
+| **Onda 8.2 (`W8.2`)** | `0.18.0-mvp1` | **Sprites `Golden Hour Pelada` — Leva 2** (`breakable_*` 5:1 + medalhões dos pickups + `BOUNCE FLOOR` + limpeza de docs/props + fix flake `smoke.mjs`) | **Concluída** (`809a007`) |
+| **Onda 9 (`W9`)** | `0.19.0-mvp1` | **Consolidação do GDD (feita), Polimentos de Playtest & Revisão de Powerups/Combos** *(publicação adiada até fechar estes ajustes)* | **Em planejamento** |
 
 ---
 

@@ -30,8 +30,8 @@ describe('catálogo de sprites PNG', () => {
       'pickup_bounce_floor',
     ])
     expect(Object.keys(SPRITES)).toHaveLength(14)
-    expect(SPRITES.coin).toMatchObject({ id: 'coin', width: 96, height: 96 })
-    expect(SPRITES.coin_special).toMatchObject({ id: 'coin_special', width: 96, height: 96 })
+    expect(SPRITES.coin).toMatchObject({ id: 'coin', width: 64, height: 64 })
+    expect(SPRITES.coin_special).toMatchObject({ id: 'coin_special', width: 64, height: 64 })
     expect(SPRITES.barrier_player_a).toMatchObject({
       id: 'barrier_player_a',
       width: 52,
@@ -103,6 +103,7 @@ describe('catálogo de sprites PNG', () => {
 describe('spriteAspectRatio', () => {
   it('devolve a razão largura/altura nativa', () => {
     expect(spriteAspectRatio('coin')).toBeCloseTo(1, 8)
+    expect(spriteAspectRatio('coin_special')).toBeCloseTo(1, 8)
     expect(spriteAspectRatio('barrier_player_a')).toBeCloseTo(52 / 108, 8)
     expect(spriteAspectRatio('barrier_player_b')).toBeCloseTo(52 / 108, 8)
     expect(spriteAspectRatio('spring')).toBeCloseTo(2, 8)
@@ -145,6 +146,9 @@ describe('dimensionamento por largura/altura', () => {
     const magnet = spriteSizeForWidth('pickup_magnet', 64)
     expect(magnet.width).toBe(64)
     expect(magnet.height).toBeCloseTo(64, 10)
+
+    const coin = spriteSizeForWidth('coin', 32)
+    expect(coin).toEqual({ width: 32, height: 32 })
   })
 
   it('spriteSizeForHeight preserva a proporção exata', () => {
@@ -179,6 +183,8 @@ describe('fitSpriteSize', () => {
     expect(fitSpriteSize('breakable_metal', 256, 43)).toEqual({ width: 256, height: 43 })
     expect(fitSpriteSize('breakable_vault', 256, 49)).toEqual({ width: 256, height: 49 })
     expect(fitSpriteSize('pickup_bounce_floor', 128, 128)).toEqual({ width: 128, height: 128 })
+    expect(fitSpriteSize('coin', 64, 64)).toEqual({ width: 64, height: 64 })
+    expect(fitSpriteSize('coin_special', 64, 64)).toEqual({ width: 64, height: 64 })
   })
 
   it('pickups quadrados cabem em caixas não quadradas mantendo proporção 1', () => {

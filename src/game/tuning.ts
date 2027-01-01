@@ -224,10 +224,11 @@ export const TUNING = {
   obstacle: {
     /**
      * Barreira de jogadores de falta: hitbox honesta com os quatro corpos
-     * lado a lado. A largura é a mesma da antiga folhagem; a altura cresce
-     * para caber cabeça, camisa, short e chuteira. [TESTE]
+     * lado a lado. W9.1 / B9.1.1: largura compactada para 4 × 31 (124), para
+     * abrir corredores de passe sem diminuir os sprites dos jogadores
+     * (`barrierSpriteWidth`). [TESTE]
      */
-    barrierWidth: 152,
+    barrierWidth: 124,
     barrierHeight: 32,
     /**
      * Quique da barreira: a bola sempre sai para cima e para um dos lados.
@@ -240,6 +241,17 @@ export const TUNING = {
     barrierSideKick: 300,
     barrierSideCarry: 0.12,
     barrierMaxSide: 520,
+    /**
+     * Variabilidade do quique da barreira (W9.1 / B9.1.1): `liftJitter` e
+     * `sideJitter` são frações (±) sobre lift/saída lateral para evitar padrão
+     * repetitivo. `antiLoopWindowMs` é a janela em que dois quiques na mesma
+     * barreira disparam `antiLoopLiftBoost` (+12% no lift) para quebrar loop.
+     * [TESTE]
+     */
+    barrierLiftJitter: 0.07,
+    barrierSideJitter: 0.12,
+    barrierAntiLoopWindowMs: 1800,
+    barrierAntiLoopLiftBoost: 0.12,
     breakableWidth: 106,
     breakableHeight: 21,
     /** Velocidade mínima para romper o breakable (recalibrada com a nova faixa de chute). [TESTE] */
@@ -277,8 +289,17 @@ export const TUNING = {
     rampDoubleWidth: 200,
     rampDoubleHeight: 150,
     rampDoubleGap: 26,
-    /** Barreira variável: largura por jogador (2/3/4/5). */
-    barrierUnitWidth: 38,
+    /**
+     * Barreira variável: passo de hitbox por jogador (2/3/4/5). W9.1: 31
+     * (4 × 31 = 124) para corredores mais generosos. [TESTE]
+     */
+    barrierUnitWidth: 31,
+    /**
+     * Largura visual do sprite de cada jogador da barreira, desacoplada do
+     * passo de hitbox (`barrierUnitWidth`) para manter os jogadores do mesmo
+     * tamanho de antes. [TESTE]
+     */
+    barrierSpriteWidth: 38,
     /** Breakable reforçado: exige chute de fundo/Chutão/Aimed para romper. */
     reinforcedBreakSpeed: 2400,
     reinforcedCoins: 3,
@@ -536,6 +557,14 @@ export const TUNING = {
    */
   checkpoint: {
     intervalMeters: 1000,
+    /**
+     * Transição de checkpoint (W9.1 / B9.1.3): câmera desacelera em
+     * `transitionMs` até `transitionMinTimeScale`, com fade-in de `fadeInMs`
+     * ao retomar. [TESTE]
+     */
+    transitionMs: 550,
+    transitionMinTimeScale: 0.18,
+    fadeInMs: 200,
   },
 
   goal: {

@@ -14,7 +14,7 @@ import { PALETTE } from '../game/palette'
  * brilho e contorno, estático). O caller posiciona/escala o container à
  * vontade e gira `pattern` para a bola rolar sem o brilho girar junto.
  *
- * Onda 4 (B4.2): as bolas cosméticas usam PNGs 192×192 (caminhos relativos
+ * Onda 4 (B4.2): as bolas cosméticas usam PNGs POT 128×128 (caminhos relativos
  * `./assets/balls/<id>.png`), como uma única camada `pattern` — sem a base
  * procedural atrás (zero halo nas bordas transparentes). Se a textura não
  * existir, o id for desconhecido ou for `classic`, cai automaticamente na bola

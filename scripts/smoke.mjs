@@ -306,7 +306,7 @@ async function main() {
       })
       if (!textures) throw new Error('TextureManager indisponível no window.keepie.game')
       const badTextures = textures.filter(
-        (entry) => !entry.exists || entry.width !== 192 || entry.height !== 192,
+        (entry) => !entry.exists || entry.width !== 128 || entry.height !== 128,
       )
       if (badTextures.length > 0) {
         throw new Error(
@@ -323,19 +323,19 @@ async function main() {
           .filter((text) => typeof text === 'string')
         return {
           label:
-            texts.find((text) => /^W8\.2 · 0\.18\.0-mvp1 · /.test(text)) ??
+            texts.find((text) => /^W9\.1 · 0\.19\.0-mvp1 · /.test(text)) ??
             texts.find((text) => text.includes('-mvp1')) ??
             null,
           texts,
         }
       })
-      if (!buildLabel.label || !/^W8\.2 · 0\.18\.0-mvp1 · /.test(buildLabel.label)) {
+      if (!buildLabel.label || !/^W9\.1 · 0\.19\.0-mvp1 · /.test(buildLabel.label)) {
         throw new Error(
-          `label de build ausente/incorreto na Title (esperado prefixo "W8.2 · 0.18.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
+          `label de build ausente/incorreto na Title (esperado prefixo "W9.1 · 0.19.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
         )
       }
 
-      return `canvas CSS ${boot.width}x${boot.height} · cena Title ativa · 6 PNGs de bolas 192×192 carregados · label "${buildLabel.label}"`
+      return `canvas CSS ${boot.width}x${boot.height} · cena Title ativa · 6 PNGs de bolas 128×128 carregados · label "${buildLabel.label}"`
     })
 
     await runStep('Ícones: 7 PNGs de ./assets/icons/ 128×128', async () => {
@@ -413,8 +413,8 @@ async function main() {
         const manager = window.keepie?.game?.textures
         if (!manager) return null
         const expected = [
-          { id: 'coin', width: 96, height: 96 },
-          { id: 'coin_special', width: 96, height: 96 },
+          { id: 'coin', width: 64, height: 64 },
+          { id: 'coin_special', width: 64, height: 64 },
           { id: 'barrier_player_a', width: 52, height: 108 },
           { id: 'barrier_player_b', width: 52, height: 108 },
           { id: 'bumper', width: 128, height: 128 },
@@ -458,7 +458,7 @@ async function main() {
             .join(', ')}`,
         )
       }
-      return '14 PNGs de sprites carregados nas dimensões nativas (coin/coin_special 96×96, barrier_player_a/b 52×108, bumper 128×128, spring 144×72, breakable_wood 256×52, breakable_metal 256×43, breakable_vault 256×49, pickups 128×128)'
+      return '14 PNGs de sprites carregados nas dimensões nativas (coin/coin_special 64×64, barrier_player_a/b 52×108, bumper 128×128, spring 144×72, breakable_wood 256×52, breakable_metal 256×43, breakable_vault 256×49, pickups 128×128)'
     })
 
     await runStep('Loja: BOOSTS com 7 itens (PASSIVES/ACTIVATABLES), GEAR e BACK', async () => {
@@ -1957,7 +1957,7 @@ async function main() {
               kind: 'barrier',
               x: 270,
               y: 700,
-              width: 152,
+              width: 124,
               height: 32,
               direction: 1,
               variation: 0.5,

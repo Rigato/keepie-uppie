@@ -35,14 +35,16 @@ const PLAYER_SKINS = [PALETTE.barrierSkinA, PALETTE.barrierSkinB] as const
 const TORSO_RATIO = 0.89
 const TORSO_VARIATION = 0.015
 /**
- * Largura visual do PNG de cada jogador em unidades locais. Igual ao passo
- * (`barrierUnitWidth = 38`) para os jogadores ficarem ombro a ombro dentro da
- * barreira, sem buraco e sem alterar `spec.width`/hitbox. Com a proporção
- * nativa 52×108 preservada, a altura fica em ≈ 78.92 u; o centro vertical
- * coincide com o da hitbox e o sprite se estende acima/abaixo dos 32 u da
- * barreira. [TESTE]
+ * Largura visual do PNG de cada jogador em unidades locais, desacoplada do
+ * passo de hitbox (`barrierUnitWidth = 31`, W9.1 / B9.1.3). O sprite mantém
+ * `barrierSpriteWidth = 38` para os jogadores não diminuírem: com 4 jogadores
+ * em `spec.width = 124` (passo 31 u), os sprites se sobrepõem ≈ 7 u e ficam
+ * encostados ombro a ombro sem fresta, sem alterar `spec.width`/hitbox. Com a
+ * proporção nativa 52×108 preservada, a altura fica em ≈ 78.92 u; o centro
+ * vertical coincide com o da hitbox e o sprite se estende acima/abaixo dos
+ * 32 u da barreira. [TESTE]
  */
-const PLAYER_SPRITE_WIDTH = TUNING.obstacle.barrierUnitWidth
+const PLAYER_SPRITE_WIDTH = TUNING.obstacle.barrierSpriteWidth
 
 /** `spec.variant` escolhe 2/3/5 jogadores; ausente ou inválido mantém 4. */
 function playerCount(spec: ObstacleSpawn): number {
@@ -52,8 +54,9 @@ function playerCount(spec: ObstacleSpawn): number {
 
 /**
  * Corpos distribuídos uniformemente dentro da largura já calculada pelo
- * spawner (`count × barrierUnitWidth`). Com 2 jogadores caem nos dois centrais;
- * com 5, cinco corpos no mesmo passo de 38 u.
+ * spawner (`count × barrierUnitWidth`, passo de 31 u com 4 jogadores). Com 2
+ * jogadores caem nos dois centrais; com 5, cinco corpos no mesmo passo
+ * (`width / count`).
  */
 function buildPlayers(count: number, width: number): readonly Player[] {
   const step = width / count
@@ -88,7 +91,8 @@ function lighten(color: number, factor: number): number {
 /**
  * Barreira de jogadores de falta. Não drena e não mata: a bola quica para cima
  * e para um dos lados. A entidade só devolve o contato `bounce` com o lado do
- * impacto; a cena aplica `barrierBounce` e o empurrão para fora da hitbox.
+ * impacto; a cena aplica `barrierBounce` (com jitter sutil e anti-loop) e o
+ * empurrão para fora da hitbox.
  */
 export const createBarrier: ObstacleFactory = (scene, spec) => {
   const halfW = spec.width / 2

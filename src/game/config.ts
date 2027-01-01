@@ -25,6 +25,9 @@ export function createGameConfig(
       antialias: true,
       roundPixels: false,
       powerPreference: 'high-performance',
+      // W9.1 / B9.1.2: filtragem trilinear em sprites POT (mipmaps) evita
+      // serrilhado/aliasing em sprites reduzidos abaixo do tamanho nativo.
+      mipmapFilter: 'LINEAR_MIPMAP_LINEAR',
     },
     audio: { noAudio: true },
     fps: { target: 60 },

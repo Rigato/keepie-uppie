@@ -37,8 +37,9 @@ export interface SpriteAssetInfo {
 export const SPRITE_TEXTURE_PREFIX = 'keepie-sprite-'
 
 export const SPRITES: Readonly<Record<SpriteId, SpriteAssetInfo>> = Object.freeze({
-  coin: Object.freeze({ id: 'coin', width: 96, height: 96 }),
-  coin_special: Object.freeze({ id: 'coin_special', width: 96, height: 96 }),
+  // W9.1 / B9.1.2: moedas em PNG POT 64×64 (mipmaps/trilinear).
+  coin: Object.freeze({ id: 'coin', width: 64, height: 64 }),
+  coin_special: Object.freeze({ id: 'coin_special', width: 64, height: 64 }),
   barrier_player_a: Object.freeze({ id: 'barrier_player_a', width: 52, height: 108 }),
   barrier_player_b: Object.freeze({ id: 'barrier_player_b', width: 52, height: 108 }),
   bumper: Object.freeze({ id: 'bumper', width: 128, height: 128 }),

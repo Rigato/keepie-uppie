@@ -10,7 +10,16 @@ import {
   smoothZoom,
   type FlightZoomPhase,
 } from '../core/camera'
-import { barrierBounce, reflectVelocity, wallBounce } from '../core/collision'
+import {
+  EMPTY_BARRIER_REPEAT_STATE,
+  applyBarrierAntiLoop,
+  barrierBounce,
+  isBarrierAntiLoop,
+  nextBarrierRepeatState,
+  reflectVelocity,
+  wallBounce,
+  type BarrierRepeatState,
+} from '../core/collision'
 import {
   bounceFloorRemainingMs,
   bounceFloorResetY,
@@ -69,6 +78,11 @@ import {
   summarizeRunCoins,
   type RunCoinSummary,
 } from '../core/checkpoint-shop'
+import {
+  checkpointBannerText,
+  checkpointTransitionTimeScale,
+  isCheckpointTransitionComplete,
+} from '../core/checkpoint-transition'
 import { cheapestUnownedPrice } from '../core/cosmetics'
 import {
   DOUBLE_GOALS_GAP_MULTIPLIER,
@@ -398,6 +412,22 @@ export class PlayScene extends Phaser.Scene {
   private finalBankCoins = 0
   private pitStopPausedAt = 0
   private pitStopInputLockUntil = 0
+  /**
+   * Transição suave de checkpoint (W9.1 / B9.1.1): ativa entre cruzar o marco
+   * e abrir o Pit-Stop (~550 ms). Null fora da transição. Público para o smoke.
+   */
+  checkpointTransition: { milestone: number; startedAt: number } | null = null
+  /** Banner celebratório da transição de checkpoint (destruído ao terminar). */
+  private checkpointBanner: Phaser.GameObjects.Container | null = null
+  /**
+   * Estado do anti-loop da barreira (W9.1 / B9.1.3). Rastreia toques seguidos
+   * na mesma barreira dentro de `barrierAntiLoopWindowMs` (relógio
+   * `performance.now()`). Público para smoke/verificação.
+   */
+  barrierRepeatState: BarrierRepeatState = EMPTY_BARRIER_REPEAT_STATE
+  /** Id incremental por `obstacle.root` para identificar a barreira no anti-loop. */
+  private barrierKeyIds = new WeakMap<object, number>()
+  private nextBarrierKeyId = 0
   /** Saque após o Pit-Stop: gravidade suave e queda segura até o 1º toque. */
   private serveMode = false
   private serveHint?: Phaser.GameObjects.Text
@@ -555,6 +585,11 @@ export class PlayScene extends Phaser.Scene {
     this.pitStopCheckpointIndex = 0
     this.pitStopPausedAt = 0
     this.pitStopInputLockUntil = 0
+    this.checkpointTransition = null
+    this.checkpointBanner = null
+    this.barrierRepeatState = EMPTY_BARRIER_REPEAT_STATE
+    this.barrierKeyIds = new WeakMap<object, number>()
+    this.nextBarrierKeyId = 0
     this.serveMode = false
     this.slowFallDurationMs = TUNING.powerup.featherDurationMs
     this.bounceFloorUntil = 0
@@ -822,7 +857,8 @@ export class PlayScene extends Phaser.Scene {
         this.scene.isActive() &&
         !this.dead &&
         !this.aiming &&
-        !this.pitStopOpen
+        !this.pitStopOpen &&
+        !this.checkpointTransition
       ) {
         this.openPause()
       }
@@ -913,6 +949,13 @@ export class PlayScene extends Phaser.Scene {
     const slow = (this.registry.get('timeScale') as number | undefined) ?? 1
     const dt = (Math.min(deltaMs, 50) / 1000) * slow
 
+    // W9.1 / B9.1.1: transição de checkpoint desacelera a cena e abre o
+    // Pit-Stop ao final; enquanto ativa não há input de chute, dano ou spawn.
+    if (this.checkpointTransition) {
+      this.updateCheckpointTransition(dt)
+      return
+    }
+
     // A barra recarrega também durante Aimed/hitstop: a exaustão é curta e o
     // jogador precisa ver a recarga ao mirar, sem depender da física da bola.
     this.stamina.update(dt)
@@ -957,6 +1000,73 @@ export class PlayScene extends Phaser.Scene {
     this.updateBallSpin(dt)
     this.drawGrid(theme)
     this.syncView()
+  }
+
+  /**
+   * W9.1 / B9.1.1: frame da transição de checkpoint. O relógio da cena
+   * (`this.time.now`) comanda os ~550 ms mesmo com `deltaMs` limitado a 50 ms;
+   * a física desacelera em `checkpointTransitionTimeScale` (1 → 0.18) e o mundo
+   * é animado sem spawn, contatos, coleta, gol ou morte.
+   */
+  private updateCheckpointTransition(dt: number): void {
+    const transition = this.checkpointTransition
+    if (!transition) return
+    const elapsed = Math.max(0, this.time.now - transition.startedAt)
+    const factor = checkpointTransitionTimeScale(
+      elapsed,
+      TUNING.checkpoint.transitionMs,
+      TUNING.checkpoint.transitionMinTimeScale,
+    )
+    const dtScaled = dt * factor
+
+    this.stepPhysics(dtScaled)
+    if (this.dead) return
+    this.updateCamera(dtScaled)
+    this.updateAltitude()
+    const theme = this.lastTheme ?? themeAt(this.meters)
+    this.parallax.update(this.cameraY, this.time.now, theme)
+    this.animateTransitionWorld(dtScaled)
+    this.updateBallSpin(dtScaled)
+    this.drawGrid(theme)
+    this.syncView()
+
+    if (isCheckpointTransitionComplete(elapsed, TUNING.checkpoint.transitionMs)) {
+      this.finishCheckpointTransition()
+    }
+  }
+
+  /**
+   * Mantém obstáculos/interativos/gols apenas animados (sem contato, força,
+   * coleta ou spawn) durante a transição — o mundo continua vivo e suave até o
+   * Pit-Stop, sem risco de dano/score fora do lugar.
+   */
+  private animateTransitionWorld(dt: number): void {
+    const time = this.time.now
+    for (const obstacle of this.obstacles) obstacle.update(dt, time)
+    for (const item of this.interactives) item.update(dt, time)
+    for (const goal of this.goals) goal.update(dt, time)
+  }
+
+  /** Conclui a transição: limpa banner/estado e abre o Pit-Stop (banking/pause). */
+  private finishCheckpointTransition(): void {
+    const transition = this.checkpointTransition
+    if (!transition) return
+    this.clearCheckpointTransition()
+    this.openPitStop(transition.milestone)
+  }
+
+  /** Some com o banner e zera o estado da transição (idempotente). */
+  private clearCheckpointTransition(): void {
+    this.clearCheckpointBanner()
+    this.checkpointTransition = null
+  }
+
+  private clearCheckpointBanner(): void {
+    const banner = this.checkpointBanner
+    if (!banner) return
+    this.tweens.killTweensOf(banner)
+    banner.destroy()
+    this.checkpointBanner = null
   }
 
   /** Fração vertical da bola na tela (0 = topo, 1 = base), base do CLUTCH!/safeguard. */
@@ -1445,7 +1555,26 @@ export class PlayScene extends Phaser.Scene {
       case 'bounce': {
         // A barreira nunca drena: devolve a bola para cima e para o lado, e
         // empurra para fora da hitbox para não deixá-la presa no grupo.
-        const bounced = barrierBounce(this.ball.vx, this.ball.vy, contact.side ?? 1)
+        // W9.1 / B9.1.3: jitter sutil a cada toque + anti-loop quando a mesma
+        // barreira é atingida 2+ vezes seguidas dentro da janela.
+        const key = this.barrierKeyFor(obstacle)
+        const repeat = nextBarrierRepeatState(
+          this.barrierRepeatState,
+          key,
+          performance.now(),
+          TUNING.obstacle.barrierAntiLoopWindowMs,
+        )
+        this.barrierRepeatState = repeat
+        let bounced = barrierBounce(this.ball.vx, this.ball.vy, contact.side ?? 1, {
+          lift: Math.random() * 2 - 1,
+          side: Math.random() * 2 - 1,
+        })
+        if (isBarrierAntiLoop(repeat.repeatCount)) {
+          bounced = applyBarrierAntiLoop(bounced, {
+            ballX: this.ball.x,
+            fieldWidth: TUNING.world.width,
+          })
+        }
         this.ball.vx = bounced.vx
         this.ball.vy = bounced.vy
         if (contact.normal) {
@@ -1507,6 +1636,18 @@ export class PlayScene extends Phaser.Scene {
       result: contact.result,
       strength: contact.strength,
     })
+  }
+
+  /** Id estável por obstáculo (`root`) para o rastreamento anti-loop da barreira. */
+  private barrierKeyFor(obstacle: ObstacleInstance): number {
+    const root = obstacle.root
+    let id = this.barrierKeyIds.get(root)
+    if (id === undefined) {
+      this.nextBarrierKeyId += 1
+      id = this.nextBarrierKeyId
+      this.barrierKeyIds.set(root, id)
+    }
+    return id
   }
 
   private updateInteractives(dt: number): void {
@@ -1930,8 +2071,10 @@ export class PlayScene extends Phaser.Scene {
     const screenX = x
     const screenY = y - this.cameraY
 
-    // Pit-Stop aberto (cena pausada) ou lock curto pós-CONTINUE: ignora o toque.
+    // Pit-Stop aberto (cena pausada), transição de checkpoint ou lock curto
+    // pós-CONTINUE: ignora o toque.
     if (this.pitStopOpen) return
+    if (this.checkpointTransition) return
     if (this.game.loop.time < this.pitStopInputLockUntil) return
 
     if (this.dead) {
@@ -1973,6 +2116,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private beginAim(x: number, y: number): void {
+    if (this.checkpointTransition) return
     this.aiming = true
     this.bufferedTap = null
     this.aimedArmed = false
@@ -2370,6 +2514,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private handleTap(x: number, y: number): void {
+    if (this.checkpointTransition) return
     if (this.dead) {
       if (this.retryReady) this.retry()
       return
@@ -2427,6 +2572,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private resolveBufferedTap(): void {
+    if (this.checkpointTransition) return
     const buffered = this.bufferedTap
     if (!buffered) return
 
@@ -2849,7 +2995,8 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private openPause(): void {
-    if (this.dead || this.pitStopOpen || this.scene.isActive('Pause')) return
+    if (this.dead || this.pitStopOpen || this.checkpointTransition) return
+    if (this.scene.isActive('Pause')) return
     if (this.scene.isActive('PitStop')) return
     this.bufferedTap = null
     audio.play('ui')
@@ -2859,7 +3006,7 @@ export class PlayScene extends Phaser.Scene {
 
   /** Saque pós-Pit-Stop: o 1º toque na bola solta um chute normal (sem whiff). */
   private handleServeTap(x: number, y: number): void {
-    if (!this.serveMode || this.dead) return
+    if (!this.serveMode || this.dead || this.checkpointTransition) return
     const touch = { ...this.ball, r: TUNING.kick.touchRadius }
     if (!isInsideBall(touch, { x, y })) return
     // Se a bola estiver subindo no quique do saque, normaliza para a regra
@@ -2879,6 +3026,7 @@ export class PlayScene extends Phaser.Scene {
    */
   private checkCheckpoint(): boolean {
     if (!this.started || this.dead || this.pitStopOpen) return false
+    if (this.checkpointTransition) return false
     const milestone = nextCheckpointMeters(this.completedCheckpoints)
     if (this.meters < milestone) return false
     if (!isPitStopEnabled(this.daily !== null)) {
@@ -2886,13 +3034,74 @@ export class PlayScene extends Phaser.Scene {
       this.deactivateCoinDoubler()
       return false
     }
-    this.openPitStop(milestone)
+    this.startCheckpointTransition(milestone)
     return true
+  }
+
+  /**
+   * W9.1 / B9.1.1: inicia a transição suave até o Pit-Stop. Bloqueia novo
+   * input de chute/mira e morte, mostra o banner celebratório com flash
+   * dourado sutil e um SFX leve de marco; o update desacelera a cena e chama
+   * `openPitStop` ao final dos ~550 ms.
+   */
+  private startCheckpointTransition(milestone: number): void {
+    this.checkpointTransition = { milestone, startedAt: this.time.now }
+    // Mesma limpeza de input de `openPitStop`, para nenhum chute entrar no meio.
+    this.bufferedTap = null
+    this.aiming = false
+    this.aimTimerStarted = false
+    this.aimEndsAt = 0
+    this.aimUi.hide()
+    this.kickRing.setVisible(false)
+
+    this.showCheckpointBanner(milestone)
+    this.cameras.main.flash(180, 255, 206, 120, false)
+    audio.play('ring', { pitch: 1.15, volume: 0.55 })
+  }
+
+  /** Banner `CHECKPOINT <N>m · PIT STOP` centralizado, com entrada sutil. */
+  private showCheckpointBanner(milestone: number): void {
+    this.clearCheckpointBanner()
+    const { width, height } = TUNING.world
+    const container = this.add
+      .container(width / 2, height * 0.42)
+      .setScrollFactor(0)
+      .setDepth(111)
+      .setAlpha(0)
+      .setScale(0.86)
+    const text = this.add
+      .text(0, 0, checkpointBannerText(milestone), {
+        fontFamily: FONT_SANS,
+        fontSize: '22px',
+        color: CSS_PALETTE.gold,
+        fontStyle: 'bold',
+        stroke: CSS_PALETTE.inkNavy,
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setLetterSpacing(2)
+    const plateWidth = Math.min(width - 48, text.width + 48)
+    const plate = this.add.graphics()
+    plate.fillStyle(PALETTE.inkNavy, 0.82)
+    plate.fillRoundedRect(-plateWidth / 2, -26, plateWidth, 52, 12)
+    plate.lineStyle(2, PALETTE.gold, 0.85)
+    plate.strokeRoundedRect(-plateWidth / 2, -26, plateWidth, 52, 12)
+    container.add([plate, text])
+    this.checkpointBanner = container
+    this.tweens.add({
+      targets: container,
+      alpha: 1,
+      scale: 1,
+      duration: TUNING.checkpoint.fadeInMs,
+      ease: 'Back.out',
+    })
   }
 
   /** Pausa a Play e abre o Pit-Stop Shop com a carteira já sincronizada. */
   openPitStop(milestone: number): void {
     if (this.pitStopOpen || this.dead) return
+    // Chamada direta durante a transição: cancela a transição e segue o fluxo.
+    if (this.checkpointTransition) this.clearCheckpointTransition()
     this.pitStopOpen = true
     this.pitStopMilestone = milestone
     this.pitStopCheckpointIndex = this.completedCheckpoints + 1
@@ -3046,6 +3255,11 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
+  /** True durante a transição de checkpoint (W9.1 / B9.1.1); observável por smoke. */
+  get checkpointTransitionActive(): boolean {
+    return this.checkpointTransition !== null
+  }
+
   /** Snapshot estável do estado do Pit-Stop para smoke/verificação. */
   getPitStopSnapshot(): {
     pitStopOpen: boolean
@@ -3167,6 +3381,11 @@ export class PlayScene extends Phaser.Scene {
 
   private die(): void {
     if (this.dead) return
+    // W9.1 / B9.1.1: durante a transição de checkpoint a morte é bloqueada
+    // (o Pit-Stop precisa abrir com a run intacta).
+    if (this.checkpointTransition) return
+    this.clearCheckpointTransition()
+    this.barrierRepeatState = EMPTY_BARRIER_REPEAT_STATE
     // Rede de proteção: só vale depois de a run ter começado. Se o jogador
     // nunca tocou, não gasta o consumível.
     if (this.netReady && this.started) {
