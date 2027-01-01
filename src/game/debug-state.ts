@@ -28,6 +28,11 @@ export interface DebugState {
   giantBallRemaining: number
   ballRadius: number
   ballScale: number
+  /** W9.3: combo principal ativo (nome in-game), restante (ms) e míssil guiado. */
+  combo: string
+  comboRemaining: number
+  guidedMissile: boolean
+  dailyCoinMultiplier: number
   extra: string
 }
 
@@ -54,5 +59,9 @@ export const DEBUG_STATE: DebugState = {
   giantBallRemaining: 0,
   ballRadius: 30,
   ballScale: 1,
+  combo: '—',
+  comboRemaining: 0,
+  guidedMissile: false,
+  dailyCoinMultiplier: 1,
   extra: '',
 }

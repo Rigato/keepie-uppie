@@ -362,6 +362,7 @@ export const createBreakable: ObstacleFactory = (scene, spec) => {
         options?.feverActive,
         spec.breakSpeed,
         options?.wreckingBallActive,
+        options?.sniperShotActive,
       )
     ) {
       spent = true

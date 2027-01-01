@@ -201,10 +201,10 @@ describe('InteractiveSpawner', () => {
       pickupFeather: 500,
       pickupBounceFloor: 600,
       pickupSweet: 700,
-      pickupCoinTrail: 800,
-      pickupWreckingBall: 900,
-      pickupAdrenaline: 1000,
-      pickupGiantBall: 1100,
+      pickupCoinTrail: 150,
+      pickupWreckingBall: 250,
+      pickupAdrenaline: 400,
+      pickupGiantBall: 550,
     }
     for (const seed of [1, 2, 3, 17, 63, 64, 1234]) {
       for (const entry of runTracked(new InteractiveSpawner(seed), 2500)) {

@@ -553,6 +553,47 @@ export const TUNING = {
     giantBallScale: 1.35,
   },
 
+  /**
+   * Combos de 2 powerups (W9.3 / B9.3.1): catálogo, detecção, duração
+   * unificada e helpers puros em `core/powerup-combos.ts`. Todos os números
+   * desta seção são `[TESTE]` (ponto de partida).
+   */
+  combo: {
+    /** Duração unificada do combo e dos buffs participantes. [TESTE] */
+    durationMs: 8000,
+    /** GUIDED MISSILE é mais curto: 5 s. [TESTE] */
+    guidedMissileDurationMs: 5000,
+    /** GOLDEN VACUUM: moedas do Coin Trail valem ×2. [TESTE] */
+    goldenVacuumCoinMultiplier: 2,
+    /** MIDAS ROCKET: espaçamento (u) e teto de moedas especiais no rastro. [TESTE] */
+    midasTrailSpacing: 44,
+    midasTrailMaxCoins: 32,
+    /** BULLET TIME: Perfect soma +150 u/s e +2 moedas extras. [TESTE] */
+    bulletTimePerfectBonus: 150,
+    bulletTimeBonusCoins: 2,
+    /** PINBALL JACKPOT: chafariz de 6–8 moedas douradas do piso. [TESTE] */
+    pinballFountainMin: 6,
+    pinballFountainMax: 8,
+    pinballFountainSpreadX: 170,
+    pinballFountainLaunchSpeed: 1250,
+    pinballFountainMinSpeedRatio: 0.6,
+    /** SNIPER SHOT: +10 moedas no primeiro breakable destruído. [TESTE] */
+    sniperBonusCoins: 10,
+    /** MOON GRAVITY: gravidade 0.72× e impulso do piso 2300 u/s. [TESTE] */
+    moonGravityScale: 0.72,
+    moonGravityBounceSpeed: 2300,
+    /** GUIDED MISSILE: steering suave em direção ao ponteiro. [TESTE] */
+    guidedMissileSpeed: 1500,
+    guidedMissileSteerLerp: 7,
+    guidedMissileMinSpeed: 600,
+    guidedMissileMaxSpeed: 2400,
+    /** Fração máxima da velocidade que pode apontar para baixo (0..1). [TESTE] */
+    guidedMissileMaxDownRatio: 0.55,
+    guidedMissileTrailIntervalMs: 60,
+    /** TITAN SMASH: +3 moedas por obstáculo destruído/atravessado. [TESTE] */
+    titanBonusCoins: 3,
+  },
+
   consumable: {
     /**
      * Duração do Magnet da BARRA (consumível ativável). Diferente do pickup do

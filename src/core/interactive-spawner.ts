@@ -42,10 +42,12 @@ const MIN_METERS: Partial<Record<InteractiveKind, number>> = {
   pickupFeather: 500,
   pickupBounceFloor: 600,
   pickupSweet: 700,
-  pickupCoinTrail: 800,
-  pickupWreckingBall: 900,
-  pickupAdrenaline: 1000,
-  pickupGiantBall: 1100,
+  // W9.3 / B9.3.1: antecipados para o jogador encontrar os pickups e formar
+  // combos já no C1 STREET (150/250/400/550 m). [TESTE]
+  pickupCoinTrail: 150,
+  pickupWreckingBall: 250,
+  pickupAdrenaline: 400,
+  pickupGiantBall: 550,
 }
 
 function minMetersFor(kind: InteractiveKind): number {

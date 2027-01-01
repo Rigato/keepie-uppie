@@ -55,6 +55,34 @@ const TIMEOUT = {
   settle: 250,
 }
 
+const GUIDE_TABS = ['MODES', 'BOOSTS', 'POWERUPS', 'COMBOS']
+const COMBO_SPECS = [
+  { id: 'goldenVacuum', name: 'GOLDEN VACUUM', durationMs: 8000 },
+  { id: 'midasRocket', name: 'MIDAS ROCKET', durationMs: 8000 },
+  { id: 'bulletTime', name: 'BULLET TIME', durationMs: 8000 },
+  { id: 'pinballJackpot', name: 'PINBALL JACKPOT', durationMs: 8000 },
+  { id: 'sniperShot', name: 'SNIPER SHOT', durationMs: 8000 },
+  { id: 'moonGravity', name: 'MOON GRAVITY', durationMs: 8000 },
+  { id: 'guidedMissile', name: 'GUIDED MISSILE', durationMs: 5000 },
+  { id: 'titanSmash', name: 'TITAN SMASH', durationMs: 8000 },
+]
+const GUIDE_EXPECTED_IDS = {
+  MODES: ['normal-run', 'daily-challenge'],
+  BOOSTS: ['net', 'magnet', 'chutao', 'streak', 'fever', 'slow_fall', 'coin_doubler'],
+  POWERUPS: [
+    'magnet',
+    'aimed',
+    'bounceFloor',
+    'sweet',
+    'feather',
+    'coinTrail',
+    'wreckingBall',
+    'adrenaline',
+    'giantBall',
+  ],
+  COMBOS: COMBO_SPECS.map((spec) => spec.id),
+}
+
 const results = []
 let halted = false
 let page
@@ -187,6 +215,51 @@ function readDeathState() {
           : null,
     }
   })
+}
+
+/** Caixa CSS do canvas (para converter coordenadas de mundo 540×1080 em cliques). */
+async function readCanvasBox() {
+  return page.evaluate(() => {
+    const rect = document.querySelector('#game-root canvas')?.getBoundingClientRect()
+    return rect && rect.width > 0 && rect.height > 0
+      ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+      : null
+  })
+}
+
+function worldToCss(canvas, worldX, worldY) {
+  return {
+    x: canvas.left + (worldX / WORLD_WIDTH) * canvas.width,
+    y: canvas.top + (worldY / WORLD_HEIGHT) * canvas.height,
+  }
+}
+
+async function clickWorld(canvas, worldX, worldY) {
+  const point = worldToCss(canvas, worldX, worldY)
+  await page.mouse.click(point.x, point.y)
+  return point
+}
+
+function rectCenter(rect) {
+  return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+}
+
+/** Aguarda a Title ativa e com o lock curto de input (320 ms) já vencido. */
+async function waitTitleReady(label = 'Title pronta para clique') {
+  return poll(
+    () =>
+      page.evaluate(() => {
+        const game = window.keepie?.game
+        const title = game?.scene?.getScene('Title')
+        if (!game || !title || game.scene.isActive('Title') !== true) return null
+        if (title.scene?.isPaused?.() === true) return null
+        if (title.game.loop.time < title.inputLockUntil) return null
+        const layout = title.getTitleLayout?.()
+        if (!layout) return null
+        return { layout }
+      }),
+    { timeout: TIMEOUT.play, interval: 30, label },
+  )
 }
 
 function consoleErrorsHeader(count) {
@@ -323,15 +396,15 @@ async function main() {
           .filter((text) => typeof text === 'string')
         return {
           label:
-            texts.find((text) => /^W9\.2 · 0\.20\.0-mvp1 · /.test(text)) ??
+            texts.find((text) => /^W9\.3 · 0\.21\.0-mvp1 · /.test(text)) ??
             texts.find((text) => text.includes('-mvp1')) ??
             null,
           texts,
         }
       })
-      if (!buildLabel.label || !/^W9\.2 · 0\.20\.0-mvp1 · /.test(buildLabel.label)) {
+      if (!buildLabel.label || !/^W9\.3 · 0\.21\.0-mvp1 · /.test(buildLabel.label)) {
         throw new Error(
-          `label de build ausente/incorreto na Title (esperado prefixo "W9.2 · 0.20.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
+          `label de build ausente/incorreto na Title (esperado prefixo "W9.3 · 0.21.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
         )
       }
 
@@ -466,23 +539,15 @@ async function main() {
     })
 
     await runStep('Loja: BOOSTS com 7 itens (PASSIVES/ACTIVATABLES), GEAR e BACK', async () => {
-      // A loja volta ao título no release do BACK, que fica na mesma
-      // coordenada do botão SHOP do título. Este passo é a regressão do bug.
-      await sleep(400)
-      const canvas = await page.evaluate(() => {
-        const rect = document.querySelector('#game-root canvas')?.getBoundingClientRect()
-        return rect
-          ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
-          : null
-      })
+      // W9.3: o botão SHOP vive no rodapé do grid 344u (166+12+166), exposto
+      // por `getTitleLayout()`; nada de coordenada frágil.
+      const ready = await waitTitleReady('Title pronta para abrir a loja')
+      const canvas = await readCanvasBox()
       if (!canvas) throw new Error('canvas sem tamanho')
 
-      const toCss = (worldX, worldY) => ({
-        x: canvas.left + (worldX / WORLD_WIDTH) * canvas.width,
-        y: canvas.top + (worldY / WORLD_HEIGHT) * canvas.height,
-      })
-
-      const shopButton = toCss(270, 977)
+      const toCss = (worldX, worldY) => worldToCss(canvas, worldX, worldY)
+      const shopCenter = rectCenter(ready.layout.shop)
+      const shopButton = toCss(shopCenter.x, shopCenter.y)
       await page.mouse.click(shopButton.x, shopButton.y)
       await poll(
         () =>
@@ -618,6 +683,373 @@ async function main() {
       )
     })
 
+    await runStep('Title W9.3: grid 344u, DAILY 2× COINS e GUIDE (4 abas)', async () => {
+      const ready = await waitTitleReady('Title pronta para o GUIDE')
+      const { layout, texts } = await page.evaluate(() => {
+        const title = window.keepie?.game?.scene?.getScene('Title')
+        const layout = title.getTitleLayout()
+        const texts = []
+        const walk = (obj) => {
+          if (!obj) return
+          if (typeof obj.text === 'string') texts.push(obj.text)
+          if (Array.isArray(obj.list)) for (const child of obj.list) walk(child)
+        }
+        for (const child of title.children?.list ?? []) walk(child)
+        return { layout, texts }
+      })
+
+      const grid = layout.grid
+      const insideGrid = (rect) =>
+        rect &&
+        Number.isFinite(rect.x) &&
+        Number.isFinite(rect.y) &&
+        rect.x >= grid.x - 1e-6 &&
+        rect.x + rect.width <= grid.x + grid.width + 1e-6 &&
+        rect.y >= 0 &&
+        rect.y + rect.height <= WORLD_HEIGHT
+      const expectRect = (name, rect, width, height) => {
+        if (!insideGrid(rect)) throw new Error(`${name} fora do grid 344u: ${JSON.stringify(rect)}`)
+        if (Math.abs(rect.width - width) > 1e-6 || Math.abs(rect.height - height) > 1e-6) {
+          throw new Error(
+            `${name} com tamanho inesperado: ${JSON.stringify(rect)} (esperado ${width}x${height})`,
+          )
+        }
+      }
+      expectRect('PLAY', layout.play, 344, 68)
+      expectRect('DAILY', layout.daily, 344, 92)
+      expectRect('SHOP', layout.shop, 166, 54)
+      expectRect('GUIDE', layout.guide, 166, 54)
+      const aligned =
+        layout.shop.y === layout.guide.y &&
+        Math.abs(layout.shop.x - grid.x) < 1e-6 &&
+        Math.abs(layout.guide.x - (layout.shop.x + layout.shop.width + 12)) < 1e-6 &&
+        Math.abs(layout.guide.x + layout.guide.width - (grid.x + grid.width)) < 1e-6
+      if (!aligned) {
+        throw new Error(
+          `rodapé SHOP/GUIDE desalinhado (166+12+166): ${JSON.stringify({ grid, shop: layout.shop, guide: layout.guide })}`,
+        )
+      }
+      if (
+        !(
+          layout.play.y + layout.play.height <= layout.daily.y &&
+          layout.daily.y + layout.daily.height <= layout.shop.y
+        )
+      ) {
+        throw new Error(`ordem vertical PLAY/DAILY/SHOP inesperada: ${JSON.stringify(layout)}`)
+      }
+      for (const label of ['PLAY', 'DAILY CHALLENGE', '2× COINS', 'SHOP', '? GUIDE']) {
+        if (!texts.includes(label)) {
+          throw new Error(
+            `texto ausente na Title: ${JSON.stringify(label)} (textos: ${JSON.stringify(texts)})`,
+          )
+        }
+      }
+
+      const canvas = await readCanvasBox()
+      if (!canvas) throw new Error('canvas sem tamanho')
+
+      // Abre o GUIDE pelo botão do rodapé.
+      const guideCenter = rectCenter(layout.guide)
+      await clickWorld(canvas, guideCenter.x, guideCenter.y)
+      await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            return (
+              game?.scene?.isActive('Guide') === true && game?.scene?.isPaused('Title') === true
+            )
+          }),
+        { timeout: TIMEOUT.play, interval: 30, label: 'Guide aberto a partir do Title' },
+      )
+
+      const tabSummary = {}
+      for (const tab of GUIDE_TABS) {
+        if (tab !== GUIDE_TABS[0]) {
+          const tabs = await page.evaluate(() => {
+            const guide = window.keepie?.game?.scene?.getScene('Guide')
+            return guide?.getGuideLayout?.()?.tabs ?? null
+          })
+          if (!tabs?.[tab]) throw new Error(`aba ${tab} sem rect no Guide`)
+          const center = rectCenter(tabs[tab])
+          await clickWorld(canvas, center.x, center.y)
+          await poll(
+            () =>
+              page.evaluate((expected) => {
+                const guide = window.keepie?.game?.scene?.getScene('Guide')
+                return guide?.scene?.isActive?.() === true && guide.activeTab === expected
+              }, tab),
+            { timeout: TIMEOUT.play, interval: 30, label: `aba ${tab} ativa no Guide` },
+          )
+        }
+        const info = await page.evaluate(() => {
+          const guide = window.keepie?.game?.scene?.getScene('Guide')
+          const textures = window.keepie?.game?.textures
+          const layout = guide.getGuideLayout()
+          return {
+            ...layout,
+            iconsExist: layout.items.map((item) =>
+              (item.icons ?? []).map((key) => textures?.exists?.(key) === true),
+            ),
+          }
+        })
+        if (info.activeTab !== tab) throw new Error(`aba ativa ${info.activeTab}; esperava ${tab}`)
+        if (info.origin !== 'title') {
+          throw new Error(`origem do Guide deveria ser title: ${info.origin}`)
+        }
+        const expectedIds = GUIDE_EXPECTED_IDS[tab]
+        const ids = info.items.map((item) => item.id)
+        if (ids.length !== expectedIds.length || expectedIds.some((id) => !ids.includes(id))) {
+          throw new Error(`itens da aba ${tab} inesperados: ${JSON.stringify(ids)}`)
+        }
+        for (let i = 0; i < info.items.length; i += 1) {
+          const item = info.items[i]
+          if (tab === 'MODES') {
+            if (item.kind !== 'mode') throw new Error(`item ${item.id} deveria ser mode`)
+          } else if (tab === 'BOOSTS') {
+            if (item.kind !== 'boost' || item.icons?.length !== 1 || !info.iconsExist[i][0]) {
+              throw new Error(
+                `boost ${item.id} sem ícone PNG: ${JSON.stringify(item)} / ${JSON.stringify(info.iconsExist[i])}`,
+              )
+            }
+          } else if (tab === 'POWERUPS') {
+            if (
+              item.kind !== 'powerup' ||
+              item.icons?.length !== 1 ||
+              !info.iconsExist[i][0] ||
+              !(item.durationMs > 0)
+            ) {
+              throw new Error(
+                `powerup ${item.id} sem medalhão/duração: ${JSON.stringify(item)} / ${JSON.stringify(info.iconsExist[i])}`,
+              )
+            }
+          } else {
+            if (
+              item.kind !== 'combo' ||
+              item.icons?.length !== 2 ||
+              !info.iconsExist[i].every(Boolean)
+            ) {
+              throw new Error(
+                `combo ${item.id} sem par de ícones PNG: ${JSON.stringify(item)} / ${JSON.stringify(info.iconsExist[i])}`,
+              )
+            }
+            const spec = COMBO_SPECS.find((entry) => entry.id === item.id)
+            if (!spec || item.durationMs !== spec.durationMs) {
+              throw new Error(
+                `combo ${item.id} com duração inesperada: ${item.durationMs} (esperado ${spec?.durationMs})`,
+              )
+            }
+            if (item.discovered !== info.discoveredCombos.includes(item.id)) {
+              throw new Error(
+                `combo ${item.id} discovered incoerente: ${item.discovered} vs ${JSON.stringify(info.discoveredCombos)}`,
+              )
+            }
+          }
+        }
+        if (tab === 'MODES') {
+          for (const label of ['NORMAL RUN', 'DAILY CHALLENGE', '2× COINS', 'NO PIT-STOP']) {
+            if (!info.texts.includes(label)) {
+              throw new Error(
+                `texto ausente em MODES: ${JSON.stringify(label)} (textos: ${JSON.stringify(info.texts)})`,
+              )
+            }
+          }
+        } else if (tab === 'BOOSTS') {
+          for (const name of [
+            'SAFETY NET',
+            'MAGNET',
+            'POWER KICK',
+            'STREAK SAVER',
+            'FEVER SHOT',
+            'SLOW FALL',
+            'COIN DOUBLER',
+          ]) {
+            if (!info.texts.includes(name)) throw new Error(`nome ausente em BOOSTS: ${name}`)
+          }
+        } else if (tab === 'POWERUPS') {
+          for (const name of [
+            'MAGNET',
+            'AIMED SHOT',
+            'BOUNCE FLOOR',
+            'SWEET SPOT',
+            'FEATHER',
+            'COIN TRAIL',
+            'WRECKING BALL',
+            'ADRENALINE',
+            'GIANT BALL',
+          ]) {
+            if (!info.texts.includes(name)) throw new Error(`nome ausente em POWERUPS: ${name}`)
+          }
+        } else {
+          for (const spec of COMBO_SPECS) {
+            if (!info.texts.includes(spec.name)) {
+              throw new Error(`nome ausente em COMBOS: ${spec.name}`)
+            }
+          }
+          if (info.discoveredCombos.length !== 0) {
+            throw new Error(
+              `descobertas inesperadas antes de jogar: ${JSON.stringify(info.discoveredCombos)}`,
+            )
+          }
+          if (info.texts.includes('✓')) {
+            throw new Error('COMBOS com ✓ antes de descobrir qualquer combo')
+          }
+        }
+        tabSummary[tab] = info.items.length
+      }
+
+      // Fecha por BACK e confirma retorno limpo ao Title (sem iniciar run).
+      const back = await page.evaluate(() => {
+        const guide = window.keepie?.game?.scene?.getScene('Guide')
+        return guide.getGuideLayout().back
+      })
+      const backCenter = rectCenter(back)
+      await clickWorld(canvas, backCenter.x, backCenter.y)
+      await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            return (
+              game?.scene?.isActive('Guide') === false &&
+              game?.scene?.isActive('Title') === true &&
+              game?.scene?.isPaused('Title') === false &&
+              game?.scene?.isActive('Play') === false
+            )
+          }),
+        { timeout: TIMEOUT.play, interval: 30, label: 'BACK fecha o Guide e volta ao Title' },
+      )
+
+      return (
+        `grid 344u (PLAY ${layout.play.width}×${layout.play.height} / DAILY ${layout.daily.width}×${layout.daily.height} / ` +
+        `SHOP ${layout.shop.x}+${layout.shop.width}+12+${layout.guide.width} GUIDE) · ` +
+        `DAILY "2× COINS" · GUIDE 4 abas MODES ${tabSummary.MODES}/BOOSTS ${tabSummary.BOOSTS}/` +
+        `POWERUPS ${tabSummary.POWERUPS}/COMBOS ${tabSummary.COMBOS} · BACK → Title sem iniciar run`
+      )
+    })
+
+    await runStep('DAILY: card inicia desafio diário ×2 COINS; Space/Enter no Title', async () => {
+      const ready = await waitTitleReady('Title pronta para o DAILY')
+      const canvas = await readCanvasBox()
+      if (!canvas) throw new Error('canvas sem tamanho')
+      const dailyCenter = rectCenter(ready.layout.daily)
+      await clickWorld(canvas, dailyCenter.x, dailyCenter.y)
+
+      const daily = await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            const scene = game?.scene?.getScene('Play')
+            if (!game || !scene || game.scene.isActive('Play') !== true) return null
+            const snap = scene.getPowerupSnapshot?.()
+            if (!snap || !scene.daily) return null
+            if (snap.dailyCoinMultiplier !== 2) return null
+            const banner = scene.dailyBanner
+            const texts = []
+            const walk = (obj) => {
+              if (!obj) return
+              if (typeof obj.text === 'string') texts.push(obj.text)
+              if (Array.isArray(obj.list)) for (const child of obj.list) walk(child)
+            }
+            walk(banner)
+            return {
+              daily: {
+                dateKey: scene.daily.dateKey,
+                seed: scene.daily.seed,
+                modifierId: scene.daily.modifierId,
+                label: scene.daily.label,
+              },
+              multiplier: snap.dailyCoinMultiplier,
+              bannerVisible: Boolean(banner && banner.visible !== false),
+              bannerTexts: texts,
+            }
+          }),
+        { timeout: TIMEOUT.play, interval: 30, label: 'run DAILY ativa com ×2 COINS' },
+      )
+      if (typeof daily.daily.dateKey !== 'string' || !daily.daily.dateKey) {
+        throw new Error(`dateKey diária ausente: ${JSON.stringify(daily.daily)}`)
+      }
+      if (!daily.bannerVisible) throw new Error('banner DAILY invisível no HUD')
+      if (!daily.bannerTexts.some((text) => text.startsWith('DAILY ·'))) {
+        throw new Error(`banner DAILY sem rótulo: ${JSON.stringify(daily.bannerTexts)}`)
+      }
+      if (!daily.bannerTexts.includes('2× COINS')) {
+        throw new Error(`banner DAILY sem selo 2× COINS: ${JSON.stringify(daily.bannerTexts)}`)
+      }
+      const dailyCoins = await page.evaluate(() => {
+        const scene = window.keepie.game.scene.getScene('Play')
+        const before = scene.coins
+        const gained = scene.addCoins(1)
+        return { before, gained, after: scene.coins }
+      })
+      if (dailyCoins.gained !== 2 || dailyCoins.after !== dailyCoins.before + 2) {
+        throw new Error(`moeda deveria valer ×2 no DAILY: ${JSON.stringify(dailyCoins)}`)
+      }
+
+      // Space no Title inicia run normal (sem payload daily).
+      await page.evaluate(() => {
+        window.keepie?.game?.scene?.getScene('Play')?.scene?.start('Title')
+      })
+      await waitTitleReady('Title após sair do DAILY')
+      await page.keyboard.press('Space')
+      const spaceRun = await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            const scene = game?.scene?.getScene('Play')
+            if (!game || !scene || game.scene.isActive('Play') !== true) return null
+            const snap = scene.getPowerupSnapshot?.()
+            if (!snap) return null
+            return { dailyIsNull: scene.daily == null, multiplier: snap.dailyCoinMultiplier }
+          }),
+        { timeout: TIMEOUT.play, interval: 30, label: 'Space inicia run normal' },
+      )
+      if (!spaceRun.dailyIsNull || spaceRun.multiplier !== 1) {
+        throw new Error(`Space deveria iniciar run normal: ${JSON.stringify(spaceRun)}`)
+      }
+      const normalCoins = await page.evaluate(() => {
+        const scene = window.keepie.game.scene.getScene('Play')
+        const before = scene.coins
+        const gained = scene.addCoins(1)
+        return { before, gained, after: scene.coins }
+      })
+      if (normalCoins.gained !== 1 || normalCoins.after !== normalCoins.before + 1) {
+        throw new Error(`moeda em run normal deveria valer ×1: ${JSON.stringify(normalCoins)}`)
+      }
+
+      // Enter no Title também inicia run normal.
+      await page.evaluate(() => {
+        window.keepie?.game?.scene?.getScene('Play')?.scene?.start('Title')
+      })
+      await waitTitleReady('Title após run normal via Space')
+      await page.keyboard.press('Enter')
+      const enterRun = await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            const scene = game?.scene?.getScene('Play')
+            if (!game || !scene || game.scene.isActive('Play') !== true) return null
+            const snap = scene.getPowerupSnapshot?.()
+            if (!snap) return null
+            return { dailyIsNull: scene.daily == null, multiplier: snap.dailyCoinMultiplier }
+          }),
+        { timeout: TIMEOUT.play, interval: 30, label: 'Enter inicia run normal' },
+      )
+      if (!enterRun.dailyIsNull || enterRun.multiplier !== 1) {
+        throw new Error(`Enter deveria iniciar run normal: ${JSON.stringify(enterRun)}`)
+      }
+
+      // Devolve o harness ao Title, pronto para o passo Save + PLAY.
+      await page.evaluate(() => {
+        window.keepie?.game?.scene?.getScene('Play')?.scene?.start('Title')
+      })
+      await waitTitleReady('Title pronta após os testes de DAILY/Space/Enter')
+
+      return (
+        `DAILY ${daily.daily.dateKey} · ${daily.daily.label} · snap ×${daily.multiplier} ` +
+        `(moeda 1→${dailyCoins.gained}) · banner ${JSON.stringify(daily.bannerTexts.join(' | '))} · ` +
+        `Space/Enter → run normal (×${spaceRun.multiplier}/${enterRun.multiplier}) · Title restaurado`
+      )
+    })
+
     await runStep('Save: loadout de teste', async () => {
       // Semeia o loadout pelo registry (o caminho de compra/equipar é coberto
       // pela loja e pela validação manual). Assim o Play já nasce com os três
@@ -649,12 +1081,17 @@ async function main() {
       return 'inventário 7 chaves (net 0 p/ morte direta) · loadout magnet/chutao/streak'
     })
 
-    await runStep('Título: primeiro toque', async () => {
-      const x = Math.round(VIEWPORT.width / 2)
-      const y = Math.round(VIEWPORT.height * 0.7)
-      await page.mouse.click(x, y)
+    await runStep('Título: PLAY do layout inicia run normal', async () => {
+      const ready = await waitTitleReady('Title pronta para o clique em PLAY')
+      const canvas = await readCanvasBox()
+      if (!canvas) throw new Error('canvas sem tamanho')
+      const center = rectCenter(ready.layout.play)
+      const point = await clickWorld(canvas, center.x, center.y)
       await sleep(TIMEOUT.titleTap)
-      return `toque em (${x}, ${y}) · aguardado ${TIMEOUT.titleTap} ms`
+      return (
+        `clique em PLAY mundo (${center.x.toFixed(0)}, ${center.y.toFixed(0)}) → ` +
+        `CSS (${point.x.toFixed(1)}, ${point.y.toFixed(1)}) · aguardado ${TIMEOUT.titleTap} ms`
+      )
     })
 
     await runStep('Play: cena ativa e bola', async () => {
@@ -2217,6 +2654,454 @@ async function main() {
         `wrecking ${Math.round(wrecking.snap.wreckingBallRemainingMs)} ms · ` +
         `coin trail +${coinTrail.coins - trailStart.before} moeda(s) em (${coinTrail.x.toFixed(0)}, ${coinTrail.y.toFixed(0)}) · ` +
         `chips y=${hud.map((chip) => chip.y.toFixed(0)).join('/')}`
+      )
+    })
+
+    await runStep('Combos W9.3: 8 pares, GUIDED 5s, TITAN 1.35×, chip HUD, discovered e Guide', async () => {
+      // Isola o teste de combos do estado deixado pelo passo W9.2: congela
+      // spawners/física/câmera, zera timers (−1 cai no ramo de expiração) e
+      // limpa o save de descobertas.
+      const setup = await page.evaluate(() => {
+        const game = window.keepie?.game
+        const scene = game?.scene?.getScene('Play')
+        const save = game?.registry?.get('save')
+        if (!game || !scene || !save) return null
+        scene.spawner.update = () => []
+        scene.interactiveSpawner.update = () => []
+        scene.goalSpawner.update = () => null
+        for (const obstacle of scene.obstacles) obstacle.destroy()
+        scene.obstacles = []
+        for (const item of scene.interactives) item.destroy()
+        scene.interactives = []
+        for (const goal of scene.goals) goal.destroy()
+        scene.goals = []
+        scene.die = () => {}
+        scene.stepPhysics = () => {}
+        scene.updateCamera = () => {}
+        scene.fillerAt = Number.POSITIVE_INFINITY
+        scene.dead = false
+        scene.started = true
+        scene.aiming = false
+        scene.serveMode = false
+        scene.pitStopOpen = false
+        scene.checkpointTransition = null
+        scene.hitStopUntil = 0
+        scene.bufferedTap = null
+        scene.ball.x = 270
+        scene.ball.y = 600
+        scene.ball.vx = 0
+        scene.ball.vy = 0
+        scene.arcApexY = 600
+        scene.cameraY = 0
+        scene.cameras.main.setScroll(0, 0)
+        scene.stamina.reset()
+        scene.streak.reset()
+        scene.magnetEndsAt = -1
+        scene.coinTrailUntil = -1
+        scene.wreckingBallUntil = -1
+        scene.adrenalineUntil = -1
+        scene.giantBallUntil = -1
+        scene.bounceFloorUntil = -1
+        scene.sweetUntil = -1
+        scene.slowFallUntil = -1
+        scene.aimedArmed = false
+        scene.powerupHud.setAimed(false)
+        scene.sniperFlightActive = false
+        scene.sniperFlightBonusClaimed = false
+        scene.comboEndsAt = {}
+        scene.activeCombos = []
+        scene.comboHudCombo = null
+        scene.comboHudAt = 0
+        scene.clearComboBanner?.()
+        scene.powerupHud.setCombo(false, 0, 8000)
+        const seededSave = { ...save, discoveredCombos: [] }
+        game.registry.set('save', seededSave)
+        try {
+          localStorage.setItem('keepie.save', JSON.stringify(seededSave))
+        } catch {
+          // localStorage indisponível não invalida o teste do registry
+        }
+        return { discovered: seededSave.discoveredCombos.length }
+      })
+      if (!setup) throw new Error('cena Play/save ausentes para o passo de combos')
+      await sleep(160)
+
+      const cleanState = await page.evaluate(() => {
+        const scene = window.keepie?.game?.scene?.getScene('Play')
+        const snap = scene.getPowerupSnapshot()
+        const hud = scene.powerupHud
+        const chips = {}
+        for (const id of [
+          'combo',
+          'magnet',
+          'aimed',
+          'bounceFloor',
+          'sweet',
+          'feather',
+          'coinDoubler',
+          'coinTrail',
+          'wreckingBall',
+          'adrenaline',
+          'giantBall',
+        ]) {
+          chips[id] = hud?.[id]?.isActive === true
+        }
+        return {
+          activeCombos: snap.activeCombos,
+          combo: snap.combo,
+          coinTrail: snap.coinTrail,
+          wreckingBall: snap.wreckingBall,
+          adrenaline: snap.adrenaline,
+          giantBall: snap.giantBall,
+          chips,
+        }
+      })
+      if (
+        cleanState.activeCombos.length > 0 ||
+        cleanState.combo !== null ||
+        cleanState.coinTrail ||
+        cleanState.wreckingBall ||
+        cleanState.adrenaline ||
+        cleanState.giantBall ||
+        Object.values(cleanState.chips).some(Boolean)
+      ) {
+        throw new Error(`estado de buffs/combos não zerou antes do teste: ${JSON.stringify(cleanState)}`)
+      }
+
+      const comboSummary = []
+      for (const spec of COMBO_SPECS) {
+        const result = await page.evaluate((comboId) => {
+          const scene = window.keepie?.game?.scene?.getScene('Play')
+          if (!scene) return null
+          // Isola cada combo: zera todos os timers (−1 expira no próximo frame)
+          // e o estado armado, sem depender de frames entre um caso e outro.
+          scene.magnetEndsAt = -1
+          scene.coinTrailUntil = -1
+          scene.wreckingBallUntil = -1
+          scene.adrenalineUntil = -1
+          scene.giantBallUntil = -1
+          scene.bounceFloorUntil = -1
+          scene.sweetUntil = -1
+          scene.slowFallUntil = -1
+          scene.aimedArmed = false
+          scene.powerupHud.setAimed(false)
+          scene.sniperFlightActive = false
+          scene.sniperFlightBonusClaimed = false
+          scene.comboEndsAt = {}
+          scene.activeCombos = []
+          scene.comboHudCombo = null
+          scene.comboHudAt = 0
+          scene.clearComboBanner?.()
+          const ok = scene.debugActivateCombo(comboId)
+          const snap = scene.getPowerupSnapshot()
+          const banner = scene.comboBanner
+          const texts = []
+          const walk = (obj) => {
+            if (!obj) return
+            if (typeof obj.text === 'string') texts.push(obj.text)
+            if (Array.isArray(obj.list)) for (const child of obj.list) walk(child)
+          }
+          walk(banner)
+          const save = window.keepie.game.registry.get('save')
+          return {
+            ok,
+            snap,
+            aimedArmed: scene.aimedArmed,
+            bannerText: texts.find((text) => text.startsWith('COMBO!')) ?? null,
+            discovered: Array.isArray(save?.discoveredCombos) ? [...save.discoveredCombos] : null,
+          }
+        }, spec.id)
+        if (!result) throw new Error(`falha ao avaliar o combo ${spec.id}`)
+        if (!result.ok) throw new Error(`debugActivateCombo("${spec.id}") devolveu false`)
+        const snap = result.snap
+        if (snap.activeCombos.length !== 1 || snap.activeCombos[0] !== spec.id) {
+          throw new Error(
+            `combo ${spec.id} não isolado em activeCombos: ${JSON.stringify(snap.activeCombos)}`,
+          )
+        }
+        if (snap.combo !== spec.id || snap.comboName !== spec.name) {
+          throw new Error(
+            `combo principal incorreto para ${spec.id}: ${snap.combo}/${snap.comboName}`,
+          )
+        }
+        if (snap.comboDurationMs !== spec.durationMs) {
+          throw new Error(
+            `duração do combo ${spec.id}: ${snap.comboDurationMs}; esperava ${spec.durationMs}`,
+          )
+        }
+        if (!(snap.comboRemainingMs > 0) || snap.comboRemainingMs > spec.durationMs) {
+          throw new Error(
+            `restante do combo ${spec.id} fora de (0, ${spec.durationMs}]: ${snap.comboRemainingMs}`,
+          )
+        }
+        if (result.bannerText !== `COMBO! ${spec.name}`) {
+          throw new Error(`banner do combo ${spec.id} incorreto: ${JSON.stringify(result.bannerText)}`)
+        }
+        if (!Array.isArray(result.discovered) || !result.discovered.includes(spec.id)) {
+          throw new Error(`save.discoveredCombos sem ${spec.id}: ${JSON.stringify(result.discovered)}`)
+        }
+        if (spec.id === 'guidedMissile') {
+          if (!snap.guidedMissile || !(snap.guidedMissileRemainingMs > 0)) {
+            throw new Error(`GUIDED MISSILE sem estado de míssil: ${JSON.stringify(snap)}`)
+          }
+          if (snap.guidedMissileRemainingMs > spec.durationMs) {
+            throw new Error(
+              `GUIDED MISSILE com restante acima de 5000 ms: ${snap.guidedMissileRemainingMs}`,
+            )
+          }
+          if (result.aimedArmed !== false) {
+            throw new Error('GUIDED MISSILE não consumiu o Aimed armado')
+          }
+        }
+        if (spec.id === 'titanSmash') {
+          if (Math.abs(snap.ballTargetScale - 1.35) > 1e-3) {
+            throw new Error(`TITAN SMASH ballTargetScale ${snap.ballTargetScale}; esperava 1.35`)
+          }
+          const expectedRadius = snap.ballBaseRadius * 1.35
+          if (Math.abs(snap.ballRadius - expectedRadius) > 1e-3) {
+            throw new Error(
+              `TITAN SMASH ballRadius ${snap.ballRadius}; esperava ${expectedRadius}`,
+            )
+          }
+        }
+        comboSummary.push(`${spec.id}:${Math.round(snap.comboRemainingMs)}ms`)
+      }
+
+      const comboIds = COMBO_SPECS.map((spec) => spec.id)
+      const discovered = await page.evaluate(() => {
+        const save = window.keepie?.game?.registry?.get('save')
+        return Array.isArray(save?.discoveredCombos) ? [...save.discoveredCombos] : null
+      })
+      if (
+        !Array.isArray(discovered) ||
+        discovered.length !== comboIds.length ||
+        comboIds.some((id) => !discovered.includes(id))
+      ) {
+        throw new Error(`save.discoveredCombos incompleto após os 8 combos: ${JSON.stringify(discovered)}`)
+      }
+      const storedDiscovered = await poll(
+        () =>
+          page.evaluate((ids) => {
+            try {
+              const raw = localStorage.getItem('keepie.save')
+              if (!raw) return null
+              const parsed = JSON.parse(raw)
+              const list = Array.isArray(parsed?.discoveredCombos) ? parsed.discoveredCombos : []
+              return ids.every((id) => list.includes(id)) ? { list: [...list] } : null
+            } catch {
+              return null
+            }
+          }, comboIds),
+        { timeout: TIMEOUT.save, interval: 50, label: 'discoveredCombos persistido no localStorage' },
+      )
+
+      // Chip de combo no topo do empilhamento (GOLDEN VACUUM ativa magnet +
+      // coinTrail; os chips ficam ativos e em linhas estritamente crescentes).
+      await page.evaluate(() => {
+        const scene = window.keepie?.game?.scene?.getScene('Play')
+        scene.magnetEndsAt = -1
+        scene.coinTrailUntil = -1
+        scene.wreckingBallUntil = -1
+        scene.adrenalineUntil = -1
+        scene.giantBallUntil = -1
+        scene.bounceFloorUntil = -1
+        scene.sweetUntil = -1
+        scene.slowFallUntil = -1
+        scene.aimedArmed = false
+        scene.powerupHud.setAimed(false)
+        scene.comboEndsAt = {}
+        scene.activeCombos = []
+        scene.comboHudCombo = null
+        scene.comboHudAt = 0
+        scene.debugActivateCombo('goldenVacuum')
+      })
+      await sleep(180)
+      const hud = await page.evaluate(() => {
+        const scene = window.keepie?.game?.scene?.getScene('Play')
+        const powerupHud = scene.powerupHud
+        const chip = (id) => ({
+          active: powerupHud?.[id]?.isActive === true,
+          y: Number.isFinite(powerupHud?.[id]?.y) ? powerupHud[id].y : null,
+        })
+        return {
+          combo: chip('combo'),
+          magnet: chip('magnet'),
+          coinTrail: chip('coinTrail'),
+          others: [
+            'aimed',
+            'bounceFloor',
+            'sweet',
+            'feather',
+            'coinDoubler',
+            'wreckingBall',
+            'adrenaline',
+            'giantBall',
+          ].map((id) => ({ id, ...chip(id) })),
+          snap: scene.getPowerupSnapshot(),
+        }
+      })
+      if (!hud.combo.active || hud.combo.y === null) {
+        throw new Error(`chip de combo inativo/sem y: ${JSON.stringify(hud.combo)}`)
+      }
+      if (
+        !hud.magnet.active ||
+        hud.magnet.y === null ||
+        !hud.coinTrail.active ||
+        hud.coinTrail.y === null
+      ) {
+        throw new Error(`chips magnet/coinTrail deveriam estar ativos: ${JSON.stringify(hud)}`)
+      }
+      if (!(hud.combo.y < hud.magnet.y && hud.magnet.y < hud.coinTrail.y)) {
+        throw new Error(
+          `empilhamento combo/magnet/coinTrail fora de ordem: ${JSON.stringify(hud)}`,
+        )
+      }
+      const strayChips = hud.others.filter((chip) => chip.active)
+      if (strayChips.length > 0) {
+        throw new Error(`chips inesperados ativos após isolar GOLDEN VACUUM: ${JSON.stringify(strayChips)}`)
+      }
+      if (hud.snap.combo !== 'goldenVacuum' || !hud.snap.activeCombos.includes('goldenVacuum')) {
+        throw new Error(`combo GOLDEN VACUUM deveria seguir ativo: ${JSON.stringify(hud.snap)}`)
+      }
+
+      // Abre Pause → GUIDE: Play fica pausado (não consome timers), COMBOS
+      // mostra ✓ nos 8 combos descobertos e BACK/RESUME retomam a partida.
+      const canvas = await readCanvasBox()
+      if (!canvas) throw new Error('canvas sem tamanho no passo de combos')
+      await clickWorld(canvas, 502, 104)
+      await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            return (
+              game?.scene?.isActive('Pause') === true && game?.scene?.isPaused('Play') === true
+            )
+          }),
+        { timeout: TIMEOUT.pause, interval: 40, label: 'Pause abriu no passo de combos' },
+      )
+      const pausedSnapshot = await page.evaluate(() => {
+        const scene = window.keepie?.game?.scene?.getScene('Play')
+        const snap = scene.getPowerupSnapshot()
+        return { now: scene.time.now, combo: snap.combo, remaining: snap.comboRemainingMs }
+      })
+      const pauseLayout = await page.evaluate(() =>
+        window.keepie?.game?.scene?.getScene('Pause')?.getPauseLayout?.(),
+      )
+      if (!pauseLayout?.guide) throw new Error('getPauseLayout() sem o botão GUIDE')
+      const pauseGuideCenter = rectCenter(pauseLayout.guide)
+      await clickWorld(canvas, pauseGuideCenter.x, pauseGuideCenter.y)
+      await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            const guide = game?.scene?.getScene('Guide')
+            return (
+              game?.scene?.isActive('Guide') === true &&
+              guide?.origin === 'pause' &&
+              game?.scene?.isPaused('Pause') === true &&
+              game?.scene?.isPaused('Play') === true
+            )
+          }),
+        { timeout: TIMEOUT.play, interval: 30, label: 'Guide aberto pelo Pause com Play pausado' },
+      )
+      await sleep(250)
+      const pausedDuringGuide = await page.evaluate(() => {
+        const scene = window.keepie?.game?.scene?.getScene('Play')
+        const snap = scene.getPowerupSnapshot()
+        return { now: scene.time.now, combo: snap.combo, remaining: snap.comboRemainingMs }
+      })
+      if (
+        pausedDuringGuide.now !== pausedSnapshot.now ||
+        pausedDuringGuide.remaining !== pausedSnapshot.remaining ||
+        pausedDuringGuide.combo !== pausedSnapshot.combo
+      ) {
+        throw new Error(
+          `Play consumiu timers com o Guide aberto: ${JSON.stringify(pausedSnapshot)} → ${JSON.stringify(pausedDuringGuide)}`,
+        )
+      }
+      const guideTabs = await page.evaluate(() => {
+        const guide = window.keepie?.game?.scene?.getScene('Guide')
+        return guide.getGuideLayout().tabs
+      })
+      const combosTabCenter = rectCenter(guideTabs.COMBOS)
+      await clickWorld(canvas, combosTabCenter.x, combosTabCenter.y)
+      await poll(
+        () =>
+          page.evaluate(() => {
+            const guide = window.keepie?.game?.scene?.getScene('Guide')
+            return guide?.scene?.isActive?.() === true && guide.activeTab === 'COMBOS'
+          }),
+        { timeout: TIMEOUT.play, interval: 30, label: 'aba COMBOS ativa no Guide do Pause' },
+      )
+      const guideCombos = await page.evaluate(() => {
+        const guide = window.keepie?.game?.scene?.getScene('Guide')
+        const layout = guide.getGuideLayout()
+        return {
+          ...layout,
+          checkCount: layout.texts.filter((text) => text === '✓').length,
+        }
+      })
+      if (guideCombos.origin !== 'pause') {
+        throw new Error(`origem do Guide deveria ser pause: ${guideCombos.origin}`)
+      }
+      if (guideCombos.items.length !== COMBO_SPECS.length) {
+        throw new Error(`COMBOS com ${guideCombos.items.length} itens; esperava 8`)
+      }
+      for (const item of guideCombos.items) {
+        if (item.id === undefined || !comboIds.includes(item.id)) {
+          throw new Error(`item inesperado em COMBOS: ${JSON.stringify(item)}`)
+        }
+        if (item.discovered !== true) {
+          throw new Error(`combo ${item.id} sem discovered=true após ativar: ${JSON.stringify(item)}`)
+        }
+      }
+      for (const id of comboIds) {
+        if (!guideCombos.discoveredCombos.includes(id)) {
+          throw new Error(`Guide.discoveredCombos sem ${id}: ${JSON.stringify(guideCombos.discoveredCombos)}`)
+        }
+      }
+      if (guideCombos.checkCount !== COMBO_SPECS.length) {
+        throw new Error(
+          `COMBOS deveria mostrar 8 selos ✓; recebi ${guideCombos.checkCount} (textos: ${JSON.stringify(guideCombos.texts)})`,
+        )
+      }
+      const guideBack = rectCenter(guideCombos.back)
+      await clickWorld(canvas, guideBack.x, guideBack.y)
+      await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            return (
+              game?.scene?.isActive('Guide') === false &&
+              game?.scene?.isActive('Pause') === true &&
+              game?.scene?.isPaused('Pause') === false &&
+              game?.scene?.isPaused('Play') === true
+            )
+          }),
+        { timeout: TIMEOUT.play, interval: 30, label: 'BACK do Guide retorna ao Pause com Play pausado' },
+      )
+      const resumeCenter = rectCenter(pauseLayout.resume)
+      await clickWorld(canvas, resumeCenter.x, resumeCenter.y)
+      await poll(
+        () =>
+          page.evaluate(() => {
+            const game = window.keepie?.game
+            return (
+              game?.scene?.isActive('Pause') === false &&
+              game?.scene?.isActive('Play') === true &&
+              game?.scene?.isPaused('Play') === false
+            )
+          }),
+        { timeout: TIMEOUT.pause, interval: 30, label: 'RESUME do Pause retoma o Play após o Guide' },
+      )
+
+      return (
+        `8 combos ativados (${comboSummary.join(' ')}) · ` +
+        `banner COMBO! <NOME> · GUIDED 5s/Aimed consumido · TITAN ×1.35 · ` +
+        `chip combo y=${hud.combo.y.toFixed(0)} < magnet ${hud.magnet.y.toFixed(0)} < coinTrail ${hud.coinTrail.y.toFixed(0)} · ` +
+        `discovered ${discovered.length}/8 (localStorage ${storedDiscovered.list.length}/8) · ` +
+        `Pause→Guide COMBOS 8 ✓, timers congelados (${pausedSnapshot.combo} ${Math.round(pausedSnapshot.remaining)} ms) · ` +
+        `BACK→Pause→RESUME`
       )
     })
 

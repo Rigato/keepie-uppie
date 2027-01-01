@@ -93,6 +93,7 @@ import {
 } from '../core/checkpoint-transition'
 import { cheapestUnownedPrice } from '../core/cosmetics'
 import {
+  DAILY_COIN_MULTIPLIER,
   DOUBLE_GOALS_GAP_MULTIPLIER,
   LOW_GRAVITY_MULTIPLIER,
   MEGA_CLUTCH_MULTIPLIER,
@@ -104,6 +105,22 @@ import {
   seedForDateKey,
   type DailyModifierId,
 } from '../core/daily'
+import {
+  COMBO_IDS,
+  addDiscoveredCombo,
+  comboDurationFor,
+  detectActiveCombos,
+  extendComboDeadlines,
+  getComboDef,
+  isComboActive,
+  isComboId,
+  midasRocketTrail,
+  pinballFountainCoins,
+  primaryCombo,
+  steerGuidedMissile,
+  type ComboId,
+  type PowerupBuffId,
+} from '../core/powerup-combos'
 import {
   ACTIVATABLE_IDS,
   isActivatable,
@@ -201,6 +218,42 @@ function emptyRunStats(): RunStats {
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0
   return Math.min(1, Math.max(0, value))
+}
+
+/**
+ * Banner `COMBO! <NOME>` (W9.3): centro-superior abaixo do banner diário
+ * (`y≈116`) e dos chips empilhados a partir de `y=118`, sem cobrir o HUD.
+ */
+const COMBO_BANNER = {
+  y: 246,
+  holdMs: 1100,
+  fadeMs: 180,
+  depth: 108,
+} as const
+
+/** Faixa superior do HUD (banner diário até ~127) intocada pelo míssil. */
+const MISSILE_HUD_TOP = 130
+
+/** Cor temática de destaque de cada combo (borda/brilho do banner e burst). */
+function comboAccentColor(comboId: ComboId): number {
+  switch (comboId) {
+    case 'goldenVacuum':
+      return PALETTE.coinTrail
+    case 'midasRocket':
+      return PALETTE.amber
+    case 'bulletTime':
+      return PALETTE.sweet
+    case 'pinballJackpot':
+      return PALETTE.bounceFloor
+    case 'sniperShot':
+      return PALETTE.aimed
+    case 'moonGravity':
+      return PALETTE.feather
+    case 'guidedMissile':
+      return PALETTE.coral
+    case 'titanSmash':
+      return PALETTE.wreckingBall
+  }
 }
 
 /**
@@ -312,6 +365,27 @@ export class PlayScene extends Phaser.Scene {
   private coinTrailDurationMs: number = TUNING.powerup.coinTrailDurationMs
   private coinTrailLastSpawnAt = Number.NEGATIVE_INFINITY
   private coinTrailRng: () => number = Math.random
+  /** W9.3: deadline absoluto de cada combo ativo (ms do relógio da cena). */
+  private comboEndsAt: Partial<Record<ComboId, number>> = {}
+  /** Combos ativos no último frame (ordem determinística do catálogo). */
+  private activeCombos: ComboId[] = []
+  private comboBanner: Phaser.GameObjects.Container | null = null
+  private comboHudAt = 0
+  private comboHudCombo: ComboId | null = null
+  /** GUIDED MISSILE: ponteiro pressionado teleguiando a bola. */
+  private guidedMissileSteering = false
+  private guidedMissilePointer = { x: 0, y: 0 }
+  private guidedMissileTrailAt = 0
+  /** SNIPER SHOT: voo do Aimed marcado e bônus do primeiro breakable. */
+  private sniperFlightActive = false
+  private sniperFlightBonusClaimed = false
+  /** GOLDEN VACUUM: multiplicador ×2 das moedas nascidas do Coin Trail. */
+  private goldenVacuumCoins = new WeakMap<object, number>()
+  /** TITAN SMASH: último bônus por obstáculo (respeita cooldown de contato). */
+  private titanBonusAt = new WeakMap<object, number>()
+  /** PINBALL JACKPOT: RNG determinístico do chafariz + guarda por quique. */
+  private pinballRng: () => number = Math.random
+  private lastPinballBounceAt = Number.NEGATIVE_INFINITY
   private wreckingBallUntil = 0
   private wreckingBallHudAt = 0
   private wreckingBallDurationMs: number = TUNING.powerup.wreckingBallDurationMs
@@ -548,6 +622,20 @@ export class PlayScene extends Phaser.Scene {
         : null
     this.spawner.reset(seed)
     this.coinTrailRng = mulberry32((seed ^ 0x6a09e667) >>> 0)
+    this.pinballRng = mulberry32((seed ^ 0x3c6ef372) >>> 0)
+    this.comboEndsAt = {}
+    this.activeCombos = []
+    this.comboBanner = null
+    this.comboHudAt = 0
+    this.comboHudCombo = null
+    this.guidedMissileSteering = false
+    this.guidedMissilePointer = { x: 0, y: 0 }
+    this.guidedMissileTrailAt = 0
+    this.sniperFlightActive = false
+    this.sniperFlightBonusClaimed = false
+    this.goldenVacuumCoins = new WeakMap<object, number>()
+    this.titanBonusAt = new WeakMap<object, number>()
+    this.lastPinballBounceAt = Number.NEGATIVE_INFINITY
     this.obstacles = []
     this.interactiveSpawner.reset(seed ^ 0x9e3779b9)
     this.interactives = []
@@ -653,6 +741,10 @@ export class PlayScene extends Phaser.Scene {
     DEBUG_STATE.giantBallRemaining = 0
     DEBUG_STATE.ballRadius = TUNING.ball.radius
     DEBUG_STATE.ballScale = 1
+    DEBUG_STATE.combo = '—'
+    DEBUG_STATE.comboRemaining = 0
+    DEBUG_STATE.guidedMissile = false
+    DEBUG_STATE.dailyCoinMultiplier = daily ? DAILY_COIN_MULTIPLIER : 1
 
     this.cameras.main.setScroll(0, 0)
     // Retry/create sempre recomeçam em zoom 1, sem resíduo de chute anterior.
@@ -884,12 +976,31 @@ export class PlayScene extends Phaser.Scene {
         })
         .setOrigin(0, 0.5)
         .setLetterSpacing(1.6)
+      // W9.3 / B9.3.3: selo `2× COINS` legível ao lado do modificador.
+      const badgeGap = 8
+      const badgePadX = 6
+      const badgeText = this.add
+        .text(0, 0, '2× COINS', {
+          fontFamily: FONT_SANS,
+          fontSize: '10px',
+          color: CSS_PALETTE.inkNavy,
+          fontStyle: 'bold',
+        })
+        .setOrigin(0, 0.5)
+        .setLetterSpacing(0.8)
+      const badgeX = 8 + text.width + badgeGap
+      const badgeWidth = badgeText.width + badgePadX * 2
+      badgeText.setPosition(badgeX + badgePadX, 0)
+      const badgePlate = this.add.graphics()
+      badgePlate.fillStyle(PALETTE.gold, 0.96)
+      badgePlate.fillRoundedRect(badgeX, -8, badgeWidth, 16, 5)
+      const plateWidth = badgeX + badgeWidth + 8
       const plate = this.add.graphics()
       plate.fillStyle(PALETTE.bgSoft, 0.72)
-      plate.fillRoundedRect(0, -11, text.width + 16, 22, 7)
+      plate.fillRoundedRect(0, -11, plateWidth, 22, 7)
       plate.lineStyle(1, PALETTE.accent, 0.35)
-      plate.strokeRoundedRect(0, -11, text.width + 16, 22, 7)
-      banner.add([plate, text])
+      plate.strokeRoundedRect(0, -11, plateWidth, 22, 7)
+      banner.add([plate, text, badgePlate, badgeText])
       banner.setAlpha(0)
       this.dailyBanner = banner
       this.dailyBannerText = text
@@ -1006,6 +1117,18 @@ export class PlayScene extends Phaser.Scene {
       this.handlePointerDown(pointer.worldX, pointer.worldY)
     })
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (this.guidedMissileActive()) {
+        if (pointer.isDown) {
+          const screenX = pointer.worldX
+          const screenY = pointer.worldY - this.cameraY
+          if (this.isMissilePointerAllowed(screenX, screenY)) {
+            this.guidedMissileSteering = true
+            this.guidedMissilePointer.x = pointer.worldX
+            this.guidedMissilePointer.y = pointer.worldY
+          }
+        }
+        return
+      }
       if (!this.aiming) return
       this.aimPointer.x = pointer.worldX
       this.aimPointer.y = pointer.worldY
@@ -1022,9 +1145,11 @@ export class PlayScene extends Phaser.Scene {
       }
     })
     this.input.on('pointerup', () => {
-      // Soltar não dispara. O disparo é o toque no FIRE (ou timeout).
+      // Soltar não dispara o Aimed; no GUIDED MISSILE apenas encerra o steering.
+      this.guidedMissileSteering = false
     })
     this.input.keyboard?.on('keydown-SPACE', () => {
+      if (this.guidedMissileActive()) return
       if (this.aiming) this.fireAim(false)
       else if (this.aimedArmed) this.beginAim(this.ball.x, this.ball.y - 180)
       else this.handleTap(this.ball.x, this.ball.y)
@@ -1062,6 +1187,10 @@ export class PlayScene extends Phaser.Scene {
     this.stamina.update(dt)
     this.updateStaminaUi()
 
+    // W9.3: detecta pares ativos, ativa/expira combos e estende os timers
+    // participantes antes da física (ex.: MOON GRAVITY vale já neste frame).
+    this.updateCombos(this.time.now)
+
     if (this.aiming) {
       this.updateAim()
       this.updateClutchZone()
@@ -1095,6 +1224,7 @@ export class PlayScene extends Phaser.Scene {
     this.updateMagnet(dt)
     this.updateTimedPowerups()
     this.updateCoinTrail(this.time.now)
+    this.updateMissileTrail(this.time.now)
     this.updateFever()
     this.updateClutchZone()
     this.updateKickRing()
@@ -1178,23 +1308,42 @@ export class PlayScene extends Phaser.Scene {
 
   private stepPhysics(dt: number): void {
     const b = this.ball
+    const now = this.time.now
     // Raio efetivo (Giant Ball) e largura real da parede (sem hardcode).
-    const r = this.syncBallRadius(this.time.now)
+    const r = this.syncBallRadius(now)
     const wall = TUNING.world.wallWidth
 
-    const slowFall = this.slowFallUntil > this.time.now ? TUNING.powerup.featherFallScale : 1
-    const dailyGravity =
-      this.daily?.modifierId === 'low_gravity' ? LOW_GRAVITY_MULTIPLIER : 1
+    const slowFall = this.slowFallUntil > now ? TUNING.powerup.featherFallScale : 1
+    // MOON GRAVITY (W9.3): 0.72× na gravidade e no teto de queda já no ar;
+    // o slow fall do feather continua sendo um fator próprio (multiplicativo).
+    const moonGravity = this.comboActive('moonGravity', now)
+      ? TUNING.combo.moonGravityScale
+      : 1
     // Saque: run nova e retomada pós-Pit-Stop usam gravidade suave. A retomada
     // também limita a velocidade de queda para dar tempo de sobra ao 1º toque.
-    const serving = !this.started || this.serveMode
-    const serveGravity = serving ? TUNING.run.serveGravityScale : 1
     const serveCap = this.serveMode ? TUNING.run.serveGravityScale : 1
     b.vy = Math.min(
-      b.vy +
-        TUNING.physics.gravity * dailyGravity * serveGravity * slowFall * dt,
-      this.fallSpeedLimit * slowFall * serveCap,
+      b.vy + this.trajectoryGravity(now) * dt,
+      this.fallSpeedLimit * slowFall * serveCap * moonGravity,
     )
+
+    // GUIDED MISSILE (W9.3): steering suave em direção ao ponteiro pressionado,
+    // aplicado por frame antes da integração e limitado pelas paredes (raio efetivo).
+    if (this.guidedMissileActive(now) && this.guidedMissileSteering) {
+      const steered = steerGuidedMissile({
+        x: b.x,
+        y: b.y,
+        vx: b.vx,
+        vy: b.vy,
+        pointerX: this.guidedMissilePointer.x,
+        pointerY: this.guidedMissilePointer.y,
+        dt,
+        radius: r,
+      })
+      b.vx = steered.vx
+      b.vy = steered.vy
+    }
+
     b.x += b.vx * dt
     b.y += b.vy * dt
     if (b.y < this.arcApexY) this.arcApexY = b.y
@@ -1235,15 +1384,44 @@ export class PlayScene extends Phaser.Scene {
     })
     if (outcome === 'bounceFloor') {
       b.y = bounceFloorResetY(bottom, r)
-      b.vy = bounceFloorVelocity(TUNING.powerup.bounceFloorLaunchSpeed)
+      // MOON GRAVITY: o quique sobe de 1850 para 2300 u/s.
+      const moonBounce = this.comboActive('moonGravity', now)
+      b.vy = bounceFloorVelocity(
+        moonBounce
+          ? TUNING.combo.moonGravityBounceSpeed
+          : TUNING.powerup.bounceFloorLaunchSpeed,
+      )
       this.arcApexY = b.y
       this.bufferedTap = null
       audio.play('spring')
       this.popLabel('BOUNCE!', CSS_PALETTE.bounceFloor, true, 92)
-      this.powerupHud.flashBounceFloor(this.time.now)
+      this.powerupHud.flashBounceFloor(now)
+      // PINBALL JACKPOT: fisga todas as moedas visíveis e solta o chafariz.
+      if (this.comboActive('pinballJackpot', now)) {
+        this.triggerPinballJackpot(bottom, now)
+      }
     } else if (outcome === 'safetyNet' || outcome === 'death') {
       this.die()
     }
+  }
+
+  /**
+   * Aceleração gravitacional efetiva (u/s²) do frame: base + LOW GRAVITY +
+   * saque + Feather (slow fall) + MOON GRAVITY. Fonte única para a física e
+   * para prever a trajetória do MIDAS ROCKET.
+   */
+  private trajectoryGravity(now: number): number {
+    const slowFall = this.slowFallUntil > now ? TUNING.powerup.featherFallScale : 1
+    const dailyGravity =
+      this.daily?.modifierId === 'low_gravity' ? LOW_GRAVITY_MULTIPLIER : 1
+    const serving = !this.started || this.serveMode
+    const serveGravity = serving ? TUNING.run.serveGravityScale : 1
+    const moonGravity = this.comboActive('moonGravity', now)
+      ? TUNING.combo.moonGravityScale
+      : 1
+    return (
+      TUNING.physics.gravity * dailyGravity * serveGravity * slowFall * moonGravity
+    )
   }
 
   private updateCamera(dt: number): void {
@@ -1567,6 +1745,7 @@ export class PlayScene extends Phaser.Scene {
       const contact = obstacle.contact(this.ball, {
         feverActive: this.isFever(),
         wreckingBallActive: this.wreckingBallActive(),
+        sniperShotActive: this.sniperShotActive(time),
       })
       if (contact) this.applyObstacleContact(obstacle, contact)
     }
@@ -1668,6 +1847,7 @@ export class PlayScene extends Phaser.Scene {
           audio.play('damp', { pitch: 0.9, volume: 0.85 })
           this.cameras.main.shake(40, TUNING.fx.shakeHard * contact.strength * 0.4)
           this.burst(contact.point.x, contact.point.y, PALETTE.wreckingBall, 4)
+          this.grantTitanBonus(obstacle, contact.point.x, contact.point.y)
           break
         }
         // A barreira nunca drena: devolve a bola para cima e para o lado, e
@@ -1715,6 +1895,17 @@ export class PlayScene extends Phaser.Scene {
           audio.play('coin', { pitch: 0.8 })
           this.burst(this.ball.x, this.ball.y, PALETTE.coin, 6)
         }
+        if (obstacle.kind === 'breakable') {
+          // TITAN SMASH: cada breakable destruído solta +3 moedas.
+          this.grantTitanBonus(obstacle, contact.point.x, contact.point.y)
+          // SNIPER SHOT: +10 moedas no primeiro breakable do voo do Aimed.
+          if (this.sniperShotActive() && !this.sniperFlightBonusClaimed) {
+            this.sniperFlightBonusClaimed = true
+            const sniperValue = this.addCoins(TUNING.combo.sniperBonusCoins)
+            this.popLabel(`+${sniperValue}`, CSS_PALETTE.ball, false, 96)
+            this.burst(contact.point.x, contact.point.y, PALETTE.gold, 6)
+          }
+        }
         this.checkMissions()
         break
       }
@@ -1741,6 +1932,7 @@ export class PlayScene extends Phaser.Scene {
           audio.play('birdHit', { pitch: wrecking ? 0.9 : 1.05, volume: 0.9 })
           if (wrecking) {
             this.burst(contact.point.x, contact.point.y, PALETTE.wreckingBall, 5)
+            this.grantTitanBonus(obstacle, contact.point.x, contact.point.y)
           }
         } else {
           audio.play('wall', { pitch: wrecking ? 1.1 : 1.7, volume: 0.5 })
@@ -1758,6 +1950,22 @@ export class PlayScene extends Phaser.Scene {
       result: contact.result,
       strength: contact.strength,
     })
+  }
+
+  /**
+   * TITAN SMASH: +3 moedas por obstáculo destruído/atravessado. O cooldown de
+   * contato do obstáculo (o mesmo já aplicado pela entidade) impede farm por
+   * frame; quebra (spent) e pássaro atingido só acontecem uma vez.
+   */
+  private grantTitanBonus(obstacle: ObstacleInstance, x: number, y: number): void {
+    if (!this.comboActive('titanSmash')) return
+    const now = this.time.now
+    const last = this.titanBonusAt.get(obstacle.root)
+    if (last !== undefined && now - last < TUNING.obstacle.contactCooldownMs) return
+    this.titanBonusAt.set(obstacle.root, now)
+    const value = this.addCoins(TUNING.combo.titanBonusCoins)
+    this.burst(x, y, PALETTE.gold, 4)
+    this.popLabel(`+${value}`, CSS_PALETTE.ball, false, 70)
   }
 
   /** Id estável por obstáculo (`root`) para o rastreamento anti-loop da barreira. */
@@ -1989,7 +2197,11 @@ export class PlayScene extends Phaser.Scene {
     switch (contact.result) {
       case 'collect': {
         const fever = this.isFever()
-        const value = this.addCoins(contact.coins ?? TUNING.collect.coinValue)
+        // GOLDEN VACUUM: moedas nascidas do Coin Trail valem ×2 já na base
+        // (Fever, Coin Doubler e DAILY continuam multiplicando depois).
+        const baseCoins = contact.coins ?? TUNING.collect.coinValue
+        const comboMultiplier = this.goldenVacuumCoins.get(item) ?? 1
+        const value = this.addCoins(baseCoins * comboMultiplier)
         // A cadeia avança sempre (mesmo que o áudio seja throttled).
         const pitch = this.coinChain.next(this.time.now)
         audio.play('coin', { pitch })
@@ -2114,9 +2326,9 @@ export class PlayScene extends Phaser.Scene {
   }
 
   /**
-   * Moedas de gameplay: Fever (×2) e Coin Doubler (×2) são multiplicativos.
-   * `applyBonuses = false` (recompensas/bônus de missão) paga o valor fixo,
-   * sem Fever nem Doubler.
+   * Moedas de gameplay: Fever (×2), Coin Doubler (×2) e DAILY (×2) são
+   * multiplicativos entre si. `applyBonuses = false` (recompensas/bônus de
+   * missão) paga o valor fixo, sem nenhum multiplicador.
    */
   private addCoins(amount: number, applyBonuses = true): number {
     if (!Number.isFinite(amount) || amount <= 0) return 0
@@ -2124,7 +2336,11 @@ export class PlayScene extends Phaser.Scene {
       applyBonuses && this.isFever() ? TUNING.streak.coinMultiplier : 1
     const doublerMultiplier =
       applyBonuses && this.coinDoublerActive ? TUNING.consumable.coinDoublerMultiplier : 1
-    const value = Math.max(1, Math.round(amount * feverMultiplier * doublerMultiplier))
+    const dailyMultiplier = applyBonuses && this.daily ? DAILY_COIN_MULTIPLIER : 1
+    const value = Math.max(
+      1,
+      Math.round(amount * feverMultiplier * doublerMultiplier * dailyMultiplier),
+    )
     this.coins += value
     this.chapterStats.coins += value
     this.hud.setCoins(this.coins)
@@ -2215,6 +2431,20 @@ export class PlayScene extends Phaser.Scene {
       }
       return
     }
+    // GUIDED MISSILE (W9.3): ponteiro pressionado vira steering (pausa e a
+    // barra de consumíveis continuam funcionando); sem estilingue/chute.
+    if (this.guidedMissileActive()) {
+      if (this.consumableBar.contains(screenX, screenY)) return
+      if (Phaser.Geom.Rectangle.Contains(this.pauseRect, screenX, screenY)) {
+        this.openPause()
+        return
+      }
+      if (!this.isMissilePointerAllowed(screenX, screenY)) return
+      this.guidedMissileSteering = true
+      this.guidedMissilePointer.x = x
+      this.guidedMissilePointer.y = y
+      return
+    }
     if (this.aiming) {
       if (this.aimUi.containsFire(screenX, screenY)) this.fireAim(false)
       return
@@ -2246,7 +2476,7 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private beginAim(x: number, y: number): void {
-    if (this.checkpointTransition) return
+    if (this.checkpointTransition || this.guidedMissileActive()) return
     this.aiming = true
     this.bufferedTap = null
     this.aimedArmed = false
@@ -2305,6 +2535,12 @@ export class PlayScene extends Phaser.Scene {
     this.lastArc((2 * shot.speed) / TUNING.physics.gravity, shot.ratio)
     this.markStarted()
     this.registerCleanKick(false)
+
+    // W9.3: efeitos de combo no voo do Aimed Shot.
+    const now = this.time.now
+    this.sniperFlightActive = this.comboActive('sniperShot', now)
+    this.sniperFlightBonusClaimed = false
+    if (this.comboActive('midasRocket', now)) this.spawnMidasRocketTrail(now)
 
     audio.play('perfect', { pitch: 0.9, volume: 0.9 })
     this.cameras.main.shake(90, 0.005)
@@ -2547,6 +2783,11 @@ export class PlayScene extends Phaser.Scene {
     this.contentBack.add(item.root)
     this.contentBack.sort('depth')
     this.interactives.push(item)
+    // GOLDEN VACUUM: a moeda do Coin Trail já nasce fisgada pelo ímã e ×2.
+    if (this.comboActive('goldenVacuum', now)) {
+      item.setLatched?.(true)
+      this.goldenVacuumCoins.set(item, TUNING.combo.goldenVacuumCoinMultiplier)
+    }
     this.burst(result.x, result.y, PALETTE.coinTrail, 2)
   }
 
@@ -2726,6 +2967,406 @@ export class PlayScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * W9.3: `true` se o deadline do combo ainda está no futuro (`isComboActive`).
+   * Fonte única para aplicar o efeito de cada combo no ponto de uso.
+   */
+  private comboActive(comboId: ComboId, now = this.time.now): boolean {
+    return isComboActive(this.comboEndsAt[comboId] ?? 0, now)
+  }
+
+  private guidedMissileActive(now = this.time.now): boolean {
+    return this.comboActive('guidedMissile', now)
+  }
+
+  /** Voo do Aimed Shot marcado pelo SNIPER SHOT (só enquanto o combo vale). */
+  private sniperShotActive(now = this.time.now): boolean {
+    return this.sniperFlightActive && this.comboActive('sniperShot', now)
+  }
+
+  /** Buffs com timer ativos agora, no formato de `detectActiveCombos`. */
+  private activeBuffList(now: number): PowerupBuffId[] {
+    const buffs: PowerupBuffId[] = []
+    if (this.magnetEndsAt > now) buffs.push('magnet')
+    if (this.bounceFloorUntil > now) buffs.push('bounceFloor')
+    if (this.sweetUntil > now) buffs.push('sweet')
+    if (this.slowFallUntil > now) buffs.push('feather')
+    if (this.coinTrailUntil > now) buffs.push('coinTrail')
+    if (this.wreckingBallUntil > now) buffs.push('wreckingBall')
+    if (this.adrenalineUntil > now) buffs.push('adrenaline')
+    if (this.giantBallUntil > now) buffs.push('giantBall')
+    return buffs
+  }
+
+  /** Deadlines atuais dos 8 buffs com timer (entrada de `extendComboDeadlines`). */
+  private currentBuffDeadlines(): Partial<Record<PowerupBuffId, number>> {
+    return {
+      magnet: this.magnetEndsAt,
+      bounceFloor: this.bounceFloorUntil,
+      sweet: this.sweetUntil,
+      feather: this.slowFallUntil,
+      coinTrail: this.coinTrailUntil,
+      wreckingBall: this.wreckingBallUntil,
+      adrenaline: this.adrenalineUntil,
+      giantBall: this.giantBallUntil,
+    }
+  }
+
+  /**
+   * Motor de combos (W9.3 / B9.3.2): expira deadlines vencidos, detecta pares
+   * ativos (`detectActiveCombos`), ativa cada combo novo uma vez (esticando os
+   * timers participantes sem encurtar) e mantém o chip do combo principal.
+   */
+  private updateCombos(now: number): void {
+    for (const id of COMBO_IDS) {
+      const endsAt = this.comboEndsAt[id]
+      if (endsAt === undefined) continue
+      if (!isComboActive(endsAt, now)) {
+        delete this.comboEndsAt[id]
+        if (id === 'guidedMissile') this.endGuidedMissile()
+      }
+    }
+
+    const detected = detectActiveCombos(this.activeBuffList(now), this.aimedArmed)
+    for (const id of detected) {
+      if (isComboActive(this.comboEndsAt[id] ?? 0, now)) continue
+      this.activateCombo(id, now)
+    }
+
+    this.activeCombos = COMBO_IDS.filter((id) =>
+      isComboActive(this.comboEndsAt[id] ?? 0, now),
+    )
+    this.refreshComboHud(now)
+  }
+
+  /** Ativa `comboId` em `now`: timers unificados, descoberta, banner e feedback. */
+  private activateCombo(comboId: ComboId, now: number): void {
+    const combo = getComboDef(comboId)
+    if (!combo) return
+    const { comboEndsAt, buffDeadlines } = extendComboDeadlines(
+      now,
+      comboId,
+      this.currentBuffDeadlines(),
+    )
+    for (const buff of Object.keys(buffDeadlines) as PowerupBuffId[]) {
+      const until = buffDeadlines[buff]
+      if (until !== undefined && Number.isFinite(until)) {
+        this.applyBuffDeadline(buff, until, now)
+      }
+    }
+    this.comboEndsAt[comboId] = comboEndsAt
+    if (comboId === 'guidedMissile') this.beginGuidedMissile()
+
+    this.recordDiscoveredCombo(comboId)
+    this.activeCombos = COMBO_IDS.filter((id) =>
+      isComboActive(this.comboEndsAt[id] ?? 0, now),
+    )
+    this.refreshComboHud(now, true)
+    this.showComboBanner(comboId, combo.name)
+    audio.play('fever', { pitch: 1.24, volume: 0.9 })
+    this.cameras.main.flash(140, 255, 220, 140)
+    this.burst(this.ball.x, this.ball.y, comboAccentColor(comboId), 10)
+    this.burst(this.ball.x, this.ball.y, PALETTE.cream, 6)
+  }
+
+  /**
+   * Estende o timer de um buff participante do combo (nunca encurta) e
+   * reabre o HUD/aura correspondente sem repetir popup/SFX de ativação.
+   */
+  private applyBuffDeadline(buff: PowerupBuffId, until: number, now: number): void {
+    switch (buff) {
+      case 'magnet':
+        this.magnetEndsAt = Math.max(this.magnetEndsAt, until)
+        this.magnetDurationMs = Math.max(this.magnetDurationMs, this.magnetEndsAt - now)
+        this.magnetHudAt = 0
+        this.magnetAura.setVisible(true)
+        break
+      case 'bounceFloor':
+        this.bounceFloorUntil = Math.max(this.bounceFloorUntil, until)
+        this.bounceFloorHudAt = 0
+        break
+      case 'sweet':
+        this.sweetUntil = Math.max(this.sweetUntil, until)
+        this.sweetHudAt = 0
+        this.sweetMarker.setVisible(true)
+        break
+      case 'feather':
+        this.slowFallUntil = Math.max(this.slowFallUntil, until)
+        this.slowFallDurationMs = Math.max(this.slowFallDurationMs, this.slowFallUntil - now)
+        this.featherHudAt = 0
+        break
+      case 'coinTrail': {
+        const wasActive = isCoinTrailActive(this.coinTrailUntil, now)
+        this.coinTrailUntil = Math.max(this.coinTrailUntil, until)
+        this.coinTrailDurationMs = Math.max(this.coinTrailDurationMs, this.coinTrailUntil - now)
+        if (!wasActive) this.coinTrailLastSpawnAt = Number.NEGATIVE_INFINITY
+        this.coinTrailHudAt = 0
+        this.coinTrailAura.setVisible(true)
+        break
+      }
+      case 'wreckingBall':
+        this.wreckingBallUntil = Math.max(this.wreckingBallUntil, until)
+        this.wreckingBallDurationMs = Math.max(
+          this.wreckingBallDurationMs,
+          this.wreckingBallUntil - now,
+        )
+        this.wreckingBallHudAt = 0
+        this.wreckingBallAura.setVisible(true)
+        break
+      case 'adrenaline':
+        this.adrenalineUntil = Math.max(this.adrenalineUntil, until)
+        this.adrenalineDurationMs = Math.max(
+          this.adrenalineDurationMs,
+          this.adrenalineUntil - now,
+        )
+        this.adrenalineHudAt = 0
+        this.adrenalineAura.setVisible(true)
+        this.stamina.setAdrenalineActive(true)
+        this.updateStaminaUi()
+        break
+      case 'giantBall':
+        this.giantBallUntil = Math.max(this.giantBallUntil, until)
+        this.giantBallDurationMs = Math.max(
+          this.giantBallDurationMs,
+          this.giantBallUntil - now,
+        )
+        this.giantBallHudAt = 0
+        this.giantBallAura.setVisible(true)
+        this.syncBallRadius(now)
+        this.setGiantBallVisual(true)
+        break
+    }
+  }
+
+  /**
+   * GUIDED MISSILE: consome o Aimed armado e entra em modo míssil sem exigir
+   * o freeze do estilingue (cancela mira em andamento, se houver).
+   */
+  private beginGuidedMissile(): void {
+    this.aimedArmed = false
+    this.powerupHud.setAimed(false)
+    if (this.aiming) {
+      this.aiming = false
+      this.aimTimerStarted = false
+      this.aimEndsAt = 0
+      this.aimUi.hide()
+      this.kickRing.setVisible(false)
+    }
+    this.bufferedTap = null
+    this.guidedMissileSteering = false
+    this.guidedMissileTrailAt = 0
+  }
+
+  private endGuidedMissile(): void {
+    this.guidedMissileSteering = false
+    this.guidedMissileTrailAt = 0
+  }
+
+  /** Persiste o combo recém-descoberto no save (sem sobrescrever outras fontes). */
+  private recordDiscoveredCombo(comboId: ComboId): void {
+    const save = this.registry.get('save') as SaveV1 | undefined
+    if (!save) return
+    const current = save.discoveredCombos ?? []
+    if (current.includes(comboId)) return
+    const next = addDiscoveredCombo(current, comboId)
+    this.persistSave({ ...save, discoveredCombos: next })
+  }
+
+  /** Restante do combo limitado à duração configurada (evita epsilon de float). */
+  private remainingComboMs(comboId: ComboId, now: number): number {
+    const duration = comboDurationFor(comboId)
+    return Math.min(duration, Math.max(0, (this.comboEndsAt[comboId] ?? now) - now))
+  }
+
+  /** Atualiza o chip do combo principal (nome + barra + segundos). */
+  private refreshComboHud(now: number, force = false): void {
+    const primary = primaryCombo(this.activeCombos, this.comboEndsAt, now)
+    if (!primary) {
+      if (this.comboHudCombo !== null || force) {
+        this.comboHudCombo = null
+        this.comboHudAt = 0
+        this.powerupHud.setCombo(false, 0, TUNING.combo.durationMs)
+      }
+      return
+    }
+    if (!force && now < this.comboHudAt && this.comboHudCombo === primary) return
+    this.comboHudAt = now + 100
+    this.comboHudCombo = primary
+    const remaining = this.remainingComboMs(primary, now)
+    this.powerupHud.setCombo(
+      true,
+      remaining,
+      comboDurationFor(primary),
+      getComboDef(primary)?.name,
+    )
+  }
+
+  /** Banner `COMBO! <NOME>` com destaque temático abaixo do HUD do topo. */
+  private showComboBanner(comboId: ComboId, name: string): void {
+    this.clearComboBanner()
+    const { width } = TUNING.world
+    const accent = comboAccentColor(comboId)
+    /** Desce o banner se a pilha de chips crescer (5+ buffs), sem cobrir o HUD. */
+    const bannerY = Math.min(500, Math.max(COMBO_BANNER.y, this.powerupHud.stackBottom + 28))
+    const container = this.add
+      .container(width / 2, bannerY)
+      .setScrollFactor(0)
+      .setDepth(COMBO_BANNER.depth)
+      .setAlpha(0)
+      .setScale(0.86)
+    const text = this.add
+      .text(0, 0, `COMBO! ${name}`, {
+        fontFamily: FONT_SANS,
+        fontSize: '22px',
+        color: CSS_PALETTE.gold,
+        fontStyle: 'bold',
+        stroke: CSS_PALETTE.inkNavy,
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setLetterSpacing(2)
+    const plateWidth = Math.min(width - 48, text.width + 48)
+    const plate = this.add.graphics()
+    plate.fillStyle(PALETTE.inkNavy, 0.84)
+    plate.fillRoundedRect(-plateWidth / 2, -26, plateWidth, 52, 12)
+    plate.lineStyle(2, accent, 0.95)
+    plate.strokeRoundedRect(-plateWidth / 2, -26, plateWidth, 52, 12)
+    plate.lineStyle(1, PALETTE.cream, 0.3)
+    plate.strokeRoundedRect(-plateWidth / 2 + 5, -21, plateWidth - 10, 42, 9)
+    container.add([plate, text])
+    this.comboBanner = container
+    this.tweens.add({
+      targets: container,
+      alpha: 1,
+      scale: 1,
+      duration: TUNING.checkpoint.fadeInMs,
+      ease: 'Back.out',
+    })
+    this.tweens.add({
+      targets: container,
+      alpha: 0,
+      y: bannerY - 22,
+      delay: TUNING.checkpoint.fadeInMs + COMBO_BANNER.holdMs,
+      duration: COMBO_BANNER.fadeMs,
+      ease: 'Quad.out',
+      onComplete: () => {
+        if (this.comboBanner === container) this.comboBanner = null
+        container.destroy()
+      },
+    })
+  }
+
+  private clearComboBanner(): void {
+    const banner = this.comboBanner
+    if (!banner) return
+    this.tweens.killTweensOf(banner)
+    banner.destroy()
+    this.comboBanner = null
+  }
+
+  /** Rastro de foguete do GUIDED MISSILE (puff atrás da bola a cada intervalo). */
+  private updateMissileTrail(now: number): void {
+    if (!this.guidedMissileActive(now)) return
+    if (now < this.guidedMissileTrailAt) return
+    this.guidedMissileTrailAt = now + TUNING.combo.guidedMissileTrailIntervalMs
+    const speed = Math.hypot(this.ball.vx, this.ball.vy)
+    const backX = speed > 1 ? -this.ball.vx / speed : 0
+    const backY = speed > 1 ? -this.ball.vy / speed : 0
+    const x = this.ball.x + backX * this.ball.r
+    const y = this.ball.y + backY * this.ball.r
+    const puff = this.add
+      .circle(x, y, 8, PALETTE.coral, 0.8)
+      .setStrokeStyle(2, PALETTE.amber, 0.75)
+      .setDepth(9)
+    this.contentFront.add(puff)
+    this.tweens.add({
+      targets: puff,
+      x: x + backX * 30,
+      y: y + backY * 30,
+      alpha: 0,
+      scale: 0.25,
+      duration: 280,
+      ease: 'Quad.out',
+      onComplete: () => puff.destroy(),
+    })
+  }
+
+  /**
+   * MIDAS ROCKET: rastro denso de `coin_special` ao longo da subida do Aimed
+   * Shot até o ápice (posições puras de `midasRocketTrail`).
+   */
+  private spawnMidasRocketTrail(now: number): void {
+    const points = midasRocketTrail({
+      x: this.ball.x,
+      y: this.ball.y,
+      vx: this.ball.vx,
+      vy: this.ball.vy,
+      gravity: this.trajectoryGravity(now),
+    })
+    for (let i = 0; i < points.length; i += 1) {
+      const point = points[i]
+      if (!point) continue
+      const item = createInteractive(this, {
+        kind: 'coin',
+        x: point.x,
+        y: point.y,
+        variation: ((i * 0.137) % 1 + 1) % 1,
+        special: true,
+      })
+      if (!item) continue
+      this.contentBack.add(item.root)
+      this.contentBack.sort('depth')
+      this.interactives.push(item)
+    }
+    if (points.length > 0) this.burst(this.ball.x, this.ball.y, PALETTE.amber, 6)
+  }
+
+  /**
+   * PINBALL JACKPOT: fisga todas as moedas visíveis na tela e solta o
+   * chafariz garantido de 6–8 moedas douradas do piso (RNG determinístico).
+   */
+  private triggerPinballJackpot(floorY: number, now: number): void {
+    const top = this.cameraY
+    const bottom = this.cameraY + TUNING.world.height
+    for (const item of this.interactives) {
+      if (item.kind !== 'coin' || item.spent) continue
+      if (item.bounds.bottom < top || item.bounds.top > bottom) continue
+      item.setLatched?.(true)
+    }
+    // Um único disparo por quique (guarda contra duplicação no mesmo frame).
+    if (now - this.lastPinballBounceAt < TUNING.obstacle.contactCooldownMs) return
+    this.lastPinballBounceAt = now
+    const coins = pinballFountainCoins({
+      x: this.ball.x,
+      floorY,
+      rng: this.pinballRng,
+    })
+    for (let i = 0; i < coins.length; i += 1) {
+      const coin = coins[i]
+      if (!coin) continue
+      const item = createInteractive(this, {
+        kind: 'coin',
+        x: coin.x,
+        y: coin.y,
+        variation: ((i * 0.173) % 1 + 1) % 1,
+      })
+      if (!item) continue
+      this.contentBack.add(item.root)
+      this.contentBack.sort('depth')
+      this.interactives.push(item)
+    }
+    this.burst(this.ball.x, floorY - 14, PALETTE.gold, 10)
+    this.burst(this.ball.x, floorY - 14, PALETTE.cream, 5)
+  }
+
+  /** Pontos de tela permitidos para o steering do míssil (fora de HUD/pausa). */
+  private isMissilePointerAllowed(screenX: number, screenY: number): boolean {
+    if (this.consumableBar.contains(screenX, screenY)) return false
+    if (Phaser.Geom.Rectangle.Contains(this.pauseRect, screenX, screenY)) return false
+    if (screenY < MISSILE_HUD_TOP) return false
+    return true
+  }
+
   /** Itens que a barra deve mostrar: cargas não usadas + armados aguardando efeito. */
   private barItems(): ActivatableId[] {
     const visible = new Set<ActivatableId>()
@@ -2836,6 +3477,7 @@ export class PlayScene extends Phaser.Scene {
   private computeTapKick(x: number, y: number): KickResult {
     const chutao = this.chutaoArmed
     const sweet = this.sweetUntil > this.time.now
+    const bulletTime = sweet && this.comboActive('bulletTime', this.time.now)
     const result = computeKick(this.ball, { x, y }, {
       fallDistance: this.fallDistance(),
       overrideSpeed: chutao ? TUNING.consumable.chutaoSpeed : undefined,
@@ -2846,8 +3488,11 @@ export class PlayScene extends Phaser.Scene {
       perfectWindow: sweet
         ? TUNING.kick.perfectWindow * TUNING.powerup.sweetWindowScale
         : undefined,
+      // BULLET TIME (W9.3): Perfect vale +150 u/s em vez de +90.
       perfectBonus: sweet
-        ? TUNING.perfect.speedBonus * TUNING.powerup.sweetBonusScale
+        ? bulletTime
+          ? TUNING.combo.bulletTimePerfectBonus
+          : TUNING.perfect.speedBonus * TUNING.powerup.sweetBonusScale
         : undefined,
     })
     if (result.kind === 'kick' && chutao) {
@@ -2904,25 +3549,38 @@ export class PlayScene extends Phaser.Scene {
     DEBUG_STATE.giantBallRemaining = giantRemaining
     DEBUG_STATE.ballRadius = this.ball.r
     DEBUG_STATE.ballScale = this.ballArt ? this.ballArt.scaleX : 1
+    const activeComboList = COMBO_IDS.filter((id) =>
+      isComboActive(this.comboEndsAt[id] ?? 0, now),
+    )
+    const primary = primaryCombo(activeComboList, this.comboEndsAt, now)
+    const primaryDef = primary ? getComboDef(primary) : undefined
+    const comboRemaining = primary ? this.remainingComboMs(primary, now) : 0
+    const missileActive = this.guidedMissileActive(now)
+    DEBUG_STATE.combo = primaryDef?.name ?? '—'
+    DEBUG_STATE.comboRemaining = comboRemaining
+    DEBUG_STATE.guidedMissile = missileActive
+    DEBUG_STATE.dailyCoinMultiplier = this.daily ? DAILY_COIN_MULTIPLIER : 1
     DEBUG_STATE.powerup = this.aiming
       ? 'aiming'
-      : this.magnetEndsAt > now
-        ? 'magnet'
-        : this.aimedArmed
-          ? 'aimed'
-          : this.bounceFloorUntil > now
-            ? 'bounceFloor'
-            : this.sweetUntil > now
-              ? 'sweet'
-              : coinTrailRemaining > 0
-                ? 'coinTrail'
-                : wreckingRemaining > 0
-                  ? 'wreckingBall'
-                  : adrenalineRemaining > 0
-                    ? 'adrenaline'
-                    : giantRemaining > 0
-                      ? 'giantBall'
-                      : '—'
+      : missileActive
+        ? 'guidedMissile'
+        : this.magnetEndsAt > now
+          ? 'magnet'
+          : this.aimedArmed
+            ? 'aimed'
+            : this.bounceFloorUntil > now
+              ? 'bounceFloor'
+              : this.sweetUntil > now
+                ? 'sweet'
+                : coinTrailRemaining > 0
+                  ? 'coinTrail'
+                  : wreckingRemaining > 0
+                    ? 'wreckingBall'
+                    : adrenalineRemaining > 0
+                      ? 'adrenaline'
+                      : giantRemaining > 0
+                        ? 'giantBall'
+                        : '—'
     const buffSummary = [
       coinTrailRemaining > 0 ? `ct ${Math.ceil(coinTrailRemaining / 1000)}s` : '',
       wreckingRemaining > 0 ? `wb ${Math.ceil(wreckingRemaining / 1000)}s` : '',
@@ -2931,7 +3589,11 @@ export class PlayScene extends Phaser.Scene {
     ]
       .filter((entry) => entry.length > 0)
       .join(' ')
-    DEBUG_STATE.extra = `obs ${this.obstacles.length} · itv ${this.interactives.length} · goal ${this.goals.length} · items ${[...this.runItems].join(',') || '—'} · cp ${this.completedCheckpoints}${this.pitStopOpen ? ' PIT' : ''}${this.coinDoublerActive ? ' ×2' : ''}${buffSummary ? ` · buffs ${buffSummary}` : ''}`
+    const comboSummary = primary
+      ? ` · combo ${primaryDef?.name ?? primary} ${Math.ceil(comboRemaining / 1000)}s`
+      : ''
+    const dailyTag = this.daily ? ` daily×${DAILY_COIN_MULTIPLIER}` : ''
+    DEBUG_STATE.extra = `obs ${this.obstacles.length} · itv ${this.interactives.length} · goal ${this.goals.length} · items ${[...this.runItems].join(',') || '—'} · cp ${this.completedCheckpoints}${this.pitStopOpen ? ' PIT' : ''}${this.coinDoublerActive ? ' ×2' : ''}${buffSummary ? ` · buffs ${buffSummary}` : ''}${comboSummary}${missileActive ? ' MISSILE' : ''}${dailyTag}`
   }
 
   private handleTap(x: number, y: number): void {
@@ -2940,6 +3602,8 @@ export class PlayScene extends Phaser.Scene {
       if (this.retryReady) this.retry()
       return
     }
+    // No GUIDED MISSILE o toque pressionado é steering, nunca chute/estilingue.
+    if (this.guidedMissileActive()) return
     if (this.serveMode) {
       this.handleServeTap(x, y)
       return
@@ -2994,6 +3658,10 @@ export class PlayScene extends Phaser.Scene {
 
   private resolveBufferedTap(): void {
     if (this.checkpointTransition) return
+    if (this.guidedMissileActive()) {
+      this.bufferedTap = null
+      return
+    }
     const buffered = this.bufferedTap
     if (!buffered) return
 
@@ -3059,6 +3727,9 @@ export class PlayScene extends Phaser.Scene {
     // O chute que zerou a barra ainda é aplicado; a exaustão começa depois.
     if (spend.justExhausted) this.startExhaustion()
 
+    // Um chute normal encerra o "voo do Aimed" do SNIPER SHOT.
+    this.sniperFlightActive = false
+    this.sniperFlightBonusClaimed = false
     this.ball.vx = result.vx
     this.ball.vy = result.vy
     this.showKickDirection(this.ball.vx, this.ball.vy)
@@ -3183,6 +3854,11 @@ export class PlayScene extends Phaser.Scene {
     if (perfect) {
       this.chapterStats.perfects += 1
       this.runStats.perfects += 1
+      // BULLET TIME (W9.3): cada Perfect no combo rende +2 moedas extras.
+      if (this.comboActive('bulletTime')) {
+        const bonus = this.addCoins(TUNING.combo.bulletTimeBonusCoins)
+        if (bonus > 0) this.burst(this.ball.x, this.ball.y, PALETTE.amber, 5)
+      }
     }
     this.updateStreakHud()
 
@@ -3674,6 +4350,14 @@ export class PlayScene extends Phaser.Scene {
     this.wreckingBallHudAt = shift(this.wreckingBallHudAt)
     this.adrenalineHudAt = shift(this.adrenalineHudAt)
     this.giantBallHudAt = shift(this.giantBallHudAt)
+    // W9.3: deadlines dos combos e estado temporal do míssil/trail pausam junto.
+    for (const id of COMBO_IDS) {
+      const endsAt = this.comboEndsAt[id]
+      if (endsAt !== undefined) this.comboEndsAt[id] = shift(endsAt)
+    }
+    this.comboHudAt = shift(this.comboHudAt)
+    this.guidedMissileTrailAt = shift(this.guidedMissileTrailAt)
+    this.lastPinballBounceAt = shift(this.lastPinballBounceAt)
     this.trailAt = shift(this.trailAt)
     this.fillerAt = shift(this.fillerAt)
     // Último spawn do Coin Trail usa o mesmo relógio da cena.
@@ -3731,8 +4415,9 @@ export class PlayScene extends Phaser.Scene {
   }
 
   /**
-   * Snapshot estável dos 4 buffs da W9.2 + raio/escala efetivos da bola, para
-   * o smoke/verificação. `now` é o relógio da cena usado nos remainingMs.
+   * Snapshot estável dos buffs + estado de combos (W9.3) + raio/escala
+   * efetivos da bola, para o smoke/verificação. `now` é o relógio da cena
+   * usado nos remainingMs.
    */
   getPowerupSnapshot(): {
     now: number
@@ -3752,12 +4437,39 @@ export class PlayScene extends Phaser.Scene {
     staminaExhausted: boolean
     staminaAdrenaline: boolean
     streak: number
+    /** W9.3: id do combo principal (ordem do catálogo) ou null. */
+    combo: ComboId | null
+    /** W9.3: nome in-game do combo principal (ex.: `GOLDEN VACUUM`) ou null. */
+    comboName: string | null
+    comboRemainingMs: number
+    comboDurationMs: number
+    /** W9.3: todos os combos ativos (deadline > now), na ordem do catálogo. */
+    activeCombos: ComboId[]
+    guidedMissile: boolean
+    guidedMissileRemainingMs: number
+    guidedMissileSteering: boolean
+    /** SNIPER SHOT: voo do Aimed marcado (combo ativo) ainda em curso. */
+    sniperFlight: boolean
+    /** W9.3 / B9.3.3: ×2 em runs DAILY, 1 fora delas. */
+    dailyCoinMultiplier: number
+    discoveredCombos: ComboId[]
   } {
     const now = this.time.now
     const coinTrailRemainingMs = Math.max(0, this.coinTrailUntil - now)
     const wreckingBallRemainingMs = Math.max(0, this.wreckingBallUntil - now)
     const adrenalineRemainingMs = Math.max(0, this.adrenalineUntil - now)
     const giantBallRemainingMs = Math.max(0, this.giantBallUntil - now)
+    const activeComboList = COMBO_IDS.filter((id) =>
+      isComboActive(this.comboEndsAt[id] ?? 0, now),
+    )
+    const primary = primaryCombo(activeComboList, this.comboEndsAt, now)
+    const primaryDef = primary ? getComboDef(primary) : undefined
+    const comboRemainingMs = primary ? this.remainingComboMs(primary, now) : 0
+    const guidedMissile = this.guidedMissileActive(now)
+    const guidedMissileRemainingMs = guidedMissile
+      ? this.remainingComboMs('guidedMissile', now)
+      : 0
+    const save = this.registry.get('save') as SaveV1 | undefined
     return {
       now,
       coinTrail: coinTrailRemainingMs > 0,
@@ -3776,6 +4488,17 @@ export class PlayScene extends Phaser.Scene {
       staminaExhausted: this.stamina.exhausted,
       staminaAdrenaline: this.stamina.adrenaline,
       streak: this.streak.count,
+      combo: primary,
+      comboName: primaryDef?.name ?? null,
+      comboRemainingMs,
+      comboDurationMs: primary ? comboDurationFor(primary) : 0,
+      activeCombos: activeComboList,
+      guidedMissile,
+      guidedMissileRemainingMs,
+      guidedMissileSteering: guidedMissile && this.guidedMissileSteering,
+      sniperFlight: this.sniperShotActive(now),
+      dailyCoinMultiplier: this.daily ? DAILY_COIN_MULTIPLIER : 1,
+      discoveredCombos: [...(save?.discoveredCombos ?? [])],
     }
   }
 
@@ -3805,6 +4528,54 @@ export class PlayScene extends Phaser.Scene {
     return false
   }
 
+  /**
+   * Atalho de debug/smoke (W9.3): ativa os dois participantes do par pelo
+   * fluxo normal (pickup) e roda o motor de combos no mesmo tick, devolvendo
+   * `true` se o combo ficou ativo. `GUIDED MISSILE` consome o Aimed armado e
+   * entra em modo míssil por 5 s. Devolve false para id inválido ou run morta.
+   */
+  debugActivateCombo(comboId: ComboId): boolean {
+    if (this.dead || !isComboId(comboId)) return false
+    const combo = getComboDef(comboId)
+    if (!combo) return false
+
+    for (const participant of combo.pair) {
+      switch (participant) {
+        case 'aimed':
+          this.aimedArmed = true
+          this.powerupHud.setAimed(true)
+          break
+        case 'magnet':
+          this.activateMagnet()
+          break
+        case 'bounceFloor':
+          this.activateBounceFloor()
+          break
+        case 'sweet':
+          this.activateSweet()
+          break
+        case 'feather':
+          this.activateFeather()
+          break
+        case 'coinTrail':
+          this.activateCoinTrail()
+          break
+        case 'wreckingBall':
+          this.activateWreckingBall()
+          break
+        case 'adrenaline':
+          this.activateAdrenaline()
+          break
+        case 'giantBall':
+          this.activateGiantBall()
+          break
+      }
+    }
+    const now = this.time.now
+    this.updateCombos(now)
+    return isComboActive(this.comboEndsAt[comboId] ?? 0, now)
+  }
+
   private debugResetBuffs(): void {
     DEBUG_STATE.coinTrailRemaining = 0
     DEBUG_STATE.wreckingBallRemaining = 0
@@ -3812,6 +4583,9 @@ export class PlayScene extends Phaser.Scene {
     DEBUG_STATE.giantBallRemaining = 0
     DEBUG_STATE.ballRadius = TUNING.ball.radius
     DEBUG_STATE.ballScale = 1
+    DEBUG_STATE.combo = '—'
+    DEBUG_STATE.comboRemaining = 0
+    DEBUG_STATE.guidedMissile = false
   }
 
   /** Ajusta cor e contorno do popup para o regime claro/escuro de `themeAt(meters)`. */
@@ -3956,6 +4730,19 @@ export class PlayScene extends Phaser.Scene {
     this.powerupHud.setWreckingBall(false, 0, TUNING.powerup.wreckingBallDurationMs)
     this.powerupHud.setAdrenaline(false, 0, TUNING.powerup.adrenalineDurationMs)
     this.powerupHud.setGiantBall(false, 0, TUNING.powerup.giantBallDurationMs)
+    this.powerupHud.setCombo(false, 0, TUNING.combo.durationMs)
+    this.comboEndsAt = {}
+    this.activeCombos = []
+    this.clearComboBanner()
+    this.guidedMissileSteering = false
+    this.guidedMissileTrailAt = 0
+    this.sniperFlightActive = false
+    this.sniperFlightBonusClaimed = false
+    this.goldenVacuumCoins = new WeakMap<object, number>()
+    this.titanBonusAt = new WeakMap<object, number>()
+    this.comboHudAt = 0
+    this.comboHudCombo = null
+    this.lastPinballBounceAt = Number.NEGATIVE_INFINITY
     this.coinDoublerActive = false
     this.coinDoublerHudAt = 0
     this.magnetAura.setVisible(false)

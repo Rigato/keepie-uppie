@@ -101,3 +101,29 @@ describe('shouldShatterBreakable com Wrecking Ball', () => {
     expect(shouldShatterBreakable('reinforced', 10, true, 99999, false)).toBe(false)
   })
 })
+
+describe('shouldShatterBreakable com SNIPER SHOT', () => {
+  const variants = [undefined, 'normal', 'vault', 'reinforced'] as const
+
+  it('todas as variantes quebram em qualquer velocidade durante o voo do Aimed', () => {
+    for (const variant of variants) {
+      for (const speed of [0, 1, 100, breakSpeed - 1, reinforcedBreakSpeed - 1]) {
+        expect(shouldShatterBreakable(variant, speed, false, undefined, false, true)).toBe(true)
+      }
+    }
+  })
+
+  it('sem sniperShotActive, o limiar por variante continua valendo', () => {
+    for (const variant of variants) {
+      expect(
+        shouldShatterBreakable(variant, 0, false, undefined, false, false),
+      ).toBe(false)
+    }
+    expect(shouldShatterBreakable('reinforced', reinforcedBreakSpeed, false, undefined, false, false)).toBe(true)
+  })
+
+  it('é aditivo ao Wrecking Ball (ambos forçam a quebra)', () => {
+    expect(shouldShatterBreakable('reinforced', 10, false, 99999, true, true)).toBe(true)
+    expect(shouldShatterBreakable('vault', 10, true, 99999, false, true)).toBe(true)
+  })
+})

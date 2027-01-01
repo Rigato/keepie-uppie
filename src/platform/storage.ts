@@ -20,6 +20,7 @@ import {
   sanitizeMissionsSave,
   type MissionsSave,
 } from '../core/missions'
+import { sanitizeDiscoveredCombos, type ComboId } from '../core/powerup-combos'
 import type { PlatformStorage } from './types'
 
 export const SAVE_KEY = 'save'
@@ -58,6 +59,8 @@ export interface SaveV1 {
   equippedTrail: string
   /** Melhor score local do Desafio Diário (Onda 4), ou `null` se nunca jogou. */
   dailyBest: DailyBest | null
+  /** Combos já formados ao menos uma vez (W9.3). Ausente em saves antigos. */
+  discoveredCombos: ComboId[]
 }
 
 /** Save novo, com inventário, loadout, missões e cosméticos próprios (sem objetos compartilhados). */
@@ -76,6 +79,7 @@ export function createDefaultSave(): SaveV1 {
     unlockedTrails: sanitizeUnlockedTrails([]),
     equippedTrail: DEFAULT_TRAIL_ID,
     dailyBest: null,
+    discoveredCombos: [],
   }
 }
 
@@ -169,9 +173,9 @@ function sanitizeDailyBest(raw: unknown): DailyBest | null {
  * Aceita qualquer coisa vinda do storage e devolve um save válido.
  * Save desconhecido/corrompido não derruba o jogo: começa do zero.
  * Saves da 0.2.0 (sem inventário/loja), da 0.11.1 (sem capítulos), da
- * 0.12.2 (sem missões/startChapter) e da 0.12.x (sem cosméticos/dailyBest)
- * viram um save com os campos aditivos novos nos defaults seguros, sem perder
- * os campos existentes.
+ * 0.12.2 (sem missões/startChapter), da 0.12.x (sem cosméticos/dailyBest) e
+ * da W9.2 (sem discoveredCombos) viram um save com os campos aditivos novos
+ * nos defaults seguros, sem perder os campos existentes.
  */
 export function sanitizeSave(raw: unknown): SaveV1 {
   if (!raw || typeof raw !== 'object') return createDefaultSave()
@@ -193,6 +197,7 @@ export function sanitizeSave(raw: unknown): SaveV1 {
     unlockedTrails,
     equippedTrail: sanitizeEquippedTrail(obj.equippedTrail, unlockedTrails),
     dailyBest: sanitizeDailyBest(obj.dailyBest),
+    discoveredCombos: sanitizeDiscoveredCombos(obj.discoveredCombos),
   }
   const startChapter = sanitizeStartChapter(obj.startChapter)
   if (startChapter !== undefined) save.startChapter = startChapter

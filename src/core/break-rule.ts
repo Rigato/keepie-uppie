@@ -37,6 +37,8 @@ export function breakThresholdFor(
  *   continua exigindo o limiar reforçado.
  * - Com Wrecking Ball (`wreckingBallActive`): TODAS as variantes (inclusive
  *   `reinforced`) quebram em qualquer velocidade, sem importar o limiar.
+ * - Com SNIPER SHOT (`sniperShotActive`, W9.3): o voo do Aimed Shot atravessa
+ *   qualquer variante (inclusive `reinforced`/`vault`) sem perder velocidade.
  */
 export function shouldShatterBreakable(
   variant: BreakableVariant | string | undefined,
@@ -44,9 +46,10 @@ export function shouldShatterBreakable(
   feverActive = false,
   breakSpeedOverride?: number,
   wreckingBallActive = false,
+  sniperShotActive = false,
 ): boolean {
   const kind = resolveBreakableVariant(variant)
-  if (wreckingBallActive) return true
+  if (wreckingBallActive || sniperShotActive) return true
   if (feverActive && kind !== 'reinforced') return true
   const threshold = breakSpeedOverride ?? breakThresholdFor(kind)
   return speed >= threshold

@@ -5,6 +5,7 @@ import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 
 type TimedIcon =
+  | 'combo'
   | 'magnet'
   | 'aimed'
   | 'bounceFloor'
@@ -66,11 +67,13 @@ class TimedChip {
   private readonly icon: TimedIcon
   private readonly height: number
   private readonly showBar: boolean
+  /** Chip de combo: borda/brilho destacados para leitura imediata. */
+  private readonly emphasis: boolean
   private x: number = STACK.x
   private y: number = STACK.top
   private active = false
-  /** -1 força a atualização do texto na próxima ativação. */
-  private lastValue = -1
+  /** String vazia força a atualização do texto na próxima ativação. */
+  private lastText = ''
   private lastRatio = 0
 
   constructor(
@@ -78,18 +81,20 @@ class TimedChip {
     icon: TimedIcon,
     color: number,
     text: string,
-    options: { height?: number; showBar?: boolean } = {},
+    options: { height?: number; showBar?: boolean; emphasis?: boolean } = {},
   ) {
     this.icon = icon
     this.color = color
     this.height = options.height ?? CHIP.height
     this.showBar = options.showBar ?? true
+    this.emphasis = options.emphasis ?? false
     this.gfx = scene.add.graphics().setScrollFactor(0).setDepth(100).setVisible(false)
     this.label = scene.add
       .text(STACK.x + CHIP.textInsetX, STACK.top + CHIP.contentY, text, {
         fontFamily: FONT_MONO,
         fontSize: '12px',
-        color: CSS_PALETTE.ink,
+        // O chip de combo usa placa navy/creme para contraste no destaque.
+        color: this.emphasis ? CSS_PALETTE.cream : CSS_PALETTE.ink,
       })
       .setOrigin(0, 0.5)
       .setScrollFactor(0)
@@ -138,19 +143,20 @@ class TimedChip {
     text: string,
     value: number,
   ): void {
+    void value
     this.active = active
     if (!active) {
       this.gfx.setVisible(false)
       this.label.setVisible(false)
-      this.lastValue = -1
+      this.lastText = ''
       return
     }
 
     this.gfx.setVisible(true)
     this.label.setVisible(true)
 
-    if (value !== this.lastValue) {
-      this.lastValue = value
+    if (text !== this.lastText) {
+      this.lastText = text
       this.label.setText(text)
     }
 
@@ -168,9 +174,18 @@ class TimedChip {
     const g = this.gfx
 
     g.clear()
-    g.fillStyle(PALETTE.bg, 0.82)
-    g.fillRoundedRect(x, y, width, height, radius)
-    g.lineStyle(1, this.color, 0.5)
+    if (this.emphasis) {
+      // Halo externo + placa navy com texto creme: o chip de combo se destaca
+      // dos chips de powerup comuns sem sair do mesmo empilhamento.
+      g.fillStyle(this.color, 0.18)
+      g.fillRoundedRect(x - 4, y - 4, width + 8, height + 8, radius + 4)
+      g.fillStyle(PALETTE.inkNavy, 0.86)
+      g.fillRoundedRect(x, y, width, height, radius)
+    } else {
+      g.fillStyle(PALETTE.bg, 0.82)
+      g.fillRoundedRect(x, y, width, height, radius)
+    }
+    g.lineStyle(this.emphasis ? 1.8 : 1, this.color, this.emphasis ? 0.95 : 0.5)
     g.strokeRoundedRect(x, y, width, height, radius)
 
     this.drawIcon(g, x + CHIP.iconInsetX, centerY)
@@ -188,6 +203,27 @@ class TimedChip {
   }
 
   private drawIcon(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+    if (this.icon === 'combo') {
+      // Estrela de 4 pontas (faísca de combo) com núcleo claro.
+      const outer = 6.4
+      const inner = 2.1
+      g.fillStyle(this.color, 1)
+      g.beginPath()
+      for (let i = 0; i < 8; i += 1) {
+        const r = i % 2 === 0 ? outer : inner
+        const angle = -Math.PI / 2 + (i * Math.PI) / 4
+        const px = cx + Math.cos(angle) * r
+        const py = cy + Math.sin(angle) * r
+        if (i === 0) g.moveTo(px, py)
+        else g.lineTo(px, py)
+      }
+      g.closePath()
+      g.fillPath()
+      g.fillStyle(PALETTE.cream, 0.95)
+      g.fillCircle(cx, cy, 1.3)
+      return
+    }
+
     if (this.icon === 'magnet') {
       const radius = 4.5
       const leg = 4.5
@@ -374,6 +410,8 @@ class TimedChip {
  * também desenha o piso elástico pulsante na borda inferior.
  */
 export class PowerupHud {
+  /** Chip dedicado do combo principal (W9.3). */
+  private readonly combo: TimedChip
   private readonly magnet: TimedChip
   private readonly aimed: TimedChip
   private readonly bounceFloor: TimedChip
@@ -393,6 +431,9 @@ export class PowerupHud {
   private floorFlashUntil = 0
 
   constructor(scene: Phaser.Scene) {
+    this.combo = new TimedChip(scene, 'combo', PALETTE.gold, 'COMBO 0s', {
+      emphasis: true,
+    })
     this.magnet = new TimedChip(scene, 'magnet', PALETTE.magnet, 'MAGNET 0s')
     this.aimed = new TimedChip(scene, 'aimed', PALETTE.aimed, 'AIMED READY', {
       height: 26,
@@ -422,6 +463,7 @@ export class PowerupHud {
     this.adrenaline = new TimedChip(scene, 'adrenaline', PALETTE.adrenaline, 'ADRENALINE 0s')
     this.giantBall = new TimedChip(scene, 'giantBall', PALETTE.giantBall, 'GIANT BALL 0s')
     this.stack = [
+      this.combo,
       this.magnet,
       this.aimed,
       this.bounceFloor,
@@ -441,6 +483,16 @@ export class PowerupHud {
       .setVisible(false)
   }
 
+  /** Limite inferior do último chip ativo (coordenadas de mundo). */
+  get stackBottom(): number {
+    let y = STACK.top
+    for (const chip of this.stack) {
+      if (!chip.isActive) continue
+      y += chip.slotHeight + STACK.gap
+    }
+    return y - STACK.gap
+  }
+
   /** Reempilha os chips ativos a partir do topo; inativos não ocupam linha. */
   private relayout(): void {
     let y = STACK.top
@@ -449,6 +501,16 @@ export class PowerupHud {
       chip.moveTo(STACK.x, y)
       y += chip.slotHeight + STACK.gap
     }
+  }
+
+  /**
+   * Chip dedicado do combo principal. `label` é o nome in-game (ex.: `GOLDEN
+   * VACUUM`); vazio cai para `COMBO`. Mostra nome + segundos + barra de tempo.
+   */
+  setCombo(active: boolean, remainingMs: number, durationMs: number, label?: string): void {
+    const name = typeof label === 'string' && label.trim().length > 0 ? label.trim() : 'COMBO'
+    this.combo.set(active, remainingMs, durationMs, name)
+    this.relayout()
   }
 
   setMagnet(active: boolean, remainingMs: number, durationMs: number): void {

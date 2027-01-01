@@ -9,6 +9,36 @@ import { DEFAULT_SAVE, type SaveStore, type SaveV1 } from '../platform/storage'
 const BUTTON_WIDTH = 260
 const BUTTON_HEIGHT = 56
 const BUTTON_RADIUS = 10
+/** Centros verticais dos 4 botões (espaçamento 84) e da dica de teclado. */
+const RESUME_Y = 500
+const GUIDE_Y = 584
+const MUTE_Y = 668
+const RESTART_Y = 752
+const HINT_Y = 836
+
+/** Retângulo em coordenadas de mundo (540×1080), `x/y` no canto superior esquerdo. */
+export interface PauseRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface PauseLayout {
+  resume: PauseRect
+  guide: PauseRect
+  mute: PauseRect
+  restart: PauseRect
+}
+
+function buttonRect(centerY: number): PauseRect {
+  return {
+    x: TUNING.world.width / 2 - BUTTON_WIDTH / 2,
+    y: centerY - BUTTON_HEIGHT / 2,
+    width: BUTTON_WIDTH,
+    height: BUTTON_HEIGHT,
+  }
+}
 
 /**
  * Botão do menu de pausa: fundo em Graphics, rótulo em Text e uma Zone
@@ -97,7 +127,9 @@ class PauseButton {
 /**
  * Overlay de pausa lançado sobre a Play (que fica pausada pelo SceneManager).
  * A cena é transparente fora do retângulo de fundo; o mundo da Play continua
- * visível e estático por baixo.
+ * visível e estático por baixo. O botão GUIDE abre o overlay Guide por cima;
+ * a Pause é pausada (não fechada) e retoma intacta quando o Guide fecha — a
+ * Play segue pausada e não consome timers.
  */
 export class PauseScene extends Phaser.Scene {
   private muteButton?: PauseButton
@@ -124,19 +156,20 @@ export class PauseScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setLetterSpacing(5)
 
-    new PauseButton(this, width / 2, 500, 'RESUME', PALETTE.accent, () => this.resumeGame())
+    new PauseButton(this, width / 2, RESUME_Y, 'RESUME', PALETTE.accent, () => this.resumeGame())
+    new PauseButton(this, width / 2, GUIDE_Y, 'GUIDE', PALETTE.shield, () => this.openGuide())
     this.muteButton = new PauseButton(
       this,
       width / 2,
-      586,
+      MUTE_Y,
       audio.isMuted() ? 'UNMUTE' : 'MUTE',
       PALETTE.aimed,
       () => this.toggleMute(),
     )
-    new PauseButton(this, width / 2, 672, 'RESTART', PALETTE.danger, () => this.restartGame())
+    new PauseButton(this, width / 2, RESTART_Y, 'RESTART', PALETTE.danger, () => this.restartGame())
 
     this.add
-      .text(width / 2, 770, 'ESC / P TO RESUME', {
+      .text(width / 2, HINT_Y, 'ESC / P TO RESUME', {
         fontFamily: FONT_SANS,
         fontSize: '12px',
         color: CSS_PALETTE.inkDim,
@@ -145,9 +178,30 @@ export class PauseScene extends Phaser.Scene {
       .setLetterSpacing(3)
       .setAlpha(0.8)
 
-    // Teclado também fecha a pausa; útil no desktop.
+    // Teclado também fecha a pausa; útil no desktop. Enquanto o Guide está
+    // aberto esta cena está pausada, então o ESC do Guide não chega aqui.
     this.input.keyboard?.on('keydown-ESC', () => this.resumeGame())
     this.input.keyboard?.on('keydown-P', () => this.resumeGame())
+
+    // Volta do Guide: a Pause é a mesma instância; só ressincroniza o rótulo.
+    const onResume = (): void => {
+      this.closing = false
+      this.syncMuteLabel()
+    }
+    this.events.on(Phaser.Scenes.Events.RESUME, onResume)
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.events.off(Phaser.Scenes.Events.RESUME, onResume)
+    })
+  }
+
+  /** Layout dos botões em coordenadas de mundo (540×1080) para o smoke. */
+  getPauseLayout(): PauseLayout {
+    return {
+      resume: buttonRect(RESUME_Y),
+      guide: buttonRect(GUIDE_Y),
+      mute: buttonRect(MUTE_Y),
+      restart: buttonRect(RESTART_Y),
+    }
   }
 
   /** Fecha o overlay e devolve o controle à Play pausada. */
@@ -167,6 +221,14 @@ export class PauseScene extends Phaser.Scene {
     this.scene.stop()
     const play = this.scene.get('Play')
     play.scene.restart()
+  }
+
+  /** Abre o GUIDE por cima: pausa a Pause (e a Play segue pausada). */
+  private openGuide(): void {
+    if (this.closing || this.scene.isActive('Guide')) return
+    audio.play('ui')
+    this.scene.launch('Guide', { from: 'pause' })
+    this.scene.pause()
   }
 
   /** Alterna o mudo, persiste no save e atualiza o rótulo do botão. */

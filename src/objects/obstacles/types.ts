@@ -9,6 +9,8 @@ export interface ObstacleContactOptions {
   feverActive?: boolean
   /** Wrecking Ball ativo: estilhaça qualquer breakable em qualquer velocidade. */
   wreckingBallActive?: boolean
+  /** SNIPER SHOT ativo no voo do Aimed: atravessa qualquer breakable. */
+  sniperShotActive?: boolean
 }
 
 export interface ObstacleContact {

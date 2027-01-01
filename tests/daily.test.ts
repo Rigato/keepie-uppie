@@ -3,6 +3,7 @@ import {
   DAILY_MODIFIERS,
   DAILY_MODIFIER_COUNT,
   DOUBLE_GOALS_GAP_MULTIPLIER,
+  DAILY_COIN_MULTIPLIER,
   LOW_GRAVITY_MULTIPLIER,
   MEGA_CLUTCH_MULTIPLIER,
   dailyInfoForDate,
@@ -75,6 +76,7 @@ describe('diário: modificadores e rotação', () => {
     expect(LOW_GRAVITY_MULTIPLIER).toBe(0.8)
     expect(MEGA_CLUTCH_MULTIPLIER).toBe(3)
     expect(DOUBLE_GOALS_GAP_MULTIPLIER).toBe(0.5)
+    expect(DAILY_COIN_MULTIPLIER).toBe(2)
   })
 
   it('rotaciona ciclicamente pelos 5 modificadores em dias consecutivos', () => {

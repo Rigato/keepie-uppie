@@ -115,6 +115,19 @@ describe('SaveStore', () => {
     await store.save(save)
     expect(await store.load()).toEqual(save)
   })
+
+  it('faz roundtrip de discoveredCombos (W9.3)', async () => {
+    const storage = new MemoryStorage()
+    const store = new SaveStore(storage)
+    const save: SaveV1 = {
+      ...createDefaultSave(),
+      discoveredCombos: ['goldenVacuum', 'guidedMissile', 'titanSmash'],
+    }
+    await store.save(save)
+    const loaded = await store.load()
+    expect(loaded.discoveredCombos).toEqual(['goldenVacuum', 'guidedMissile', 'titanSmash'])
+    expect(loaded).toEqual(save)
+  })
 })
 
 describe('sanitizeSave', () => {
@@ -125,8 +138,10 @@ describe('sanitizeSave', () => {
     expect(save.unlockedTrails).toEqual(['classic'])
     expect(save.equippedTrail).toBe('classic')
     expect(save.dailyBest).toBeNull()
+    expect(save.discoveredCombos).toEqual([])
     expect(DEFAULT_SAVE.unlockedBalls).toEqual(['classic'])
     expect(DEFAULT_SAVE.dailyBest).toBeNull()
+    expect(DEFAULT_SAVE.discoveredCombos).toEqual([])
   })
 
   it('save 0.12.x sem cosméticos/dailyBest migra sem perder o resto', () => {
@@ -155,6 +170,7 @@ describe('sanitizeSave', () => {
     expect(save.unlockedTrails).toEqual(['classic'])
     expect(save.equippedTrail).toBe('classic')
     expect(save.dailyBest).toBeNull()
+    expect(save.discoveredCombos).toEqual([])
     expect(save.chapters).toEqual({ '2': { bestMeters: 320, medal: 'silver' } })
     expect(save.missions.rankXp).toBe(230)
     expect(save.startChapter).toBe(2)
@@ -206,6 +222,29 @@ describe('sanitizeSave', () => {
     expect(second.unlockedTrails).toEqual(['classic'])
     expect(DEFAULT_SAVE.unlockedBalls).toEqual(['classic'])
     expect(DEFAULT_SAVE.unlockedTrails).toEqual(['classic'])
+  })
+
+  it('sanitiza discoveredCombos: filtra inválidos, deduplica e aceita saves antigos', () => {
+    expect(sanitizeSave({}).discoveredCombos).toEqual([])
+    expect(sanitizeSave({ discoveredCombos: 'goldenVacuum' }).discoveredCombos).toEqual([])
+    expect(
+      sanitizeSave({
+        discoveredCombos: [
+          'titanSmash',
+          'goldenVacuum',
+          'bogus',
+          'titanSmash',
+          42,
+          null,
+          'guidedMissile',
+        ],
+      }).discoveredCombos,
+    ).toEqual(['titanSmash', 'goldenVacuum', 'guidedMissile'])
+    const first = sanitizeSave(null)
+    const second = sanitizeSave(null)
+    first.discoveredCombos.push('titanSmash')
+    expect(second.discoveredCombos).toEqual([])
+    expect(DEFAULT_SAVE.discoveredCombos).toEqual([])
   })
 
   it('aceita dailyBest válido e arredonda metros', () => {

@@ -6,6 +6,7 @@ import { DEBUG_STATE } from './game/debug-state'
 import { createPlatform } from './platform/boot'
 import { SaveStore } from './platform/storage'
 import { DebugOverlay } from './scenes/DebugOverlay'
+import { GuideScene } from './scenes/GuideScene'
 import { PauseScene } from './scenes/PauseScene'
 import { PitStopScene } from './scenes/PitStopScene'
 import { PlayScene } from './scenes/PlayScene'
@@ -33,6 +34,7 @@ async function boot(): Promise<void> {
     PlayScene,
     PauseScene,
     PitStopScene,
+    GuideScene,
   ]
   if (debug) scenes.push(DebugOverlay)
 

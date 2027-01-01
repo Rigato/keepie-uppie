@@ -56,6 +56,8 @@ export const DAILY_MODIFIERS: readonly DailyModifier[] = Object.freeze([
 export const LOW_GRAVITY_MULTIPLIER = 0.8
 export const DOUBLE_GOALS_GAP_MULTIPLIER = 0.5
 export const MEGA_CLUTCH_MULTIPLIER = 3
+/** Bônus ×2 COINS do Desafio Diário (W9.3 / B9.3.3). [TESTE] */
+export const DAILY_COIN_MULTIPLIER = 2
 
 /** Melhor score local do desafio diário persistido no save. */
 export interface DailyBest {
