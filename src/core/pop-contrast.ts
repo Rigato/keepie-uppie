@@ -63,7 +63,7 @@ export const POPUP_BASE_COLORS = {
   perfect: '#0b7a70',
   goal: '#0b7a70',
   fever: '#c25612',
-  shield: '#2f6f9e',
+  bounceFloor: '#2e86de',
   sweet: '#a33279',
   feather: '#2f7f6b',
   coin: '#9a5c0a',

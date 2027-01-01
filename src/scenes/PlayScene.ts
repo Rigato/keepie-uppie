@@ -11,6 +11,12 @@ import {
   type FlightZoomPhase,
 } from '../core/camera'
 import { barrierBounce, reflectVelocity, wallBounce } from '../core/collision'
+import {
+  bounceFloorRemainingMs,
+  bounceFloorResetY,
+  bounceFloorVelocity,
+  resolveFloorOutcome,
+} from '../core/bounce-floor'
 import { resolveAim } from '../core/aim'
 import {
   aimOffset,
@@ -404,13 +410,12 @@ export class PlayScene extends Phaser.Scene {
   private streakSaverArmed = false
   /** Rede de proteção: salva a bola uma vez ao cruzar a linha de morte. */
   private netReady = false
-  /** Escudo: janela com uma carga; o próximo contato com obstáculo vira quique para cima. */
-  private shieldUntil = 0
+  /** Bounce Floor: piso elástico na borda inferior que quica a bola sem gastar a rede. */
+  private bounceFloorUntil = 0
+  private bounceFloorHudAt = 0
   /** Ponto Doce: janela com Perfect ampliado e bônus maior. */
   private sweetUntil = 0
-  private shieldAura!: Phaser.GameObjects.Arc
   private sweetMarker!: Phaser.GameObjects.Container
-  private shieldHudAt = 0
   private sweetHudAt = 0
   /** Pena: queda mais lenta (mais tempo de leitura), sem mudar a força. */
   private slowFallUntil = 0
@@ -552,9 +557,9 @@ export class PlayScene extends Phaser.Scene {
     this.pitStopInputLockUntil = 0
     this.serveMode = false
     this.slowFallDurationMs = TUNING.powerup.featherDurationMs
-    this.shieldUntil = 0
+    this.bounceFloorUntil = 0
+    this.bounceFloorHudAt = 0
     this.sweetUntil = 0
-    this.shieldHudAt = 0
     this.sweetHudAt = 0
     this.slowFallUntil = 0
     this.featherHudAt = 0
@@ -686,13 +691,6 @@ export class PlayScene extends Phaser.Scene {
       .setVisible(false)
     this.contentFront.add(this.magnetAura)
 
-    this.shieldAura = this.add
-      .circle(0, 0, TUNING.ball.radius + 10, PALETTE.shield, 0.08)
-      .setStrokeStyle(2, PALETTE.shield, 0.55)
-      .setDepth(11)
-      .setVisible(false)
-    this.contentFront.add(this.shieldAura)
-
     this.feverAura = this.add
       .circle(0, 0, TUNING.streak.feverAuraRadius, PALETTE.amber, 1)
       .setStrokeStyle(2.5, PALETTE.coral, 1)
@@ -797,10 +795,10 @@ export class PlayScene extends Phaser.Scene {
       this.contentFront.add(ghost)
       this.trail.push(ghost)
     }
-    // Marca de "onde bati" na bola (acima da bola 10 e do escudo 11; dentro do zoom).
+    // Marca de "onde bati" na bola (acima da bola 10; dentro do zoom).
     this.touchMark = new TouchMarkView(this, this.contentFront)
     // A ordem interna segue os depths de antes: febre (8) atrás do rastro/anel/
-    // magnet (9), bola (10), escudo (11) e marca de toque (12) na frente.
+    // magnet (9), bola (10) e marca de toque (12) na frente.
     this.contentFront.sort('depth')
 
     // Pausa: alvo fixo no canto superior direito, abaixo das moedas.
@@ -1011,7 +1009,28 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
-    if (b.y - r > this.cameraY + TUNING.world.height) this.die()
+    // Borda inferior: BOUNCE FLOOR > SAFETY NET > morte. O quique no piso
+    // elástico tem prioridade e mantém o buff ativo (não gasta a rede); sem
+    // ele, o fluxo normal de rede/morte continua em `die()`.
+    const bottom = this.cameraY + TUNING.world.height
+    const outcome = resolveFloorOutcome({
+      bounceFloorActive: this.bounceFloorUntil > this.time.now,
+      netReady: this.netReady,
+      started: this.started,
+      bottomTouch: b.y + r >= bottom,
+      pastDeathLine: b.y - r > bottom,
+    })
+    if (outcome === 'bounceFloor') {
+      b.y = bounceFloorResetY(bottom, r)
+      b.vy = bounceFloorVelocity(TUNING.powerup.bounceFloorLaunchSpeed)
+      this.arcApexY = b.y
+      this.bufferedTap = null
+      audio.play('spring')
+      this.popLabel('BOUNCE!', CSS_PALETTE.bounceFloor, true, 92)
+      this.powerupHud.flashBounceFloor(this.time.now)
+    } else if (outcome === 'safetyNet' || outcome === 'death') {
+      this.die()
+    }
   }
 
   private updateCamera(dt: number): void {
@@ -1403,11 +1422,6 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private applyObstacleContact(obstacle: ObstacleInstance, contact: ObstacleContact): void {
-    // Escudo: o próximo contato vira um quique amigável para cima e ignora
-    // o efeito original (quique da barreira, estilhaço ou desvio). A carga é
-    // gasta aqui.
-    if (this.tryShieldSave(obstacle, contact)) return
-
     switch (contact.result) {
       case 'reflect': {
         if (contact.normal) {
@@ -1752,8 +1766,8 @@ export class PlayScene extends Phaser.Scene {
         } else if (contact.pickup === 'aimed') {
           this.aimedArmed = true
           this.powerupHud.setAimed(true)
-        } else if (contact.pickup === 'shield') {
-          this.activateShield()
+        } else if (contact.pickup === 'bounceFloor') {
+          this.activateBounceFloor()
         } else if (contact.pickup === 'sweet') {
           this.activateSweet()
         } else if (contact.pickup === 'feather') {
@@ -2056,18 +2070,15 @@ export class PlayScene extends Phaser.Scene {
     this.powerupHud.setMagnet(true, duration, duration)
   }
 
-  private activateShield(): void {
-    this.shieldUntil = this.time.now + TUNING.powerup.shieldDurationMs
-    this.shieldHudAt = 0
-    this.shieldAura.setVisible(true).setPosition(this.ball.x, this.ball.y)
-    this.powerupHud.setShield(
-      true,
-      TUNING.powerup.shieldDurationMs,
-      TUNING.powerup.shieldDurationMs,
-    )
-    this.popLabel('SHIELD!', CSS_PALETTE.shield, true, 92)
-    this.cameras.main.flash(100, 210, 232, 255)
-    this.burst(this.ball.x, this.ball.y, PALETTE.shield, 8)
+  private activateBounceFloor(): void {
+    const now = this.time.now
+    const duration = TUNING.powerup.bounceFloorDurationMs
+    this.bounceFloorUntil = now + duration
+    this.bounceFloorHudAt = 0
+    this.powerupHud.setBounceFloor(true, duration, duration, now)
+    this.popLabel('BOUNCE FLOOR!', CSS_PALETTE.bounceFloor, true, 92)
+    this.cameras.main.flash(100, 168, 214, 255)
+    this.burst(this.ball.x, this.ball.y, PALETTE.bounceFloor, 8)
   }
 
   private activateSweet(): void {
@@ -2124,60 +2135,22 @@ export class PlayScene extends Phaser.Scene {
     this.burst(this.ball.x, this.ball.y, PALETTE.feather, 8)
   }
 
-  /**
-   * Escudo: consome a carga no primeiro contato com obstáculo e devolve a bola
-   * para cima, sem aplicar o efeito original (quique, estilhaço ou desvio).
-   */
-  private tryShieldSave(
-    obstacle: ObstacleInstance,
-    contact: ObstacleContact,
-  ): boolean {
-    if (this.shieldUntil <= this.time.now) return false
-
-    this.shieldUntil = 0
-    this.shieldAura.setVisible(false)
-    this.powerupHud.setShield(false, 0, TUNING.powerup.shieldDurationMs)
-    if (contact.normal) {
-      const push = (contact.penetration ?? 0) + 2
-      this.ball.x += contact.normal.x * push
-      this.ball.y += contact.normal.y * push
-    }
-    this.ball.vy = TUNING.powerup.shieldRescueVy
-    this.arcApexY = this.ball.y
-    this.bufferedTap = null
-    this.popLabel('SAFE', CSS_PALETTE.shield, true, 88)
-    audio.play('perfect', { pitch: 1.3, volume: 0.75 })
-    this.cameras.main.flash(90, 210, 232, 255)
-    this.burst(this.ball.x, this.ball.y, PALETTE.shield, 7)
-    obstacle.react({ ...contact, result: 'reflect' })
-    gameEvents.emit('obstacleContact', {
-      x: contact.point.x,
-      y: contact.point.y,
-      kind: obstacle.kind,
-      result: 'reflect',
-      strength: contact.strength,
-    })
-    return true
-  }
-
-  /** Mantém os chips de escudo/ponto doce e a aura presos à bola. */
+  /** Mantém os chips de piso elástico/ponto doce e o visual do piso. */
   private updateTimedPowerups(): void {
     const now = this.time.now
 
-    if (this.shieldUntil > now) {
-      this.shieldAura.setVisible(true).setPosition(this.ball.x, this.ball.y)
-      if (now >= this.shieldHudAt) {
-        this.shieldHudAt = now + 100
-        this.powerupHud.setShield(
-          true,
-          this.shieldUntil - now,
-          TUNING.powerup.shieldDurationMs,
-        )
+    if (this.bounceFloorUntil > now) {
+      const remaining = bounceFloorRemainingMs(this.bounceFloorUntil, now)
+      const duration = TUNING.powerup.bounceFloorDurationMs
+      this.powerupHud.updateBounceFloor(remaining, now)
+      if (now >= this.bounceFloorHudAt) {
+        this.bounceFloorHudAt = now + 100
+        this.powerupHud.setBounceFloor(true, remaining, duration, now)
       }
-    } else if (this.shieldUntil !== 0) {
-      this.shieldUntil = 0
-      this.shieldAura.setVisible(false)
-      this.powerupHud.setShield(false, 0, TUNING.powerup.shieldDurationMs)
+    } else if (this.bounceFloorUntil !== 0) {
+      this.bounceFloorUntil = 0
+      this.bounceFloorHudAt = 0
+      this.powerupHud.setBounceFloor(false, 0, TUNING.powerup.bounceFloorDurationMs)
     }
 
     if (this.sweetUntil > now) {
@@ -2388,8 +2361,8 @@ export class PlayScene extends Phaser.Scene {
         ? 'magnet'
         : this.aimedArmed
           ? 'aimed'
-          : this.shieldUntil > this.time.now
-            ? 'shield'
+          : this.bounceFloorUntil > this.time.now
+            ? 'bounceFloor'
             : this.sweetUntil > this.time.now
               ? 'sweet'
               : '—'
@@ -3044,13 +3017,13 @@ export class PlayScene extends Phaser.Scene {
     const shift = (value: number): number => (value > 0 ? value + deltaMs : value)
     this.magnetEndsAt = shift(this.magnetEndsAt)
     this.feverUntil = shift(this.feverUntil)
-    this.shieldUntil = shift(this.shieldUntil)
+    this.bounceFloorUntil = shift(this.bounceFloorUntil)
     this.sweetUntil = shift(this.sweetUntil)
     this.slowFallUntil = shift(this.slowFallUntil)
     this.aimEndsAt = shift(this.aimEndsAt)
     this.hitStopUntil = shift(this.hitStopUntil)
     this.magnetHudAt = shift(this.magnetHudAt)
-    this.shieldHudAt = shift(this.shieldHudAt)
+    this.bounceFloorHudAt = shift(this.bounceFloorHudAt)
     this.sweetHudAt = shift(this.sweetHudAt)
     this.featherHudAt = shift(this.featherHudAt)
     this.feverHudAt = shift(this.feverHudAt)
@@ -3231,15 +3204,15 @@ export class PlayScene extends Phaser.Scene {
     this.aimUi.hide()
     this.powerupHud.setAimed(false)
     this.powerupHud.setMagnet(false, 0, this.magnetDurationMs)
-    this.powerupHud.setShield(false, 0, TUNING.powerup.shieldDurationMs)
+    this.powerupHud.setBounceFloor(false, 0, TUNING.powerup.bounceFloorDurationMs)
     this.powerupHud.setSweet(false, 0, TUNING.powerup.sweetDurationMs)
     this.powerupHud.setFeather(false, 0, TUNING.powerup.featherDurationMs)
     this.powerupHud.setCoinDoubler(false, 0, TUNING.checkpoint.intervalMeters)
     this.coinDoublerActive = false
     this.coinDoublerHudAt = 0
     this.magnetAura.setVisible(false)
-    this.shieldAura.setVisible(false)
-    this.shieldUntil = 0
+    this.bounceFloorUntil = 0
+    this.bounceFloorHudAt = 0
     this.sweetUntil = 0
     this.slowFallUntil = 0
     this.sweetMarker.setVisible(false)

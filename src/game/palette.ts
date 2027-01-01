@@ -37,6 +37,8 @@ export const PALETTE = {
   ramp: 0x6b7f96,
   /** Powerups de proteção e precisão. */
   shield: 0x3f8ec9,
+  /** Bounce Floor: azul-cobalto do medalhão/chip. */
+  bounceFloor: 0x2e86de,
   sweet: 0xc0509a,
   /** Pena: queda lenta; verde-água claro para diferenciar do escudo. */
   feather: 0x4fa38a,
@@ -67,6 +69,7 @@ export const CSS_PALETTE = {
   danger: '#c23a3a',
   fever: '#c25612',
   shield: '#2f6f9e',
+  bounceFloor: '#2e86de',
   sweet: '#a33279',
   feather: '#2f7f6b',
   /** Paleta oficial "Golden Hour Pelada" (docs/direcao-de-arte.md). */

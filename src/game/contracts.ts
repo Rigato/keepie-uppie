@@ -26,7 +26,7 @@ export type EntityKind =
   | 'spring'
   | 'pickupMagnet'
   | 'pickupAimed'
-  | 'pickupShield'
+  | 'pickupBounceFloor'
   | 'pickupSweet'
   | 'pickupFeather'
   | 'goal'
@@ -51,7 +51,7 @@ export type InteractiveKind =
   | 'spring'
   | 'pickupMagnet'
   | 'pickupAimed'
-  | 'pickupShield'
+  | 'pickupBounceFloor'
   | 'pickupSweet'
   | 'pickupFeather'
 

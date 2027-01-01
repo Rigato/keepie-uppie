@@ -41,8 +41,14 @@
 - **Linha `BEST`:** traço horizontal fino tracejado em `gold` (`0xf5c542`) com bandeirinha lateral compacta `BEST <N> m`.
 - **Contraste em `C4–C6`:** todo popup (`BRONZE!`, `SILVER!`, `GOLD!`, `CLUTCH!`, `VOLLEY!`, `BANK!`, `BANGER!`, `SAVE!`, `NEW BEST!`) deve respeitar o regime claro/escuro do `themeAt(meters)` com sombra/stroke sutil quando necessário para nunca sumir contra o céu.
 
-## 4. Próximos Assets PNG (Ondas 4 e 5)
+## 4. Inventário de Assets PNG (`public/assets/` e `store/`)
 
-Quando chegarmos nas Ondas 4 e 5, o Antigravity vai gerar/curar os PNGs com transparência real em `public/assets/`:
-- **Onda 4:** 6–8 bolas cosméticas (Classic, Street, Gold, Fire, Cosmic, Retro, Neon...) + ícones da aba `GEAR` / `BOOSTS`.
-- **Onda 5:** silhuetas laterais modulares por capítulo (lajes, caixas d'água, fios/pipas, antenas, satélites, asteroides), pássaros expressivos e as 3 capas obrigatórias do CrazyGames (`1920×1080`, `800×1200`, `800×800`).
+Todos os PNGs in-game usam transparência real RGBA, caminhos relativos e fallback procedural automático:
+
+- **`public/assets/balls/` (6 PNGs `192×192`, `W4`):** `street_beat.png`, `golden_sunset.png`, `fireball.png`, `retro_70s.png`, `cosmic_orb.png`, `legend_gold.png` (`classic` é procedural).
+- **`public/assets/props/` (5 PNGs ativos, `W5`/`W5.1`):** `sparrow.png`, `kite.png`, `satellite.png`, `skyline_left.png`, `skyline_right.png` *(`water_tank.png` e `crate.png` removidos na `W8.2`)*.
+- **`public/assets/icons/` (7 PNGs `128×128`, `W7`):** `net.png`, `magnet.png`, `chutao.png`, `streak.png`, `fever.png`, `slow_fall.png`, `coin_doubler.png`.
+- **`public/assets/sprites/` (14 PNGs, `W8.1`/`W8.1.1`/`W8.2`):**
+  - Leva 1: `coin.png` (`96×96`), `coin_special.png` (`96×96`), `barrier_player_a.png` (`52×108`), `barrier_player_b.png` (`52×108`), `bumper.png` (`128×128`), `spring.png` (`144×72`).
+  - Leva 2: `breakable_wood.png` (`256×52`), `breakable_metal.png` (`256×43`), `breakable_vault.png` (`256×49`), `pickup_magnet.png` (`128×128`), `pickup_aimed.png` (`128×128`), `pickup_sweet.png` (`128×128`), `pickup_feather.png` (`128×128`), `pickup_bounce_floor.png` (`128×128`).
+- **`store/` (3 capas de portal, fora do `dist/` e do ZIP, `W5`):** `cover-1920x1080.jpg`, `cover-800x1200.jpg`, `cover-800x800.jpg`.

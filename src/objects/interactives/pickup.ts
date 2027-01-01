@@ -1,5 +1,6 @@
 import Phaser from 'phaser'
 import { clamp } from '../../core/math'
+import { spriteTextureKey, type SpriteId } from '../../core/sprites'
 import { PALETTE } from '../../game/palette'
 import { TUNING } from '../../game/tuning'
 import type { InteractiveContact, InteractiveFactory, InteractiveKind } from './types'
@@ -8,6 +9,11 @@ import type { InteractiveContact, InteractiveFactory, InteractiveKind } from './
 const PICKUP_RADIUS = TUNING.collect.pickupRadius
 /** Hexágono da base: um pouco menor que o halo para o contorno respirar. */
 const HEX_RADIUS = PICKUP_RADIUS - 4
+/**
+ * Lado visual do medalhão PNG em relação ao raio da hitbox: 21 × 2.15 =
+ * 45.15 u, um pouco acima do diâmetro (42 u) para o aro respirar. [TESTE]
+ */
+const PICKUP_SPRITE_SCALE = 2.15
 /** Amplitude da flutuação do visual; nunca desloca a hitbox. */
 const FLOAT_AMPLITUDE = 6
 /** Velocidade angular da flutuação e do pulso do halo (rad/ms). */
@@ -25,13 +31,22 @@ type PickupId = NonNullable<InteractiveContact['pickup']>
 /** Ponto simples para as curvas dos ícones (sem depender de Vec2 do gameplay). */
 type Point = { x: number; y: number }
 
+/** Medalhão PNG de cada powerup (catálogo de `src/core/sprites.ts`). */
+const PICKUP_SPRITE_IDS: Readonly<Record<PickupId, SpriteId>> = {
+  magnet: 'pickup_magnet',
+  aimed: 'pickup_aimed',
+  bounceFloor: 'pickup_bounce_floor',
+  sweet: 'pickup_sweet',
+  feather: 'pickup_feather',
+}
+
 /** Cor e identificador de cada kind de pickup. */
 function resolvePickup(kind: InteractiveKind): { pickup: PickupId; color: number } {
   switch (kind) {
     case 'pickupAimed':
       return { pickup: 'aimed', color: PALETTE.aimed }
-    case 'pickupShield':
-      return { pickup: 'shield', color: PALETTE.shield }
+    case 'pickupBounceFloor':
+      return { pickup: 'bounceFloor', color: PALETTE.bounceFloor }
     case 'pickupSweet':
       return { pickup: 'sweet', color: PALETTE.sweet }
     case 'pickupFeather':
@@ -44,8 +59,8 @@ function resolvePickup(kind: InteractiveKind): { pickup: PickupId; color: number
 }
 
 /**
- * Pickups de powerup: ímã (Magnet), mira (Aimed Shot), escudo (Shield),
- * ponto doce (Sweet Spot) e pena (Feather).
+ * Pickups de powerup: ímã (Magnet), mira (Aimed Shot), piso elástico
+ * (Bounce Floor), ponto doce (Sweet Spot) e pena (Feather).
  * A entidade cuida do desenho, da flutuação e do feedback de coleta;
  * o efeito no gameplay é responsabilidade da cena (F4).
  */
@@ -67,7 +82,7 @@ export const createPickup: InteractiveFactory = (scene, spec) => {
   const halo = scene.add.circle(0, 0, PICKUP_RADIUS, color, 0.18)
   halo.setStrokeStyle(1.5, color, 0.55)
 
-  // Container do visual flutuante (base + ícone).
+  // Container do visual flutuante (medalhão PNG ou base + ícone de fallback).
   const visual = scene.add.container(0, 0)
 
   /** Traça o hexágono de raio `radius` no caminho atual do Graphics. */
@@ -141,45 +156,52 @@ export const createPickup: InteractiveFactory = (scene, spec) => {
     return icon
   }
 
-  /** Ícone de escudo: silhueta sólida, ombros retos e ponta inferior curva. */
-  function makeShieldIcon(): Phaser.GameObjects.Graphics {
+  /**
+   * Ícone de piso elástico (Bounce Floor): barra de chão, arco de trampolim
+   * ancorado nas pontas e seta para cima — o quique devolve a bola.
+   */
+  function makeBounceFloorIcon(): Phaser.GameObjects.Graphics {
     const icon = scene.add.graphics()
-    const halfWidth = HEX_RADIUS * 0.5
-    const top = -HEX_RADIUS * 0.58
-    const shoulder = -HEX_RADIUS * 0.04
-    const bottom = HEX_RADIUS * 0.7
-    const controlY = bottom * 0.55
-    const steps = 8
+    const halfWidth = HEX_RADIUS * 0.56
+    const baseY = HEX_RADIUS * 0.52
+    const deckY = HEX_RADIUS * 0.24
+    const lift = HEX_RADIUS * 0.3
+    const barHeight = HEX_RADIUS * 0.17
+    const steps = 10
 
+    // Piso: barra horizontal sólida com pontas arredondadas.
     icon.fillStyle(PALETTE.ink, 1)
-    icon.lineStyle(1.4, PALETTE.ink, 1)
+    icon.fillRoundedRect(-halfWidth, baseY, halfWidth * 2, barHeight, barHeight / 2)
+
+    // Trampolim: arco elástico preso às pontas, elevado no centro.
+    icon.lineStyle(HEX_RADIUS * 0.16, PALETTE.ink, 1)
     icon.beginPath()
-    icon.moveTo(-halfWidth, top)
-    icon.lineTo(halfWidth, top)
-    icon.lineTo(halfWidth, shoulder)
-
-    // Lado direito desce em curva até a ponta central do escudo.
+    icon.moveTo(-halfWidth, deckY)
     for (let i = 1; i <= steps; i += 1) {
       const t = i / steps
-      const inv = 1 - t
       icon.lineTo(
-        inv * inv * halfWidth + 2 * inv * t * (halfWidth * 0.9),
-        inv * inv * shoulder + 2 * inv * t * controlY + t * t * bottom,
+        -halfWidth + t * halfWidth * 2,
+        deckY - Math.sin(Math.PI * t) * lift,
       )
     }
+    icon.strokePath()
 
-    // Lado esquerdo sobe espelhado até o ombro.
-    for (let i = 1; i <= steps; i += 1) {
-      const t = i / steps
-      const inv = 1 - t
-      icon.lineTo(
-        -2 * inv * t * (halfWidth * 0.9) - t * t * halfWidth,
-        inv * inv * bottom + 2 * inv * t * controlY + t * t * shoulder,
-      )
-    }
+    // Hastes curtas ligando as pontas do arco ao piso.
+    icon.lineStyle(HEX_RADIUS * 0.12, PALETTE.ink, 1)
+    icon.lineBetween(-halfWidth, deckY, -halfWidth, baseY)
+    icon.lineBetween(halfWidth, deckY, halfWidth, baseY)
 
-    icon.closePath()
-    icon.fillPath()
+    // Seta para cima: o quique devolve a bola.
+    const arrowTipY = -HEX_RADIUS * 0.62
+    const arrowBaseY = deckY - lift - HEX_RADIUS * 0.08
+    const wing = HEX_RADIUS * 0.26
+    icon.lineStyle(HEX_RADIUS * 0.15, PALETTE.ink, 1)
+    icon.beginPath()
+    icon.moveTo(0, arrowBaseY)
+    icon.lineTo(0, arrowTipY)
+    icon.moveTo(-wing, arrowTipY + wing * 0.9)
+    icon.lineTo(0, arrowTipY)
+    icon.lineTo(wing, arrowTipY + wing * 0.9)
     icon.strokePath()
 
     return icon
@@ -218,7 +240,7 @@ export const createPickup: InteractiveFactory = (scene, spec) => {
   /**
    * Pena: lâmina curva com nervura central e farpas curtas. O Graphics do
    * Phaser só desenha segmentos retos, então as curvas são amostradas — a
-   * silhueta orgânica fica legível e distinta do escudo e do sweet.
+   * silhueta orgânica fica legível e distinta do bounce floor e do sweet.
    */
   function makeFeatherIcon(): Phaser.GameObjects.Graphics {
     const icon = scene.add.graphics()
@@ -314,8 +336,8 @@ export const createPickup: InteractiveFactory = (scene, spec) => {
     switch (id) {
       case 'aimed':
         return makeAimedIcon()
-      case 'shield':
-        return makeShieldIcon()
+      case 'bounceFloor':
+        return makeBounceFloorIcon()
       case 'sweet':
         return makeSweetIcon()
       case 'feather':
@@ -325,7 +347,17 @@ export const createPickup: InteractiveFactory = (scene, spec) => {
     }
   }
 
-  visual.add([makeBase(), makeIcon(pickup)])
+  // Corpo: medalhão PNG quando carregado; sem a textura, hexágono + ícone
+  // vetorial continua como fallback procedural automático.
+  const spriteKey = spriteTextureKey(PICKUP_SPRITE_IDS[pickup])
+  if (scene.textures.exists(spriteKey)) {
+    const display = PICKUP_RADIUS * PICKUP_SPRITE_SCALE
+    visual.add(
+      scene.add.image(0, 0, spriteKey).setOrigin(0.5, 0.5).setDisplaySize(display, display),
+    )
+  } else {
+    visual.add([makeBase(), makeIcon(pickup)])
+  }
   root.add([halo, visual])
 
   let spent = false

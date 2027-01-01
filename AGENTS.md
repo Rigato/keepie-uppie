@@ -6,10 +6,11 @@ Instruções permanentes para agentes de IA trabalhando neste projeto — em esp
 
 **Keepie-Uppie** — game arcade de embaixadinhas de futebol vertical (mobile-first touch e mouse no PC).
 
-- Fonte consolidada de design (vigente / congelada durante as ondas de evolução v2): `docs/gdd-keepie-uppie.md`.
-- Plano master de evolução e divisão de trabalho: `docs/plano-evolucao-v2.md`.
-- Estado técnico base (`0.12.0-mvp1`): `docs/handoff-v4.0.md`.
+- Fonte consolidada de design (vigente / congelada durante as ondas de evolução até `W9`): `docs/gdd-keepie-uppie.md`.
+- Plano master ativo de evolução e divisão de trabalho: `docs/plano-evolucao-v3.md`.
+- Guia de direção visual e inventário de assets PNG: `docs/direcao-de-arte.md`.
 - Requisitos técnicos de publicação: `docs/spec-tecnica-publicacao.md` (referência ativa).
+- Histórico de planos/handoffs/prompts concluídos: `docs/old/` e `docs/release/`.
 
 ## Divisão de trabalho (fluxo duplo)
 
@@ -24,17 +25,14 @@ Este projeto é conduzido por **dois agentes complementares**:
    - Integra specs e assets no código, mantém lógica pura em `src/core/` com testes e tuning em `src/game/tuning.ts`.
    - Executa gates (`typecheck`, `test`, `build`, `test:e2e`), registra nota em `docs/release/`, faz commit e push em `main` para publicação automática no GitHub Pages.
 
-## Política de modelos (OpenChamber / OpenCode)
+## Divisão de papéis (OpenChamber / OpenCode)
 
-- **Sessão principal (Orquestrador):** **`opencode-go/glm-5.3#high`**.
-  - O orquestrador **não deve implementar código nem rodar baterias de testes diretamente** — deve economizar tokens coordenando, revisando diffs/resumos e delegando execução a subagentes.
-  - **Atenção:** `glm-5.3` **não** aceita imagem (`img=False`); delegue sempre verificação visual/screenshots a `hy4-flash#high`.
-  - **Plano B barato para Orquestrador** (monitorar cota mensal ~2.640 req): **`opencode-go/glm-5.3-flash#high`** *(ou `opencode-go/step-5#high`)*.
-- **Subagentes:**
-  - **`opencode-go/hy4-flash#high`** (`explorer` / `verifier`): exploração, leitura, mapeamento, gates, git e **verificação visual (screenshots)**.
-  - **`opencode-go/deepseek-v4.1-flash#high`** (`coder`): implementação principal, refatoração e testes unitários *(fallback rápido se congestionado: `opencode-go/glm-5.3-flash#high`)*.
-  - **`opencode-go/deepseek-v4.1-flash#max`** (`debugger`): reserva exclusiva para bugs difíceis e problemas complexos.
-- **Restrição explícita:** **não usar modelos da Meta** (ex.: `muse-ember-1.1`).
+Os modelos de cada agente já estão pré-definidos na plataforma do OpenChamber. Os prompts e a coordenação devem referenciar apenas os papéis:
+
+- **`orchestrator` (sessão principal):** planeja lotes, delega, revisa diffs/resumos e garante a entrega final. **Não** implementa código nem roda baterias de testes diretamente.
+- **`explorer` / `verifier`:** exploração, leitura, mapeamento, gates, empacotamento, git e **verificação visual (screenshots)**.
+- **`coder`:** implementação principal, refatoração, testes unitários e atualização do smoke E2E.
+- **`debugger`:** reserva exclusiva para bugs difíceis e problemas complexos.
 
 ## Regras
 
@@ -53,7 +51,7 @@ Este projeto é conduzido por **dois agentes complementares**:
 
 Vocabulário padrão:
 
-- **Onda (O / W)** — pacote funcional de evolução descrito em `docs/plano-evolucao-v2.md`, entregue **uma por vez**, com commit e push.
+- **Onda (O / W)** — pacote funcional de evolução descrito em `docs/plano-evolucao-v3.md`, entregue **uma por vez**, com commit e push.
 - **Fase (F)** — etapa histórica ou sub-entrega funcional/jogável com commit e push.
 - **Lote (L)** — unidade de trabalho paralelizável dentro de uma onda/fase, com escopo e ownership de arquivos próprios, normalmente executada por um subagente.
 - **Bloco (B)** — critério de aceite definido no plano/especificação.

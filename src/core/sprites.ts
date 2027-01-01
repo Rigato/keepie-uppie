@@ -1,5 +1,6 @@
 /**
- * Catálogo puro dos sprites PNG de entidades/coletáveis (Onda 8.1 / B8.1.1).
+ * Catálogo puro dos sprites PNG de entidades/coletáveis (Onda 8.1 / B8.1.1
+ * e Onda 8.2 / B8.2.1: 6 originais + 3 breakables + 5 pickups).
  *
  * Os caminhos são estritamente relativos (`./assets/sprites/<id>.png`) para
  * funcionar em GitHub Pages e no ZIP dos portais. A UI pré-carrega cada chave
@@ -16,6 +17,14 @@ export type SpriteId =
   | 'barrier_player_b'
   | 'bumper'
   | 'spring'
+  | 'breakable_wood'
+  | 'breakable_metal'
+  | 'breakable_vault'
+  | 'pickup_magnet'
+  | 'pickup_aimed'
+  | 'pickup_sweet'
+  | 'pickup_feather'
+  | 'pickup_bounce_floor'
 
 export interface SpriteAssetInfo {
   id: SpriteId
@@ -34,6 +43,14 @@ export const SPRITES: Readonly<Record<SpriteId, SpriteAssetInfo>> = Object.freez
   barrier_player_b: Object.freeze({ id: 'barrier_player_b', width: 52, height: 108 }),
   bumper: Object.freeze({ id: 'bumper', width: 128, height: 128 }),
   spring: Object.freeze({ id: 'spring', width: 144, height: 72 }),
+  breakable_wood: Object.freeze({ id: 'breakable_wood', width: 256, height: 52 }),
+  breakable_metal: Object.freeze({ id: 'breakable_metal', width: 256, height: 43 }),
+  breakable_vault: Object.freeze({ id: 'breakable_vault', width: 256, height: 49 }),
+  pickup_magnet: Object.freeze({ id: 'pickup_magnet', width: 128, height: 128 }),
+  pickup_aimed: Object.freeze({ id: 'pickup_aimed', width: 128, height: 128 }),
+  pickup_sweet: Object.freeze({ id: 'pickup_sweet', width: 128, height: 128 }),
+  pickup_feather: Object.freeze({ id: 'pickup_feather', width: 128, height: 128 }),
+  pickup_bounce_floor: Object.freeze({ id: 'pickup_bounce_floor', width: 128, height: 128 }),
 })
 
 export const SPRITE_IDS: readonly SpriteId[] = Object.freeze([
@@ -43,6 +60,14 @@ export const SPRITE_IDS: readonly SpriteId[] = Object.freeze([
   'barrier_player_b',
   'bumper',
   'spring',
+  'breakable_wood',
+  'breakable_metal',
+  'breakable_vault',
+  'pickup_magnet',
+  'pickup_aimed',
+  'pickup_sweet',
+  'pickup_feather',
+  'pickup_bounce_floor',
 ])
 
 export interface SpriteSize {

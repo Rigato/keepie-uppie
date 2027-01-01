@@ -35,9 +35,11 @@ O Vite sobe o servidor com `host: true`, então a página também abre pelo celu
 | `src/game` | configuração, tuning, eventos, contratos e estado da run |
 | `src/core` | lógica pura, sem Phaser (chute, câmera, spawner) |
 | `src/scenes` | cenas do Phaser e painel de debug |
-| `src/ui` | HUD e elementos de interface |
-| `src/fx` | áudio sintetizado, partículas e shake |
-| `tests` | testes unitários |
+| `src/ui` | HUD, loja, Pit-Stop e elementos de interface |
+| `src/fx` | áudio sintetizado (WebAudio), partículas e shake |
+| `public/assets` | assets PNG `Golden Hour Pelada` (`balls/`, `icons/`, `props/`, `sprites/`) |
+| `store` | capas oficiais de portais (`1920×1080`, `800×1200`, `800×800`), fora do build/ZIP |
+| `tests` | testes unitários (Vitest) |
 | `scripts` | smoke E2E e empacotamento |
 | `release` | artefatos gerados (ZIP + manifest), fora do git |
 
@@ -51,15 +53,22 @@ O workflow também pode ser disparado manualmente (`workflow_dispatch`). Se o ce
 
 ## Estado do projeto
 
-**MVP01 completo (F7):** core loop, obstáculos, interativos, Magnet, Aimed Shot, perfect/streak/febre, pausa/mute, save local e pacote validado para portais. Jogável em https://rigato.github.io/keepie-uppie/. O alvo de toque é generoso (75 u; o ângulo usa 60) desde a `0.1.4`; o anel de pontos é ferramenta de tuning (`?ring=1`) e fica oculto na build normal. A `0.1.4` ajustou a queda e a câmera; a `0.1.5`/`0.1.6` clarearam o visual e puseram o Aimed Shot em estilingue; a `0.1.7` fez a força do chute pagar a queda (ápice curto, fundo alto); a `0.1.8` levou a bola a ~14% do topo e deixou a metade de baixo da tela 30%+ mais forte; a `0.1.9` fez o ganho crescer de 80% da tela para baixo (fundo útil ~2600 u/s / ~130 m); a `0.2.0` começou a dificuldade por ritmo (queda +75 u/s a cada 500 m, até 1200); a `0.3.0` trocou o círculo amarelo por uma **bola de futebol**, deu **damping lateral** (80% por quique) e abriu a **loja de consumíveis**. A `0.4.0` tornou **Magnet, Chutão e Streak Saver ativáveis na barra da run**, adicionou **Bumper, Ramp, Shield, Sweet Spot e Goal** e corrigiu o BACK da loja. O próximo passo é o **playtest** — ver `docs/playtest-mvp01.md` — antes da publicação nos portais.
+**Build publicada (`W8.2 · 0.18.0-mvp1`):** evolução v2 concluída (`W1–W5.1`) e evolução v3 em andamento (`W6`, `W7`, `W8.1`, `W8.1.1` e `W8.2` concluídas). Jogável em https://rigato.github.io/keepie-uppie/.
+
+Principais destaques atuais:
+- **Core & Game Feel:** toque direto na bola em queda, estamina com safeguard de emergência (`y >= 70%`), `CLUTCH!` nos 20% inferiores, `VOLLEY!`/`BANK!`, `ON FIRE!` (Fever com breakables comuns quebrando em qualquer velocidade), `Aimed Shot` estilingue 100% força, `MAGNET` com fisgada (`latch`), feedback completo nos pássaros (`birdHit` + cambalhota + penas) e `Goal` esmaecido/sem colisão após pontuar.
+- **Progressão & Economia:** 6 cenários (`STREET` `0–800 m`, `ROOFS` `800–1600 m`, `SKY` `1600–2400 m`, `STRATOSPHERE` `2400–3500 m`, `SPACE` `3500–5000 m`, `LEGEND` `5000 m+`), **Pit-Stop Shop a cada `1000 m`** com inflação progressiva e retomada segura (`TAP TO RESUME`), 7 consumíveis (2 passivos automáticos + 5 ativáveis para 3 slots), 3 missões rotativas + `RANK`, Desafio Diário (`DAILY`) e resumo financeiro completo no `GAME OVER` (`EARNED / SPENT / NET / BANK`).
+- **Arte `Golden Hour Pelada` (pipeline híbrido PNG + procedural):** 6 bolas PNG, 7 ícones PNG de consumíveis, 5 props (incluindo skyline integrado `C1–C2`, pardal, pipa, satélite), 14 sprites (6 da Leva 1, 3 breakables e 5 pickups) e 3 capas de portal em `store/`.
+- **Qualidade:** `537` testes unitários (`36` arquivos), smoke E2E `19/19`, ZIP validado em `~1,65 MiB` (caminhos 100% relativos, zero requests externos).
 
 ## Documentação
 
-- `docs/gdd-keepie-uppie.md` — fonte única de verdade de design
-- `docs/plano-implementacao-mvp01.md` — escopo, blocos de aceite e playtest
-- `docs/plano-tecnico-mvp01.md` — arquitetura, fases e gates
-- `docs/playtest-mvp01.md` — roteiro e formulário das 6 perguntas
-- `docs/release/v0.1.0-mvp1.md` — release do MVP, hash do pacote e limitações
-- `AGENTS.md` — regras de trabalho e convenção Fase / Lote / Bloco
+- `docs/plano-evolucao-v3.md` — roadmap ativo da v3 (`W6–W9`) e decisões aprovadas
+- `docs/direcao-de-arte.md` — guia oficial `Golden Hour Pelada` e inventário de assets PNG
+- `docs/gdd-keepie-uppie.md` — GDD vigente (congelado até consolidação na `W9`)
+- `docs/spec-tecnica-publicacao.md` — requisitos técnicos de publicação HTML5 (itch.io, GameFlare, Playgama, CrazyGames)
+- `docs/release/` — registro cronológico de todas as builds (até `w8.2`)
+- `docs/old/` — documentos históricos, planos anteriores (`v2`, `mvp01`), handoffs antigos e prompts executados
+- `AGENTS.md` / `GEMINI.md` — regras de trabalho do fluxo duplo (Antigravity + OpenChamber)
 
 Repositório: https://github.com/Rigato/keepie-uppie

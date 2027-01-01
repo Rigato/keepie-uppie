@@ -51,6 +51,7 @@ const TIMEOUT = {
   pause: 2_000,
   stamina: 1_500,
   staminaRecover: 2_500,
+  zoomClose: 3_000,
   settle: 250,
 }
 
@@ -322,15 +323,15 @@ async function main() {
           .filter((text) => typeof text === 'string')
         return {
           label:
-            texts.find((text) => /^W8\.1\.1 · 0\.17\.1-mvp1 · /.test(text)) ??
+            texts.find((text) => /^W8\.2 · 0\.18\.0-mvp1 · /.test(text)) ??
             texts.find((text) => text.includes('-mvp1')) ??
             null,
           texts,
         }
       })
-      if (!buildLabel.label || !/^W8\.1\.1 · 0\.17\.1-mvp1 · /.test(buildLabel.label)) {
+      if (!buildLabel.label || !/^W8\.2 · 0\.18\.0-mvp1 · /.test(buildLabel.label)) {
         throw new Error(
-          `label de build ausente/incorreto na Title (esperado prefixo "W8.1.1 · 0.17.1-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
+          `label de build ausente/incorreto na Title (esperado prefixo "W8.2 · 0.18.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
         )
       }
 
@@ -363,15 +364,13 @@ async function main() {
       return '7 PNGs de ícones 128×128 carregados sem 404 (net/magnet/chutao/streak/fever/slow_fall/coin_doubler)'
     })
 
-    await runStep('Props: 7 PNGs de ./assets/props/ carregados', async () => {
+    await runStep('Props: 5 PNGs de ./assets/props/ carregados', async () => {
       const props = await page.evaluate(() => {
         const manager = window.keepie?.game?.textures
         if (!manager) return null
         const expected = [
           { id: 'sparrow', width: 160, height: 151 },
           { id: 'kite', width: 120, height: 140 },
-          { id: 'water_tank', width: 160, height: 157 },
-          { id: 'crate', width: 180, height: 158 },
           { id: 'satellite', width: 160, height: 128 },
           { id: 'skyline_left', width: 180, height: 844 },
           { id: 'skyline_right', width: 180, height: 801 },
@@ -406,10 +405,10 @@ async function main() {
             .join(', ')}`,
         )
       }
-      return '7 PNGs de props carregados sem 404 (sparrow/kite/water_tank/crate/satellite/skyline_left/skyline_right)'
+      return '5 PNGs de props carregados sem 404 (sparrow/kite/satellite/skyline_left/skyline_right)'
     })
 
-    await runStep('Sprites: 6 PNGs de ./assets/sprites/ carregados', async () => {
+    await runStep('Sprites: 14 PNGs de ./assets/sprites/ carregados', async () => {
       const sprites = await page.evaluate(() => {
         const manager = window.keepie?.game?.textures
         if (!manager) return null
@@ -420,6 +419,14 @@ async function main() {
           { id: 'barrier_player_b', width: 52, height: 108 },
           { id: 'bumper', width: 128, height: 128 },
           { id: 'spring', width: 144, height: 72 },
+          { id: 'breakable_wood', width: 256, height: 52 },
+          { id: 'breakable_metal', width: 256, height: 43 },
+          { id: 'breakable_vault', width: 256, height: 49 },
+          { id: 'pickup_magnet', width: 128, height: 128 },
+          { id: 'pickup_aimed', width: 128, height: 128 },
+          { id: 'pickup_sweet', width: 128, height: 128 },
+          { id: 'pickup_feather', width: 128, height: 128 },
+          { id: 'pickup_bounce_floor', width: 128, height: 128 },
         ]
         return expected.map((entry) => {
           const key = `keepie-sprite-${entry.id}`
@@ -451,7 +458,7 @@ async function main() {
             .join(', ')}`,
         )
       }
-      return '6 PNGs de sprites carregados nas dimensões nativas (coin/coin_special 96×96, barrier_player_a/b 52×108, bumper 128×128, spring 144×72)'
+      return '14 PNGs de sprites carregados nas dimensões nativas (coin/coin_special 96×96, barrier_player_a/b 52×108, bumper 128×128, spring 144×72, breakable_wood 256×52, breakable_metal 256×43, breakable_vault 256×49, pickups 128×128)'
     })
 
     await runStep('Loja: BOOSTS com 7 itens (PASSIVES/ACTIVATABLES), GEAR e BACK', async () => {
@@ -1367,22 +1374,27 @@ async function main() {
       }
 
       // Força o ápice/queda: a fase passa a `closing` e o zoom volta a 1.
-      // Com close 4.5/s, de ~0,88 são ~0,65 s até 0,99; 900 ms dá margem.
+      // Espera por condição (em vez de sleep fixo) até o zoom passar de 0,995,
+      // o que garante margem para a validação > 0,99 mesmo com frames lentos.
       await page.evaluate(() => {
         const scene = window.keepie.game.scene.getScene('Play')
         scene.ball.vy = 900
       })
-      await sleep(900)
-      const zoomBack = await page.evaluate(() => {
-        const zoom = window.keepie?.game?.scene?.getScene('Play')?.zoom
-        return Number.isFinite(zoom) ? zoom : -1
-      })
+      const zoomBack = await poll(
+        () =>
+          page.evaluate(() => {
+            const zoom = window.keepie?.game?.scene?.getScene('Play')?.zoom
+            return Number.isFinite(zoom) && zoom > 0.995 ? zoom : null
+          }),
+        { timeout: TIMEOUT.zoomClose, interval: 50, label: 'zoom fecha até >0.995 no ápice' },
+      )
       if (!(zoomBack > 0.99)) {
         throw new Error(`zoom não voltou ao normal (>0.99); recebi ${zoomBack.toFixed(4)}`)
       }
 
       // Uma subida forçada sem chute novo não pode reabrir: `closing` não volta
-      // a `open` só porque vy ficou negativo de novo.
+      // a `open` só porque vy ficou negativo de novo. Dá tempo para o jogo
+      // processar vários frames e confere que o zoom segue fechado.
       await page.evaluate(() => {
         const scene = window.keepie.game.scene.getScene('Play')
         scene.ball.vy = -900

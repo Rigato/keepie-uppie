@@ -1,21 +1,15 @@
 import { TUNING } from '../game/tuning'
 
 /**
- * Catálogo puro dos sprites PNG de cenário/props (Onda 5 / B5.1).
+ * Catálogo puro dos sprites PNG de cenário/props (Onda 5 / B5.1; Onda 8.2 /
+ * B8.2.4 removeu `water_tank` e `crate`, restam 5 props ativos).
  *
  * Os caminhos são estritamente relativos (`./assets/props/<id>.png`) para
  * funcionar em GitHub Pages e no ZIP dos portais. A UI pré-carrega cada chave
  * no `BootScene`; se a textura faltar, cada consumidor cai no fallback
  * procedural sem quebrar o boot.
  */
-export type PropId =
-  | 'sparrow'
-  | 'kite'
-  | 'water_tank'
-  | 'crate'
-  | 'satellite'
-  | 'skyline_left'
-  | 'skyline_right'
+export type PropId = 'sparrow' | 'kite' | 'satellite' | 'skyline_left' | 'skyline_right'
 
 export interface PropAssetInfo {
   id: PropId
@@ -27,8 +21,6 @@ export interface PropAssetInfo {
 export const PROPS: readonly PropAssetInfo[] = Object.freeze([
   Object.freeze({ id: 'sparrow', width: 160, height: 151 }),
   Object.freeze({ id: 'kite', width: 120, height: 140 }),
-  Object.freeze({ id: 'water_tank', width: 160, height: 157 }),
-  Object.freeze({ id: 'crate', width: 180, height: 158 }),
   Object.freeze({ id: 'satellite', width: 160, height: 128 }),
   Object.freeze({ id: 'skyline_left', width: 180, height: 844 }),
   Object.freeze({ id: 'skyline_right', width: 180, height: 801 }),

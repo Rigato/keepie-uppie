@@ -2,6 +2,8 @@ import Phaser from 'phaser'
 import { shouldShatterBreakable } from '../../core/break-rule'
 import { circleRectHit } from '../../core/collision'
 import { clamp } from '../../core/math'
+import { spriteSizeForWidth, spriteTextureKey } from '../../core/sprites'
+import type { SpriteId } from '../../core/sprites'
 import type { BallLike } from '../../game/contracts'
 import { PALETTE } from '../../game/palette'
 import { TUNING } from '../../game/tuning'
@@ -20,6 +22,14 @@ const FRAGMENT_FADE_START_MS = 500
 const FRAGMENT_FADE_MS = 140
 /** Gravidade visual leve dos estilhaços. */
 const FRAGMENT_GRAVITY = 900
+
+/**
+ * Largura visual do PNG em relação à hitbox: 106 × 1.04 = 110.24 u, com a
+ * proporção nativa preservada (sem achatar). Alturas resultantes: madeira
+ * 256×52 → ≈ 22.40 u, metal 256×43 → ≈ 18.52 u, cofre 256×49 → ≈ 21.11 u.
+ * O sprite fica centralizado na hitbox `106×21`. [TESTE]
+ */
+const SPRITE_WIDTH_RATIO = 1.04
 
 /** Escurece ou clareia canais RGB por um fator (visual). */
 function shade(color: number, factor: number): number {
@@ -40,6 +50,8 @@ interface BreakableStyle {
   revealedAlpha: number
   armor: boolean
   vault: boolean
+  /** Sprite PNG da variante (madeira, metal ou cofre). */
+  spriteId: SpriteId
 }
 
 function makeStyle(variant?: string): BreakableStyle {
@@ -59,6 +71,7 @@ function makeStyle(variant?: string): BreakableStyle {
     revealedAlpha: armor ? 0.35 : 0.95,
     armor,
     vault,
+    spriteId: armor ? 'breakable_metal' : vault ? 'breakable_vault' : 'breakable_wood',
   }
 }
 
@@ -83,62 +96,86 @@ export const createBreakable: ObstacleFactory = (scene, spec) => {
   )
 
   const root = scene.add.container(spec.x, spec.y).setDepth(5)
-  const bar = scene.add.graphics()
-  const crackLayer = scene.add.graphics()
-  root.add([bar, crackLayer])
 
   const blockWidth = Math.max(1, (width - BLOCK_GAP * (BLOCK_COUNT - 1)) / BLOCK_COUNT)
   const radius = Math.min(CORNER_RADIUS, height / 2, blockWidth / 2)
   const top = -height / 2
 
-  for (let i = 0; i < BLOCK_COUNT; i += 1) {
-    const x = -width / 2 + i * (blockWidth + BLOCK_GAP)
-    const phase = (spec.variation * 9.13 + i * 0.41) % 1
+  // Corpo: PNG da variante quando carregado; sem a textura, o desenho vetorial
+  // antigo (blocos, brilho, rebites, rachadura) segue como fallback automático.
+  const spriteKey = spriteTextureKey(style.spriteId)
+  const bodyParts: Phaser.GameObjects.GameObject[] = []
 
-    bar.fillStyle(style.base, 1)
-    bar.fillRoundedRect(x, top, blockWidth, height, radius)
+  if (scene.textures.exists(spriteKey)) {
+    // Sprite centralizado na hitbox (origem 0.5,0.5) e sem achatar: a
+    // proporção nativa define a altura (~22.40 / 18.52 / 21.11 u). [TESTE]
+    const size = spriteSizeForWidth(style.spriteId, width * SPRITE_WIDTH_RATIO)
+    bodyParts.push(
+      scene.add
+        .image(0, 0, spriteKey)
+        .setOrigin(0.5, 0.5)
+        .setDisplaySize(size.width, size.height),
+    )
+  } else {
+    // Fallback vetorial: nunca é desenhado por baixo do PNG (evita halo).
+    const bar = scene.add.graphics()
 
-    // Brilho no topo e sombra na base dão volume sem sair da paleta.
-    bar.lineStyle(1, style.light, 0.6)
-    bar.lineBetween(x + radius, top + 1, x + blockWidth - radius, top + 1)
-    bar.lineStyle(1, 0x000000, 0.22)
-    bar.lineBetween(x + radius, top + height - 1, x + blockWidth - radius, top + height - 1)
-    bar.lineStyle(1, style.dark, 0.75)
-    bar.strokeRoundedRect(x + 0.5, top + 0.5, blockWidth - 1, height - 1, radius)
+    for (let i = 0; i < BLOCK_COUNT; i += 1) {
+      const x = -width / 2 + i * (blockWidth + BLOCK_GAP)
+      const phase = (spec.variation * 9.13 + i * 0.41) % 1
 
-    if (style.armor) {
-      // Faixa escura e rebites: leitura de metal/armadura.
-      bar.fillStyle(shade(style.base, 0.55), 0.9)
-      bar.fillRoundedRect(x + 1, top + height * 0.4, blockWidth - 2, height * 0.22, 1.5)
-      bar.fillStyle(style.light, 0.75)
-      bar.fillCircle(x + 4, top + height / 2, 1.4)
-      bar.fillCircle(x + blockWidth - 4, top + height / 2, 1.4)
+      bar.fillStyle(style.base, 1)
+      bar.fillRoundedRect(x, top, blockWidth, height, radius)
+
+      // Brilho no topo e sombra na base dão volume sem sair da paleta.
+      bar.lineStyle(1, style.light, 0.6)
+      bar.lineBetween(x + radius, top + 1, x + blockWidth - radius, top + 1)
+      bar.lineStyle(1, 0x000000, 0.22)
+      bar.lineBetween(x + radius, top + height - 1, x + blockWidth - radius, top + height - 1)
+      bar.lineStyle(1, style.dark, 0.75)
+      bar.strokeRoundedRect(x + 0.5, top + 0.5, blockWidth - 1, height - 1, radius)
+
+      if (style.armor) {
+        // Faixa escura e rebites: leitura de metal/armadura.
+        bar.fillStyle(shade(style.base, 0.55), 0.9)
+        bar.fillRoundedRect(x + 1, top + height * 0.4, blockWidth - 2, height * 0.22, 1.5)
+        bar.fillStyle(style.light, 0.75)
+        bar.fillCircle(x + 4, top + height / 2, 1.4)
+        bar.fillCircle(x + blockWidth - 4, top + height / 2, 1.4)
+      }
+
+      if (style.vault) {
+        // Cofre/piñata pequeno: moeda estampada e fechadura.
+        const cx = x + blockWidth / 2
+        const cy = top + height / 2
+        const coinRadius = Math.min(4.2, height * 0.3)
+        bar.fillStyle(PALETTE.coin, 0.95)
+        bar.fillCircle(cx, cy, coinRadius)
+        bar.lineStyle(1, style.dark, 0.9)
+        bar.strokeCircle(cx, cy, coinRadius)
+        bar.lineStyle(1.2, style.dark, 0.9)
+        bar.lineBetween(cx, cy - coinRadius * 0.55, cx, cy + coinRadius * 0.55)
+        bar.fillStyle(style.dark, 0.8)
+        bar.fillRect(cx - 2.5, cy + height * 0.32, 5, 2)
+      }
+
+      // Rachadura fina permanente: lê como "quebrável" antes do impacto.
+      const crackX = x + blockWidth * (0.28 + phase * 0.44)
+      bar.lineStyle(1, style.crack, style.crackAlpha)
+      bar.beginPath()
+      bar.moveTo(crackX - 2, top + height * 0.25)
+      bar.lineTo(crackX + 1.5, top + height * 0.5)
+      bar.lineTo(crackX - 1, top + height * 0.75)
+      bar.strokePath()
     }
 
-    if (style.vault) {
-      // Cofre/piñata pequeno: moeda estampada e fechadura.
-      const cx = x + blockWidth / 2
-      const cy = top + height / 2
-      const coinRadius = Math.min(4.2, height * 0.3)
-      bar.fillStyle(PALETTE.coin, 0.95)
-      bar.fillCircle(cx, cy, coinRadius)
-      bar.lineStyle(1, style.dark, 0.9)
-      bar.strokeCircle(cx, cy, coinRadius)
-      bar.lineStyle(1.2, style.dark, 0.9)
-      bar.lineBetween(cx, cy - coinRadius * 0.55, cx, cy + coinRadius * 0.55)
-      bar.fillStyle(style.dark, 0.8)
-      bar.fillRect(cx - 2.5, cy + height * 0.32, 5, 2)
-    }
-
-    // Rachadura fina permanente: lê como "quebrável" antes do impacto.
-    const crackX = x + blockWidth * (0.28 + phase * 0.44)
-    bar.lineStyle(1, style.crack, style.crackAlpha)
-    bar.beginPath()
-    bar.moveTo(crackX - 2, top + height * 0.25)
-    bar.lineTo(crackX + 1.5, top + height * 0.5)
-    bar.lineTo(crackX - 1, top + height * 0.75)
-    bar.strokePath()
+    bodyParts.push(bar)
   }
+
+  // `crackLayer` fica sempre por cima do corpo (PNG ou vetorial), nas mesmas
+  // coordenadas locais da hitbox.
+  const crackLayer = scene.add.graphics()
+  root.add([...bodyParts, crackLayer])
 
   // Camada extra de rachaduras, revelada no contato lento.
   for (let i = 0; i < BLOCK_COUNT; i += 1) {

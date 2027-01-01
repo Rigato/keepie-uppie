@@ -16,7 +16,7 @@ const FACTORIES: Partial<Record<InteractiveKind, InteractiveFactory>> = {
   ring: createRing,
   pickupMagnet: createPickup,
   pickupAimed: createPickup,
-  pickupShield: createPickup,
+  pickupBounceFloor: createPickup,
   pickupSweet: createPickup,
   pickupFeather: createPickup,
 }

@@ -20,11 +20,15 @@ export type GameEventMap = {
   coin: { x: number; y: number; value: number; fever: boolean }
   ring: { x: number; y: number }
   spring: { x: number; y: number }
-  pickup: { x: number; y: number; kind: 'magnet' | 'aimed' | 'shield' | 'sweet' | 'feather' }
+  pickup: {
+    x: number
+    y: number
+    kind: 'magnet' | 'aimed' | 'bounceFloor' | 'sweet' | 'feather'
+  }
   consumable: { id: ActivatableId }
   goal: { x: number; y: number; coins: number }
-  powerupStart: { kind: 'magnet' | 'aimed' | 'shield' | 'sweet'; durationMs: number }
-  powerupEnd: { kind: 'magnet' | 'aimed' | 'shield' | 'sweet' }
+  powerupStart: { kind: 'magnet' | 'aimed' | 'bounceFloor' | 'sweet'; durationMs: number }
+  powerupEnd: { kind: 'magnet' | 'aimed' | 'bounceFloor' | 'sweet' }
   streak: { count: number; label: string | null }
   feverStart: { durationMs: number }
   feverEnd: Record<string, never>

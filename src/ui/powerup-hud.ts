@@ -1,9 +1,10 @@
 import Phaser from 'phaser'
+import { isBounceFloorBlinking } from '../core/bounce-floor'
 import { FONT_MONO } from '../game/config'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 
-type TimedIcon = 'magnet' | 'shield' | 'sweet' | 'feather' | 'coin_doubler'
+type TimedIcon = 'magnet' | 'bounceFloor' | 'sweet' | 'feather' | 'coin_doubler'
 
 interface ChipLayout {
   x: number
@@ -27,10 +28,27 @@ const CHIP = {
 const LAYOUT = {
   magnet: { x: TUNING.ui.hudMargin, y: 118, ...CHIP },
   aimed: { x: TUNING.ui.hudMargin, y: 154, ...CHIP, height: 26 },
-  shield: { x: TUNING.ui.hudMargin, y: 190, ...CHIP },
+  bounceFloor: { x: TUNING.ui.hudMargin, y: 190, ...CHIP },
   sweet: { x: TUNING.ui.hudMargin, y: 226, ...CHIP },
   feather: { x: TUNING.ui.hudMargin, y: 262, ...CHIP },
   coinDoubler: { x: TUNING.ui.hudMargin, y: 298, ...CHIP },
+} as const
+
+/**
+ * Piso elástico visual (B8.2.3): faixa luminosa na borda inferior, presa à
+ * tela. Fica na faixa segura entre o toque da barra de consumíveis (até 1049)
+ * e a linha de morte (1077–1080): barra 1062–1074, glow 1060–1076. Depth 101
+ * (acima da linha de morte 9.4 e abaixo da barra de consumíveis 102), então
+ * nunca cobre os slots.
+ */
+const FLOOR = {
+  depth: 101,
+  marginX: 20,
+  bottomInset: 12,
+  height: 12,
+  radius: 6,
+  glowHeight: 16,
+  flashMs: 220,
 } as const
 
 /** Chip de powerup com duração: fundo, ícone, texto e barra de progresso. */
@@ -142,18 +160,31 @@ class TimedChip {
       return
     }
 
-    if (this.icon === 'shield') {
-      const w = 5.5
-      const h = 6.5
+    if (this.icon === 'bounceFloor') {
+      // Piso elástico: barra de chão, arco de trampolim e seta para cima
+      // (mesmo motivo do fallback do pickup).
       g.lineStyle(1.8, this.color, 1)
       g.beginPath()
-      g.moveTo(cx, cy - h)
-      g.lineTo(cx + w, cy - h * 0.45)
-      g.lineTo(cx + w * 0.78, cy + h * 0.45)
-      g.lineTo(cx, cy + h)
-      g.lineTo(cx - w * 0.78, cy + h * 0.45)
-      g.lineTo(cx - w, cy - h * 0.45)
-      g.closePath()
+      g.moveTo(cx - 6, cy + 4.5)
+      g.lineTo(cx + 6, cy + 4.5)
+      g.strokePath()
+
+      g.beginPath()
+      g.moveTo(cx - 5.5, cy + 2.5)
+      for (let i = 1; i <= 8; i += 1) {
+        const t = i / 8
+        g.lineTo(cx - 5.5 + t * 11, cy + 2.5 - Math.sin(Math.PI * t) * 2.4)
+      }
+      g.strokePath()
+
+      g.lineStyle(1.5, this.color, 1)
+      g.beginPath()
+      g.moveTo(cx, cy + 1.5)
+      g.lineTo(cx, cy - 6)
+      g.moveTo(cx - 2.5, cy - 3.5)
+      g.lineTo(cx, cy - 6)
+      g.moveTo(cx + 2.5, cy - 3.5)
+      g.lineTo(cx, cy - 6)
       g.strokePath()
       return
     }
@@ -193,21 +224,33 @@ class TimedChip {
 }
 
 /**
- * Indicadores dos powerups ativos: Magnet, Aimed, Shield e Sweet Spot.
- * Ficam presos à tela, abaixo do HUD de altitude.
+ * Indicadores dos powerups ativos: Magnet, Aimed, Bounce Floor e Sweet Spot.
+ * Ficam presos à tela, abaixo do HUD de altitude. O Bounce Floor também
+ * desenha o piso elástico pulsante na borda inferior.
  */
 export class PowerupHud {
   private readonly magnet: TimedChip
-  private readonly shield: TimedChip
+  private readonly bounceFloor: TimedChip
   private readonly sweet: TimedChip
   private readonly feather: TimedChip
   private readonly coinDoubler: TimedChip
   private readonly aimedGfx: Phaser.GameObjects.Graphics
   private readonly aimedText: Phaser.GameObjects.Text
+  private readonly floorGfx: Phaser.GameObjects.Graphics
+  private floorActive = false
+  private floorRemainingMs = 0
+  private floorNowMs = 0
+  private floorFlashUntil = 0
 
   constructor(scene: Phaser.Scene) {
     this.magnet = new TimedChip(scene, LAYOUT.magnet, 'magnet', PALETTE.magnet, 'MAGNET 0s')
-    this.shield = new TimedChip(scene, LAYOUT.shield, 'shield', PALETTE.shield, 'SHIELD 0s')
+    this.bounceFloor = new TimedChip(
+      scene,
+      LAYOUT.bounceFloor,
+      'bounceFloor',
+      PALETTE.bounceFloor,
+      'BOUNCE FLOOR 0s',
+    )
     this.sweet = new TimedChip(scene, LAYOUT.sweet, 'sweet', PALETTE.sweet, 'SWEET 0s')
     this.feather = new TimedChip(
       scene,
@@ -246,6 +289,12 @@ export class PowerupHud {
       .setDepth(100)
       .setVisible(false)
 
+    this.floorGfx = scene.add
+      .graphics()
+      .setScrollFactor(0)
+      .setDepth(FLOOR.depth)
+      .setVisible(false)
+
     this.drawAimedChip()
   }
 
@@ -253,8 +302,89 @@ export class PowerupHud {
     this.magnet.set(active, remainingMs, durationMs, 'MAGNET')
   }
 
-  setShield(active: boolean, remainingMs: number, durationMs: number): void {
-    this.shield.set(active, remainingMs, durationMs, 'SHIELD')
+  /**
+   * Chip + piso elástico. Sem `nowMs`, usa o último relógio conhecido (a
+   * cena chama `updateBounceFloor` a cada frame para pulsar/piscar).
+   */
+  setBounceFloor(
+    active: boolean,
+    remainingMs: number,
+    durationMs: number,
+    nowMs?: number,
+  ): void {
+    this.bounceFloor.set(active, remainingMs, durationMs, 'BOUNCE FLOOR')
+    this.floorActive = active
+    this.floorRemainingMs = remainingMs
+    if (nowMs !== undefined) this.floorNowMs = nowMs
+    if (!active) {
+      this.floorFlashUntil = 0
+      this.floorGfx.clear().setVisible(false)
+      return
+    }
+    this.drawBounceFloor()
+  }
+
+  /** Atualiza pulse/blink/flash do piso a cada frame enquanto o buff estiver ativo. */
+  updateBounceFloor(remainingMs: number, nowMs: number): void {
+    if (!this.floorActive) return
+    this.floorRemainingMs = remainingMs
+    this.floorNowMs = nowMs
+    this.drawBounceFloor()
+  }
+
+  /** Flash curto do piso quando a bola quica nele. */
+  flashBounceFloor(nowMs: number): void {
+    if (!this.floorActive) return
+    this.floorFlashUntil = nowMs + FLOOR.flashMs
+    this.floorNowMs = nowMs
+    this.drawBounceFloor()
+  }
+
+  private drawBounceFloor(): void {
+    if (!this.floorActive) {
+      this.floorGfx.setVisible(false)
+      return
+    }
+    const width = TUNING.world.width
+    const height = TUNING.world.height
+    const { marginX, bottomInset, height: barH, radius, glowHeight, flashMs } = FLOOR
+    const now = Number.isFinite(this.floorNowMs) ? this.floorNowMs : 0
+    const centerY = height - bottomInset
+    const barWidth = Math.max(0, width - marginX * 2)
+    const pulse = 0.5 + 0.5 * Math.sin(now / 170)
+    const blinking = isBounceFloorBlinking(this.floorRemainingMs)
+    // Pisca alternando forte/suave nos últimos 2 s do buff.
+    const blink = blinking ? (Math.floor(now / 140) % 2 === 0 ? 1 : 0.35) : 1
+    const flash =
+      now < this.floorFlashUntil && flashMs > 0
+        ? Math.max(0, (this.floorFlashUntil - now) / flashMs)
+        : 0
+
+    const g = this.floorGfx
+    g.clear()
+
+    // Halo pulsante em cobalto (faixa 1060–1076 em 540×1080).
+    g.fillStyle(PALETTE.bounceFloor, Math.min(1, (0.16 + 0.14 * pulse + 0.4 * flash) * blink))
+    g.fillRoundedRect(
+      marginX - 4,
+      centerY - glowHeight / 2,
+      barWidth + 8,
+      glowHeight,
+      glowHeight / 2,
+    )
+
+    // Barra principal (1062–1074 em 540×1080).
+    g.fillStyle(PALETTE.bounceFloor, Math.min(1, (0.84 + 0.16 * pulse + 0.16 * flash) * blink))
+    g.fillRoundedRect(marginX, centerY - barH / 2, barWidth, barH, radius)
+
+    // Detalhe dourado: fio superior interno que acende no pulso/q bounce.
+    g.fillStyle(
+      PALETTE.gold,
+      Math.min(1, (0.55 + 0.35 * pulse + 0.45 * flash) * blink),
+    )
+    g.fillRoundedRect(marginX + 14, centerY - barH / 2 + 2, Math.max(0, barWidth - 28), 2, 1)
+
+    g.setVisible(true)
   }
 
   setSweet(active: boolean, remainingMs: number, durationMs: number): void {

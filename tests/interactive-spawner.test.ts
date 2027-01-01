@@ -199,7 +199,7 @@ describe('InteractiveSpawner', () => {
     const limits: Partial<Record<InteractiveKind, number>> = {
       pickupAimed: 300,
       pickupFeather: 500,
-      pickupShield: 600,
+      pickupBounceFloor: 600,
       pickupSweet: 700,
     }
     for (const seed of [1, 2, 3, 17, 63, 64, 1234]) {
@@ -210,12 +210,12 @@ describe('InteractiveSpawner', () => {
     }
   })
 
-  it('introduz Aimed, Pena, Shield e Sweet Spot nas altitudes certas', () => {
+  it('introduz Aimed, Pena, Bounce Floor e Sweet Spot nas altitudes certas', () => {
     const seen = new Set<InteractiveKind>()
     const expected: readonly InteractiveKind[] = [
       'pickupAimed',
       'pickupFeather',
-      'pickupShield',
+      'pickupBounceFloor',
       'pickupSweet',
     ]
     for (let seed = 1; seed < 160 && expected.some((kind) => !seen.has(kind)); seed += 1) {
@@ -260,7 +260,7 @@ describe('InteractiveSpawner', () => {
     expect(diagonals).toBeGreaterThan(0)
   })
 
-  it('mantém os pesos determinísticos na ordem spring/magnet/aimed/shield/sweet/feather', () => {
+  it('mantém os pesos determinísticos na ordem spring/magnet/aimed/bounceFloor/sweet/feather', () => {
     expect(TUNING.interactive.weights).toEqual([12, 12, 8, 7, 7, 4])
     const first = run(new InteractiveSpawner(2026), 2500).map((spec) => spec.kind)
     const second = run(new InteractiveSpawner(2026), 2500).map((spec) => spec.kind)

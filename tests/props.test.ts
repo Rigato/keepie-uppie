@@ -11,24 +11,21 @@ import {
 import { TUNING } from '../src/game/tuning'
 
 describe('catálogo de props PNG', () => {
-  it('lista os 7 props com dimensões nativas conhecidas', () => {
-    expect(PROP_IDS).toEqual([
-      'sparrow',
-      'kite',
-      'water_tank',
-      'crate',
-      'satellite',
-      'skyline_left',
-      'skyline_right',
-    ])
-    expect(PROPS).toHaveLength(7)
+  it('lista os 5 props com dimensões nativas conhecidas', () => {
+    expect(PROP_IDS).toEqual(['sparrow', 'kite', 'satellite', 'skyline_left', 'skyline_right'])
+    expect(PROPS).toHaveLength(5)
     expect(PROPS.find((p) => p.id === 'sparrow')).toMatchObject({ width: 160, height: 151 })
     expect(PROPS.find((p) => p.id === 'kite')).toMatchObject({ width: 120, height: 140 })
-    expect(PROPS.find((p) => p.id === 'water_tank')).toMatchObject({ width: 160, height: 157 })
-    expect(PROPS.find((p) => p.id === 'crate')).toMatchObject({ width: 180, height: 158 })
     expect(PROPS.find((p) => p.id === 'satellite')).toMatchObject({ width: 160, height: 128 })
     expect(PROPS.find((p) => p.id === 'skyline_left')).toMatchObject({ width: 180, height: 844 })
     expect(PROPS.find((p) => p.id === 'skyline_right')).toMatchObject({ width: 180, height: 801 })
+  })
+
+  it('não inclui mais crate nem water_tank', () => {
+    expect(PROP_IDS).not.toContain('crate')
+    expect(PROP_IDS).not.toContain('water_tank')
+    expect(PROPS.find((p) => (p.id as string) === 'crate')).toBeUndefined()
+    expect(PROPS.find((p) => (p.id as string) === 'water_tank')).toBeUndefined()
   })
 
   it('usa caminhos estritamente relativos e chaves únicas', () => {
@@ -44,16 +41,16 @@ describe('catálogo de props PNG', () => {
       expect(keys.has(key)).toBe(false)
       keys.add(key)
     }
-    expect(keys.size).toBe(7)
+    expect(keys.size).toBe(5)
   })
 })
 
 describe('fitPropSize', () => {
   it('preserva a proporção e cabe na caixa', () => {
-    const out = fitPropSize(180, 158, 106, 21)
+    const out = fitPropSize(160, 151, 106, 21)
     expect(out.width).toBeLessThanOrEqual(106 + 1e-9)
     expect(out.height).toBeLessThanOrEqual(21 + 1e-9)
-    expect(out.width / out.height).toBeCloseTo(180 / 158, 8)
+    expect(out.width / out.height).toBeCloseTo(160 / 151, 8)
     expect(out.height).toBeCloseTo(21, 8)
   })
 

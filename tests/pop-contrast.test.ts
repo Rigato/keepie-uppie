@@ -80,6 +80,15 @@ describe('medalhas em fundo claro e escuro', () => {
     expect(popupFillFor('gold', true)).toBe(POPUP_BASE_COLORS.gold)
     expect(popColors(POPUP_BASE_COLORS.gold, true).fill).toBe(POPUP_BASE_COLORS.gold)
   })
+
+  it('classe bounceFloor usa o azul-cobalto base e atinge contraste nos dois regimes', () => {
+    expect(POPUP_BASE_COLORS.bounceFloor).toBe('#2e86de')
+    for (const dark of [false, true]) {
+      const out = popupColorsFor('bounceFloor', dark)
+      expect(out.fill).toMatch(HEX)
+      expect(contrastRatio(out.fill, bgFor(dark))).toBeGreaterThanOrEqual(MIN_POP_CONTRAST)
+    }
+  })
 })
 
 describe('popup escuro em fundo escuro', () => {

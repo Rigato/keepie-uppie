@@ -8,7 +8,7 @@ No fluxo duplo do Keepie-Uppie, existem dois agentes com responsabilidades bem s
 
 - **Antigravity (Gemini) — Planejador Master & Diretor/Criador de Arte:**
   - Analisa o jogo (código, docs e screenshots) e desenha a visão de evolução.
-  - Define o roadmap em ondas, especificações detalhadas, critérios de aceite e divisão de trabalho em `docs/plano-evolucao-v2.md`.
+  - Define o roadmap em ondas, especificações detalhadas, critérios de aceite e divisão de trabalho em `docs/plano-evolucao-v3.md`.
   - Produz a **direção de arte híbrida**: assets PNG estilizados (bolas, ícones, silhuetas/cenários de capítulo, badges, capas de portal) + especificações visuais/paletas/VFX para o OpenCode implementar proceduralmente em Phaser.
   - **Sempre faz sua parte primeiro** em cada onda (spec + assets/direção visual) e entrega um **prompt pronto** para o usuário colar em uma **sessão nova do OpenCode**.
   - **Não** implementa features de código nem faz commits/pushes de código no lugar do OpenCode, salvo pedido explícito do usuário.
@@ -23,8 +23,8 @@ No fluxo duplo do Keepie-Uppie, existem dois agentes com responsabilidades bem s
    - Documentação (`GEMINI.md`, `AGENTS.md`, `docs/`) e prompts: **português**.
    - Texto visível dentro do jogo (HUD, capítulos, loja, menus, popups, labels): **100% inglês**.
 3. **Fonte de verdade de design e GDD congelado durante evolução:**
-   - `docs/gdd-keepie-uppie.md` é a fonte consolidada vigente (v1.14 / `0.12.0-mvp1` / controle por toque).
-   - **Não edite `docs/gdd-keepie-uppie.md` durante a implementação das ondas.** Registre propostas e planos em `docs/plano-evolucao-v2.md`. O GDD só é atualizado depois que as ondas forem implementadas, testadas no navegador/celular e confirmadas pelo usuário.
+   - `docs/gdd-keepie-uppie.md` é a fonte consolidada vigente (congelada durante as ondas de evolução até a `W9`).
+   - **Não edite `docs/gdd-keepie-uppie.md` durante a implementação das ondas.** Registre propostas e planos em `docs/plano-evolucao-v3.md`. O GDD só é atualizado depois que as ondas forem implementadas, testadas no navegador/celular e confirmadas pelo usuário.
 4. **Decisão de design é do usuário:**
    - Nunca feche decisões de design sozinho. Marque recomendações como `[CONFIRMAR]` e frentes abertas como `[A DEFINIR]`.
 5. **Controle vigente:**
@@ -39,28 +39,27 @@ No fluxo duplo do Keepie-Uppie, existem dois agentes com responsabilidades bem s
    - Toda documentação vive em `docs/`. Documento substituído vai para `docs/old/` (nunca apagar sem decisão explícita).
    - Notas de release ficam em `docs/release/`.
    - **Não** acesse a estrutura de pastas de outros projetos.
-8. **Cadência:**
-   - **1 onda por vez.** Todo prompt para o OpenCode deve assumir **sessão nova**, listando explicitamente os documentos essenciais para ele ler, os modelos permitidos, o escopo exato da onda e os critérios de aceite + commit/push ao final.
+8. **Cadência e formato dos prompts do OpenChamber (regra perene):**
+   - **1 onda por vez.**
+   - **Assumir sessão contínua no OpenChamber:** os prompts de onda em `docs/prompts/onda-<N>-openchamber.md` devem ser **enxutos e diretos** (sem repetir papéis, regras permanentes nem mandar reler `AGENTS.md`/docs já lidos), evitando *context bloating* no orquestrador.
+   - **Pré-prompt de sessão nova separado:** manter o pré-prompt fixo em `docs/prompts/pre-prompt-sessao-nova-openchamber.md` com papéis, regras permanentes e onboarding inicial. Quando o usuário abrir uma sessão nova no OpenChamber, ele cola o pré-prompt + o prompt da onda juntos e dispara.
+   - Nunca fixar nomes de modelos — referenciar apenas os papéis pré-definidos (`orchestrator`, `explorer`, `coder`, `debugger`, `verifier`).
 
-## Política de Modelos do OpenChamber / OpenCode (para incluir em todo prompt)
+## Divisão de Papéis do OpenChamber (para incluir em todo prompt)
 
-O usuário executa os prompts pelo **OpenChamber** (que roda sobre o **OpenCode**). Ao gerar qualquer prompt, especifique sempre:
+O usuário executa os prompts pelo **OpenChamber** (sobre **OpenCode**), onde os modelos de cada papel já estão pré-definidos na plataforma. **Não** fixe nomes de modelos nos prompts — referencie apenas os papéis:
 
-- **Orquestrador (sessão principal):** `opencode-go/glm-5.3#high` — **não** implementa código nem roda testes diretamente (economiza tokens); apenas planeja lotes, delega a subagentes, revisa resultados e garante o commit/push final.
-  - **Plano B barato para Orquestrador** (se a cota mensal do `glm-5.3` apertar): `opencode-go/glm-5.3-flash#high` *(ou `opencode-go/step-5#high`)*.
-- **Subagentes:**
-  - **Exploração, leitura, mapeamento, gates, git e verificação visual (screenshots):** `opencode-go/hy4-flash#high` *(aceita visão; altíssima cota)*.
-  - **Implementação principal e testes:** `opencode-go/deepseek-v4.1-flash#high` *(fallback rápido se congestionado: `opencode-go/glm-5.3-flash#high`)*.
-  - **Reserva para bugs difíceis / debug pesado:** `opencode-go/deepseek-v4.1-flash#max`.
-- **Restrição explícita:** **não usar modelos da Meta** (ex.: `muse-ember-1.1`).
-- *(Se os agentes globais já estiverem configurados em `~/.config/opencode/agents/`, os prompts podem referenciar apenas os papéis `orchestrator`, `explorer`, `coder`, `debugger`, `verifier` — facilitando trocar o modelo num lugar só!)*
+- **`orchestrator` (sessão principal):** planeja lotes, delega, revisa resultados e garante o commit/push final; **não** implementa código nem roda baterias de testes diretamente.
+- **`explorer` / `verifier`:** leitura/mapeamento, gates, empacotamento, git e **verificação visual (screenshots)**.
+- **`coder`:** implementação principal, testes unitários e atualização do smoke E2E.
+- **`debugger`:** reserva exclusiva para bugs difíceis / debug pesado.
 
 ## Documentos Essenciais do Projeto
 
-- `AGENTS.md` — regras do OpenCode e contrato de entrega
-- `docs/plano-evolucao-v2.md` — especificação master das 5 ondas e divisão Antigravity vs. OpenCode
-- `docs/gdd-keepie-uppie.md` — GDD vigente (congelado até confirmação final)
-- `docs/handoff-v4.0.md` — snapshot técnico da base `0.12.0-mvp1`
-- `docs/conteudo-capitulos.md` — inventário de elementos e capítulos
+- `AGENTS.md` — regras do OpenChamber e contrato de entrega
+- `docs/plano-evolucao-v3.md` — especificação master ativa da v3 (`W6–W9`) e registro de decisões
+- `docs/direcao-de-arte.md` — direção visual `Golden Hour Pelada` e inventário de assets PNG
+- `docs/gdd-keepie-uppie.md` — GDD vigente (congelado até confirmação final na `W9`)
 - `docs/spec-tecnica-publicacao.md` — requisitos técnicos de publicação HTML5 (itch.io, GameFlare, Playgama, CrazyGames)
-- `README.md` — comandos e estado do projeto
+- `docs/release/` — registro cronológico de builds
+- `README.md` — comandos e estado atual do projeto

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Aprovado em 31/12/2026 — pronto para iniciar a **Onda 6 (`W6`)** |
-| **Data** | 31/12/2026 |
-| **Base de código** | `0.14.1-mvp1` (`W5.1`, commit `9e52b3d` em `main`) |
+| **Status** | Em andamento — `W6`, `W7`, `W8.1` e `W8.1.1` concluídas; próxima entrega: **`W8.2`** (`0.18.0-mvp1`) |
+| **Data** | 01/01/2027 (criado em 31/12/2026) |
+| **Base atual** | `0.17.1-mvp1` (`W8.1.1`, commit `28f4f2e` em `main`, GitHub Pages publicado) |
 | **Fluxo duplo** | **Antigravity (Gemini):** Planejador Master & Diretor/Criador de Arte · **OpenChamber (sobre OpenCode):** Orquestrador + subagentes pré-definidos (`orchestrator`, `explorer`, `coder`, `debugger`, `verifier`) |
 | **Idioma** | Documentos/prompts: **português** · Texto in-game: **100% inglês** |
 | **GDD** | `docs/gdd-keepie-uppie.md` permanece **congelado** até as novas ondas serem testadas e confirmadas pelo usuário |
@@ -57,12 +57,14 @@ Análise feita diretamente sobre o código da `W5.1` (`9e52b3d`):
 
 ## 2. Visão Geral das Ondas da v3
 
-| Onda | Versão | Tema | Antigravity (antes) | OpenChamber (execução) |
-|---|---|---|---|---|
-| **Onda 6 (`W6`)** | `0.15.0-mvp1` | **Game Feel, Pássaros, Ímã Turbinado & Início Único** | Spec detalhada + prompt | SFX/animação/penas nos pássaros, Magnet com latch + força alta, remover Start Checkpoint no título |
-| **Onda 7 (`W7`)** | `0.16.0-mvp1` | **Checkpoints (Pit-Stop Shop), Novo Espaçamento & Novos Consumíveis** | Spec da economia + **PNGs dos ícones de todos os consumíveis** + prompt | Capítulos mais espaçados, Pit-Stop Shop com inflação e retomada segura, novos consumíveis + ícones PNG |
-| **Onda 8 (`W8`)** | `0.17.0-mvp1` | **Upgrade Visual Completo `Golden Hour Pelada`** | **PNGs curados** (moedas, pickups, barreira modular, breakables 5:1, bumper, spring) + prompt | Integração dos sprites com fallback procedural, validação do ZIP (< 5 MB) e QA visual mobile/desktop |
-| **Onda 9 (`W9`)** | `0.18.0-mvp1` | **Consolidação do GDD & Trilha de Portais** *(opcional/pós-teste)* | Atualização de `docs/gdd-keepie-uppie.md` + spec `PlatformService` | Bridge Playgama / CrazyGames Data Module + pacote final de portais |
+| Onda | Versão | Tema | Status |
+|---|---|---|---|
+| **Onda 6 (`W6`)** | `0.15.0-mvp1` | **Game Feel, Pássaros, Ímã Turbinado & Início Único** | **Concluída** (`57b80e2`) |
+| **Onda 7 (`W7`)** | `0.16.0-mvp1` | **Checkpoints (Pit-Stop `1000 m`), Novo Espaçamento, 3 Novos Consumíveis & Ícones PNG** | **Concluída** (`4c37a7d`) |
+| **Onda 8.1 (`W8.1`)** | `0.17.0-mvp1` | **Sprites `Golden Hour Pelada` — Leva 1** (moedas, barreira, bumper, spring) | **Concluída** (`fc8ffb3`) |
+| **Hotfix `W8.1.1`** | `0.17.1-mvp1` | **Barreira ombro a ombro (`52×108`), `Aimed Shot` 100%, `Goal` pós-gol e resumo financeiro no `GAME OVER`** | **Concluída** (`28f4f2e`) |
+| **Onda 8.2 (`W8.2`)** | `0.18.0-mvp1` | **Sprites `Golden Hour Pelada` — Leva 2** (`breakable_*` 5:1 + medalhões dos pickups + decisão `Shield` + folga no `smoke.mjs` contra flake de zoom no CI) | **Próxima** |
+| **Onda 9 (`W9`)** | `0.19.0-mvp1` | **Consolidação do GDD & Trilha de Portais** *(pós-validação da v3)* | Pendente |
 
 ---
 
@@ -130,14 +132,16 @@ Análise feita diretamente sobre o código da `W5.1` (`9e52b3d`):
 ---
 
 ### Onda 8 (`W8`) — Upgrade Visual Completo `Golden Hour Pelada` (dividida em `W8.1` e `W8.2`)
-- **`W8.1` (`0.17.0-mvp1`) — Leva 1 (assets aprovados e exportados em `public/assets/sprites/`):**
+- **`W8.1` (`0.17.0-mvp1`, `fc8ffb3`) + Hotfix `W8.1.1` (`0.17.1-mvp1`, `28f4f2e`) — Leva 1 (concluídas):**
   1. `coin.png` e `coin_special.png` (`96×96` RGBA)
-  2. `barrier_player_a.png` e `barrier_player_b.png` (`96×112` RGBA — 2 variações de jogador de falta para barreiras de 2–5 jogadores)
+  2. `barrier_player_a.png` e `barrier_player_b.png` (`52×108` RGBA tight-trimmed — ombro a ombro)
   3. `bumper.png` (`128×128` RGBA)
   4. `spring.png` (`144×72` RGBA)
-- **`W8.2` (`0.17.1-mvp1`) — Leva 2 (após reset de cota de imagem e decisão sobre `Shield`):**
-  5. `breakable_wood.png`, `breakable_metal.png`, `breakable_vault.png` (proporção `~5:1`, aposentando `crate.png`)
-  6. Medalhões dos pickups do mundo (`pickup_magnet`, `pickup_aimed`, `pickup_sweet`, `pickup_feather` + decisão final sobre `Shield`).
+  5. Ajustes da `W8.1.1`: `Aimed Shot` estilingue 100% força, `Goal` sem colisão/esmaecido pós-gol e resumo financeiro (`EARNED / SPENT / NET / BANK`) no `GAME OVER`.
+- **`W8.2` (`0.18.0-mvp1`) — Leva 2 (assets prontos e aprovados em `public/assets/sprites/`):**
+  5. `breakable_wood.png` (`256×52`), `breakable_metal.png` (`256×43`), `breakable_vault.png` (`256×49`) — proporção `~5:1`, aposentando e removendo `crate.png` e `water_tank.png`.
+  6. 5 medalhões hexagonais dos pickups do mundo (`128×128`): `pickup_magnet.png`, `pickup_aimed.png`, `pickup_sweet.png`, `pickup_feather.png` e **`pickup_bounce_floor.png`** (`BOUNCE FLOOR` substituindo o `Shield`: piso elástico temporário de `8 s` na linha de morte que quica a bola automaticamente para cima sem gastar `SAFETY NET`).
+  7. Higiene de CI: dar folga extra ao `waitFor` do fechamento de zoom (`> 0.99`) em `scripts/smoke.mjs` para eliminar o flake ocasional visto no runner do GitHub Actions (`0.9856` vs `0.99`).
 
 - **Escopo OpenChamber (`W8.1` + `W8.2`):**
   - Catálogo puro (`src/core/sprites.ts`) + preload relativo (`./assets/sprites/<id>.png`) com fallback procedural automático.
@@ -147,7 +151,7 @@ Análise feita diretamente sobre o código da `W5.1` (`9e52b3d`):
 
 ---
 
-### Onda 9 (`W9`) — Consolidação do GDD & Trilha de Portais *(pós-validação da v3)*
+### Onda 9 (`W9` · `0.19.0-mvp1`) — Consolidação do GDD & Trilha de Portais *(pós-validação da v3)*
 - Descongelar e atualizar `docs/gdd-keepie-uppie.md` consolidando v2 (`W1–W5.1`) + v3 (`W6–W8`).
 - Decidir se vale testar a alternativa anotada ("Emergency Save por moedas na morte").
 - Iniciar a publicação em `itch.io` / `GameFlare` e planejar `PlatformService` + Playgama Bridge / CrazyGames Data Module (`docs/spec-tecnica-publicacao.md`).
@@ -165,7 +169,8 @@ Análise feita diretamente sobre o código da `W5.1` (`9e52b3d`):
 - **Pit-Stop no `DAILY`:** desabilitado por enquanto (reavaliar após playtest).
 - **Sprites da `W8`:** moedas, pickups, barreira modular, breakables 5:1, `bumper` e `spring` aprovados (aguardando apenas definição sobre substituição do pickup `Shield`).
 
+- **Substituição do pickup `Shield` (01/01/2027):** aprovado trocar o `Shield` por **`BOUNCE FLOOR`** (piso elástico temporário por `8 s` na linha de morte, quica a bola para cima sem gastar `SAFETY NET`).
+- **Limpeza de PNGs antigos (01/01/2027):** aprovado remover `public/assets/props/crate.png` e `public/assets/props/water_tank.png` na `W8.2`.
+
 ### Pendente (`[A DEFINIR]`)
-- **`[A DEFINIR]` Substituição do pickup `Shield` do mundo:** revisar/trocar por um powerup mais útil no ritmo do jogo (candidatos: *Infinite Stamina / Second Wind*, *Temporary Bounce Floor*, ou outro a definir antes da `W8`).
 - **`[A DEFINIR]` Ideia alternativa para teste futuro:** save de emergência na morte pagando moedas (da run ou do banco), anotado para comparar depois dos testes com Pit-Stop.
-- **`[CONFIRMAR]` Remoção de `water_tank.png` e `crate.png`:** limpar arquivos não utilizados quando os novos sprites entrarem (`W6`/`W8`).

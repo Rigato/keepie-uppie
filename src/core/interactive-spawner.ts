@@ -22,7 +22,7 @@ const KIND_ORDER: readonly InteractiveKind[] = [
   'spring',
   'pickupMagnet',
   'pickupAimed',
-  'pickupShield',
+  'pickupBounceFloor',
   'pickupSweet',
   'pickupFeather',
 ]
@@ -36,7 +36,7 @@ export interface InteractiveSpawnInput {
 const MIN_METERS: Partial<Record<InteractiveKind, number>> = {
   pickupAimed: 300,
   pickupFeather: 500,
-  pickupShield: 600,
+  pickupBounceFloor: 600,
   pickupSweet: 700,
 }
 
@@ -60,7 +60,7 @@ function sizeFor(kind: InteractiveKind, special = false): { width: number; heigh
       return { width: c.springWidth, height: c.springHeight }
     case 'pickupMagnet':
     case 'pickupAimed':
-    case 'pickupShield':
+    case 'pickupBounceFloor':
     case 'pickupSweet':
     case 'pickupFeather':
       return { width: c.pickupRadius * 2, height: c.pickupRadius * 2 }

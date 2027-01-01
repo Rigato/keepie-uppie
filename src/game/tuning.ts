@@ -438,7 +438,7 @@ export const TUNING = {
       { id: 'star', weight: 7 },
     ],
     /**
-     * Pesos FIXOS dos não-moedas: mola, magnet, aimed, shield, sweet, pena.
+     * Pesos FIXOS dos não-moedas: mola, magnet, aimed, bounceFloor, sweet, pena.
      * A argola saiu em 29/11/2026; os 18 pontos foram redistribuídos. A fatia
      * da moeda vem de `coinWeightAnchors` e cresce com a altitude; `pickKind`
      * junta os dois vetores e normaliza no sorteio. [TESTE]
@@ -481,11 +481,11 @@ export const TUNING = {
     /** Lead do alvo para a moeda interceptar a bola em movimento. */
     magnetLeadSeconds: 0.03,
     /**
-     * Escudo: janela com uma carga. O próximo contato com obstáculo vira um
-     * quique amigável para cima, ignorando dreno/estilhaço/desvio. [TESTE]
+     * Bounce Floor: janela com uma carga. O próximo contato com obstáculo vira
+     * um quique amigável para cima, ignorando dreno/estilhaço/desvio. [TESTE]
      */
-    shieldDurationMs: 12000,
-    shieldRescueVy: -750,
+    bounceFloorDurationMs: 8000,
+    bounceFloorLaunchSpeed: 1850,
     /**
      * Ponto Doce: janela do Perfect ×1.8 e bônus de velocidade ×1.5 (60→90).
      * É um buff de precisão, não uma linha de trajetória. [TESTE]
