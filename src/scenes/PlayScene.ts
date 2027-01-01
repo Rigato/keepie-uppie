@@ -45,6 +45,14 @@ import {
 } from '../core/chapters'
 import { difficultyStageAt, fallSpeedLimitAt } from '../core/difficulty'
 import { effectiveMagnetSpeed, nextMagnetState } from '../core/magnet'
+import { isCoinTrailActive, nextCoinTrailSpawn } from '../core/coin-trail'
+import { adrenalineStreakStep, isAdrenalineActive } from '../core/adrenaline'
+import {
+  clampBallToWalls,
+  effectiveBallRadius,
+  effectiveTouchRadius,
+  effectiveVisualScale,
+} from '../core/giant-ball'
 import { resolveStartRun } from '../core/start-run'
 import { InteractiveSpawner, interactiveRect } from '../core/interactive-spawner'
 import { computeKick, isInsideBall, type KickResult } from '../core/kick'
@@ -298,6 +306,29 @@ export class PlayScene extends Phaser.Scene {
   private magnetHudAt = 0
   /** Duração ativa do Magnet (15 s no pickup do mundo, 45 s no consumível). */
   private magnetDurationMs: number = TUNING.powerup.magnetDurationMs
+  /** W9.2: timers dos 4 novos buffs (deadlines em ms do relógio da cena). */
+  private coinTrailUntil = 0
+  private coinTrailHudAt = 0
+  private coinTrailDurationMs: number = TUNING.powerup.coinTrailDurationMs
+  private coinTrailLastSpawnAt = Number.NEGATIVE_INFINITY
+  private coinTrailRng: () => number = Math.random
+  private wreckingBallUntil = 0
+  private wreckingBallHudAt = 0
+  private wreckingBallDurationMs: number = TUNING.powerup.wreckingBallDurationMs
+  private adrenalineUntil = 0
+  private adrenalineHudAt = 0
+  private adrenalineDurationMs: number = TUNING.powerup.adrenalineDurationMs
+  private giantBallUntil = 0
+  private giantBallHudAt = 0
+  private giantBallDurationMs: number = TUNING.powerup.giantBallDurationMs
+  /** Estado lógico do tween de escala da bola (evita reiniciar o tween a cada frame). */
+  private giantBallVisualActive = false
+  private coinTrailAura!: Phaser.GameObjects.Arc
+  private wreckingBallAura!: Phaser.GameObjects.Arc
+  private adrenalineAura!: Phaser.GameObjects.Arc
+  private giantBallAura!: Phaser.GameObjects.Arc
+  /** Relógio global em que o menu Pause abriu; desloca deadlines ao retomar. */
+  private pauseStartedAt = 0
   private aiming = false
   private aimEndsAt = 0
   private aimTimerStarted = false
@@ -516,6 +547,7 @@ export class PlayScene extends Phaser.Scene {
         ? mulberry32((daily.seed ^ 0x51ed270b) >>> 0)
         : null
     this.spawner.reset(seed)
+    this.coinTrailRng = mulberry32((seed ^ 0x6a09e667) >>> 0)
     this.obstacles = []
     this.interactiveSpawner.reset(seed ^ 0x9e3779b9)
     this.interactives = []
@@ -526,6 +558,21 @@ export class PlayScene extends Phaser.Scene {
     this.magnetEndsAt = 0
     this.magnetHudAt = 0
     this.magnetDurationMs = TUNING.powerup.magnetDurationMs
+    this.coinTrailUntil = 0
+    this.coinTrailHudAt = 0
+    this.coinTrailDurationMs = TUNING.powerup.coinTrailDurationMs
+    this.coinTrailLastSpawnAt = Number.NEGATIVE_INFINITY
+    this.wreckingBallUntil = 0
+    this.wreckingBallHudAt = 0
+    this.wreckingBallDurationMs = TUNING.powerup.wreckingBallDurationMs
+    this.adrenalineUntil = 0
+    this.adrenalineHudAt = 0
+    this.adrenalineDurationMs = TUNING.powerup.adrenalineDurationMs
+    this.giantBallUntil = 0
+    this.giantBallHudAt = 0
+    this.giantBallDurationMs = TUNING.powerup.giantBallDurationMs
+    this.giantBallVisualActive = false
+    this.pauseStartedAt = 0
     this.aiming = false
     this.aimEndsAt = 0
     this.aimTimerStarted = false
@@ -600,6 +647,12 @@ export class PlayScene extends Phaser.Scene {
     this.featherHudAt = 0
     this.ballSpin = createBallSpin()
     DEBUG_STATE.powerup = '—'
+    DEBUG_STATE.coinTrailRemaining = 0
+    DEBUG_STATE.wreckingBallRemaining = 0
+    DEBUG_STATE.adrenalineRemaining = 0
+    DEBUG_STATE.giantBallRemaining = 0
+    DEBUG_STATE.ballRadius = TUNING.ball.radius
+    DEBUG_STATE.ballScale = 1
 
     this.cameras.main.setScroll(0, 0)
     // Retry/create sempre recomeçam em zoom 1, sem resíduo de chute anterior.
@@ -725,6 +778,38 @@ export class PlayScene extends Phaser.Scene {
       .setDepth(9)
       .setVisible(false)
     this.contentFront.add(this.magnetAura)
+
+    // W9.2: auras dos 4 novos buffs, presas à bola (depth 9, atrás da bola 10).
+    this.coinTrailAura = this.add
+      .circle(0, 0, TUNING.ball.radius + 24, PALETTE.coinTrail, 0.1)
+      .setStrokeStyle(2, PALETTE.coinTrail, 0.55)
+      .setDepth(9)
+      .setVisible(false)
+    this.contentFront.add(this.coinTrailAura)
+    this.wreckingBallAura = this.add
+      .circle(0, 0, TUNING.ball.radius + 16, PALETTE.wreckingBall, 0.16)
+      .setStrokeStyle(3, PALETTE.amber, 0.65)
+      .setDepth(9)
+      .setVisible(false)
+    this.contentFront.add(this.wreckingBallAura)
+    this.adrenalineAura = this.add
+      .circle(0, 0, TUNING.ball.radius + 12, PALETTE.adrenaline, 0.1)
+      .setStrokeStyle(2, PALETTE.adrenaline, 0.75)
+      .setDepth(9)
+      .setVisible(false)
+    this.contentFront.add(this.adrenalineAura)
+    this.giantBallAura = this.add
+      .circle(
+        0,
+        0,
+        TUNING.ball.radius * TUNING.powerup.giantBallScale + 10,
+        PALETTE.giantBall,
+        0.08,
+      )
+      .setStrokeStyle(2, PALETTE.giantBall, 0.5)
+      .setDepth(9)
+      .setVisible(false)
+    this.contentFront.add(this.giantBallAura)
 
     this.feverAura = this.add
       .circle(0, 0, TUNING.streak.feverAuraRadius, PALETTE.amber, 1)
@@ -864,8 +949,18 @@ export class PlayScene extends Phaser.Scene {
       }
     }
     document.addEventListener('visibilitychange', onVisibility)
+    // Pausa pelo menu congela a cena, mas o Clock salta pelo tempo pausado
+    // ao retomar; desloca os deadlines para o timer não consumir a pausa.
+    const onResume = (): void => {
+      if (this.pauseStartedAt <= 0) return
+      const pausedDelta = Math.max(0, this.game.loop.time - this.pauseStartedAt)
+      this.pauseStartedAt = 0
+      this.shiftDeadlines(pausedDelta)
+    }
+    this.events.on(Phaser.Scenes.Events.RESUME, onResume)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       document.removeEventListener('visibilitychange', onVisibility)
+      this.events.off(Phaser.Scenes.Events.RESUME, onResume)
     })
 
     this.hint = this.add
@@ -949,6 +1044,10 @@ export class PlayScene extends Phaser.Scene {
     const slow = (this.registry.get('timeScale') as number | undefined) ?? 1
     const dt = (Math.min(deltaMs, 50) / 1000) * slow
 
+    // W9.2: raio efetivo do Giant Ball e clamp lateral valem já antes da física
+    // (inclusive em Aimed/hitstop/transição).
+    this.syncBallRadius(this.time.now)
+
     // W9.1 / B9.1.1: transição de checkpoint desacelera a cena e abre o
     // Pit-Stop ao final; enquanto ativa não há input de chute, dano ou spawn.
     if (this.checkpointTransition) {
@@ -958,6 +1057,8 @@ export class PlayScene extends Phaser.Scene {
 
     // A barra recarrega também durante Aimed/hitstop: a exaustão é curta e o
     // jogador precisa ver a recarga ao mirar, sem depender da física da bola.
+    // W9.2: Adrenaline re-sincronizado por frame (reset/Pit-Stop limpa o flag).
+    this.stamina.setAdrenalineActive(this.adrenalineActive())
     this.stamina.update(dt)
     this.updateStaminaUi()
 
@@ -993,6 +1094,7 @@ export class PlayScene extends Phaser.Scene {
     this.updateDensityFloor()
     this.updateMagnet(dt)
     this.updateTimedPowerups()
+    this.updateCoinTrail(this.time.now)
     this.updateFever()
     this.updateClutchZone()
     this.updateKickRing()
@@ -1076,8 +1178,9 @@ export class PlayScene extends Phaser.Scene {
 
   private stepPhysics(dt: number): void {
     const b = this.ball
-    const r = TUNING.ball.radius
-    const wall = 14
+    // Raio efetivo (Giant Ball) e largura real da parede (sem hardcode).
+    const r = this.syncBallRadius(this.time.now)
+    const wall = TUNING.world.wallWidth
 
     const slowFall = this.slowFallUntil > this.time.now ? TUNING.powerup.featherFallScale : 1
     const dailyGravity =
@@ -1097,12 +1200,12 @@ export class PlayScene extends Phaser.Scene {
     if (b.y < this.arcApexY) this.arcApexY = b.y
 
     if (b.x - r < wall) {
-      b.x = wall + r
+      b.x = clampBallToWalls(b.x, TUNING.world.width, wall, r)
       b.vx = wallBounce(b.vx, 'left', TUNING.physics.wallRestitution)
       this.styleBonus.noteWallBounce(this.time.now)
       audio.play('wall', { pitch: 0.9 })
     } else if (b.x + r > TUNING.world.width - wall) {
-      b.x = TUNING.world.width - wall - r
+      b.x = clampBallToWalls(b.x, TUNING.world.width, wall, r)
       b.vx = wallBounce(b.vx, 'right', TUNING.physics.wallRestitution)
       this.styleBonus.noteWallBounce(this.time.now)
       audio.play('wall', { pitch: 1.1 })
@@ -1461,7 +1564,10 @@ export class PlayScene extends Phaser.Scene {
         this.ball.vx += force.x * dt
         this.ball.vy += force.y * dt
       }
-      const contact = obstacle.contact(this.ball, { feverActive: this.isFever() })
+      const contact = obstacle.contact(this.ball, {
+        feverActive: this.isFever(),
+        wreckingBallActive: this.wreckingBallActive(),
+      })
       if (contact) this.applyObstacleContact(obstacle, contact)
     }
 
@@ -1532,6 +1638,9 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private applyObstacleContact(obstacle: ObstacleInstance, contact: ObstacleContact): void {
+    // W9.2: Wrecking Ball atravessa barreiras/pássaros sem refletir nem perder
+    // velocidade, mantendo o feedback visual/sonoro do impacto.
+    const wrecking = this.wreckingBallActive()
     switch (contact.result) {
       case 'reflect': {
         if (contact.normal) {
@@ -1553,6 +1662,14 @@ export class PlayScene extends Phaser.Scene {
         break
       }
       case 'bounce': {
+        if (wrecking) {
+          // Bola de demolição: atravessa a barreira mantendo a velocidade; o
+          // tremular/poeira (react) e o som de impacto continuam.
+          audio.play('damp', { pitch: 0.9, volume: 0.85 })
+          this.cameras.main.shake(40, TUNING.fx.shakeHard * contact.strength * 0.4)
+          this.burst(contact.point.x, contact.point.y, PALETTE.wreckingBall, 4)
+          break
+        }
         // A barreira nunca drena: devolve a bola para cima e para o lado, e
         // empurra para fora da hitbox para não deixá-la presa no grupo.
         // W9.1 / B9.1.3: jitter sutil a cada toque + anti-loop quando a mesma
@@ -1614,14 +1731,19 @@ export class PlayScene extends Phaser.Scene {
         break
       }
       case 'deflect': {
-        if (contact.impulse) {
+        // Wrecking Ball: sem impulso/desvio; o pássaro ainda reage (penas,
+        // giro e fuga em `react`) e o som de impacto continua.
+        if (contact.impulse && !wrecking) {
           this.ball.vx += contact.impulse.x
           this.ball.vy += contact.impulse.y
         }
         if (obstacle.kind === 'bird') {
-          audio.play('birdHit', { pitch: 1.05, volume: 0.9 })
+          audio.play('birdHit', { pitch: wrecking ? 0.9 : 1.05, volume: 0.9 })
+          if (wrecking) {
+            this.burst(contact.point.x, contact.point.y, PALETTE.wreckingBall, 5)
+          }
         } else {
-          audio.play('wall', { pitch: 1.7, volume: 0.5 })
+          audio.play('wall', { pitch: wrecking ? 1.1 : 1.7, volume: 0.5 })
         }
         this.styleBonus.noteObstacleContact(this.time.now)
         break
@@ -1913,6 +2035,14 @@ export class PlayScene extends Phaser.Scene {
           this.activateSweet()
         } else if (contact.pickup === 'feather') {
           this.activateFeather()
+        } else if (contact.pickup === 'coinTrail') {
+          this.activateCoinTrail()
+        } else if (contact.pickup === 'wreckingBall') {
+          this.activateWreckingBall()
+        } else if (contact.pickup === 'adrenaline') {
+          this.activateAdrenaline()
+        } else if (contact.pickup === 'giantBall') {
+          this.activateGiantBall()
         }
         if (contact.pickup) {
           gameEvents.emit('pickup', {
@@ -2101,7 +2231,7 @@ export class PlayScene extends Phaser.Scene {
     }
 
     if (this.aimedArmed) {
-      const touch = { ...this.ball, r: TUNING.kick.touchRadius }
+      const touch = { ...this.ball, r: this.touchRadius() }
       if (isInsideBall(touch, { x, y })) {
         if (this.ball.vy >= -TUNING.kick.apexTolerance) {
           this.beginAim(x, y)
@@ -2260,6 +2390,166 @@ export class PlayScene extends Phaser.Scene {
     this.burst(this.ball.x, this.ball.y, PALETTE.feather, 8)
   }
 
+  /** W9.2: Coin Trail — moedas extras à frente da bola por alguns segundos. */
+  private activateCoinTrail(): void {
+    const now = this.time.now
+    const duration = TUNING.powerup.coinTrailDurationMs
+    const wasActive = isCoinTrailActive(this.coinTrailUntil, now)
+    this.coinTrailUntil = Math.max(this.coinTrailUntil, now + duration)
+    this.coinTrailDurationMs = Math.max(duration, this.coinTrailUntil - now)
+    if (!wasActive) this.coinTrailLastSpawnAt = Number.NEGATIVE_INFINITY
+    this.coinTrailHudAt = 0
+    this.coinTrailAura.setVisible(true)
+    this.powerupHud.setCoinTrail(
+      true,
+      this.coinTrailUntil - now,
+      this.coinTrailDurationMs,
+    )
+    this.popLabel('COIN TRAIL!', POPUP_BASE_COLORS.coinTrail, true, 92)
+    this.cameras.main.flash(90, 245, 179, 53)
+    this.burst(this.ball.x, this.ball.y, PALETTE.coinTrail, 8)
+  }
+
+  /** W9.2: Wrecking Ball — estilhaça breakables e atravessa barreiras/pássaros. */
+  private activateWreckingBall(): void {
+    const now = this.time.now
+    const duration = TUNING.powerup.wreckingBallDurationMs
+    this.wreckingBallUntil = Math.max(this.wreckingBallUntil, now + duration)
+    this.wreckingBallDurationMs = Math.max(duration, this.wreckingBallUntil - now)
+    this.wreckingBallHudAt = 0
+    this.wreckingBallAura.setVisible(true)
+    this.powerupHud.setWreckingBall(
+      true,
+      this.wreckingBallUntil - now,
+      this.wreckingBallDurationMs,
+    )
+    this.popLabel('WRECKING BALL!', POPUP_BASE_COLORS.wreckingBall, true, 92)
+    this.cameras.main.flash(90, 255, 90, 60)
+    this.burst(this.ball.x, this.ball.y, PALETTE.wreckingBall, 8)
+  }
+
+  /** W9.2: Adrenaline — estamina cheia/travada e cada chute soma +2 no streak. */
+  private activateAdrenaline(): void {
+    const now = this.time.now
+    const duration = TUNING.powerup.adrenalineDurationMs
+    this.adrenalineUntil = Math.max(this.adrenalineUntil, now + duration)
+    this.adrenalineDurationMs = Math.max(duration, this.adrenalineUntil - now)
+    this.adrenalineHudAt = 0
+    this.adrenalineAura.setVisible(true)
+    this.stamina.setAdrenalineActive(true)
+    this.updateStaminaUi()
+    this.powerupHud.setAdrenaline(
+      true,
+      this.adrenalineUntil - now,
+      this.adrenalineDurationMs,
+    )
+    this.popLabel('ADRENALINE!', POPUP_BASE_COLORS.adrenaline, true, 92)
+    this.cameras.main.flash(90, 47, 208, 122)
+    this.burst(this.ball.x, this.ball.y, PALETTE.adrenaline, 8)
+  }
+
+  /** W9.2: Giant Ball — raio efetivo/visual ×1.35 com tween e clamp nas paredes. */
+  private activateGiantBall(): void {
+    const now = this.time.now
+    const duration = TUNING.powerup.giantBallDurationMs
+    this.giantBallUntil = Math.max(this.giantBallUntil, now + duration)
+    this.giantBallDurationMs = Math.max(duration, this.giantBallUntil - now)
+    this.giantBallHudAt = 0
+    this.giantBallAura.setVisible(true)
+    this.syncBallRadius(now)
+    this.setGiantBallVisual(true)
+    this.powerupHud.setGiantBall(
+      true,
+      this.giantBallUntil - now,
+      this.giantBallDurationMs,
+    )
+    this.popLabel('GIANT BALL!', POPUP_BASE_COLORS.giantBall, true, 92)
+    this.cameras.main.flash(90, 47, 184, 198)
+    this.burst(this.ball.x, this.ball.y, PALETTE.giantBall, 8)
+  }
+
+  /** Tween de escala visual da bola ao entrar/sair do Giant Ball. */
+  private setGiantBallVisual(active: boolean): void {
+    if (this.giantBallVisualActive === active) return
+    this.giantBallVisualActive = active
+    const target = effectiveVisualScale(active)
+    this.tweens.killTweensOf(this.ballArt)
+    this.tweens.add({
+      targets: this.ballArt,
+      scaleX: target,
+      scaleY: target,
+      duration: active ? 200 : 180,
+      ease: active ? 'Back.out' : 'Quad.out',
+    })
+  }
+
+  /**
+   * Raio efetivo (Giant Ball) no modelo lógico e clamp lateral entre as
+   * paredes — crescer não pode prender a bola na parede nem jogá-la fora.
+   */
+  private syncBallRadius(now: number): number {
+    const r = effectiveBallRadius(TUNING.ball.radius, this.giantBallUntil > now)
+    this.ball.r = r
+    const clamped = clampBallToWalls(
+      this.ball.x,
+      TUNING.world.width,
+      TUNING.world.wallWidth,
+      r,
+    )
+    if (clamped !== this.ball.x) this.ball.x = clamped
+    return r
+  }
+
+  private wreckingBallActive(): boolean {
+    return this.wreckingBallUntil > this.time.now
+  }
+
+  private adrenalineActive(): boolean {
+    return isAdrenalineActive(this.adrenalineUntil, this.time.now)
+  }
+
+  /** Área de toque efetiva (Giant Ball amplia junto com o raio da bola). */
+  private touchRadius(): number {
+    return effectiveTouchRadius(
+      TUNING.kick.touchRadius,
+      this.giantBallUntil > this.time.now,
+    )
+  }
+
+  /**
+   * W9.2: Coin Trail — usa o gerador determinístico da run e registra a moeda
+   * na mesma lista de interativos (score, Fever, Coin Doubler e Magnet valem).
+   */
+  private updateCoinTrail(now: number): void {
+    if (!isCoinTrailActive(this.coinTrailUntil, now)) return
+    const result = nextCoinTrailSpawn({
+      x: this.ball.x,
+      y: this.ball.y,
+      vx: this.ball.vx,
+      vy: this.ball.vy,
+      now,
+      lastSpawnAt: this.coinTrailLastSpawnAt,
+      rng: this.coinTrailRng,
+      topY: this.cameraY,
+      bottomY: this.cameraY + TUNING.world.height,
+    })
+    this.coinTrailLastSpawnAt = result.lastSpawnAt
+    if (!result.spawned) return
+
+    const item = createInteractive(this, {
+      kind: 'coin',
+      x: result.x,
+      y: result.y,
+      variation: (((now * 0.001) % 1) + 1) % 1,
+      special: result.special,
+    })
+    if (!item) return
+    this.contentBack.add(item.root)
+    this.contentBack.sort('depth')
+    this.interactives.push(item)
+    this.burst(result.x, result.y, PALETTE.coinTrail, 2)
+  }
+
   /** Slow Fall do consumível ativável: 15 s de queda lenta (não encurta o ativo). */
   private activateSlowFallConsumable(): void {
     const now = this.time.now
@@ -2330,7 +2620,110 @@ export class PlayScene extends Phaser.Scene {
       this.powerupHud.setFeather(false, 0, TUNING.powerup.featherDurationMs)
     }
 
+    this.updateNewBuffs(now)
     this.refreshCoinDoublerChip()
+  }
+
+  /** W9.2: chips, auras e expiração dos 4 novos buffs (relógio da cena). */
+  private updateNewBuffs(now: number): void {
+    // Coin Trail: aura dourada pulsante.
+    if (isCoinTrailActive(this.coinTrailUntil, now)) {
+      const pulse = 0.8 + 0.2 * Math.sin(now / 160)
+      this.coinTrailAura
+        .setVisible(true)
+        .setPosition(this.ball.x, this.ball.y)
+        .setAlpha(pulse)
+        .setScale(0.94 + 0.08 * pulse)
+      if (now >= this.coinTrailHudAt) {
+        this.coinTrailHudAt = now + 100
+        this.powerupHud.setCoinTrail(
+          true,
+          this.coinTrailUntil - now,
+          this.coinTrailDurationMs,
+        )
+      }
+    } else if (this.coinTrailUntil !== 0) {
+      this.coinTrailUntil = 0
+      this.coinTrailHudAt = 0
+      this.coinTrailDurationMs = TUNING.powerup.coinTrailDurationMs
+      this.coinTrailLastSpawnAt = Number.NEGATIVE_INFINITY
+      this.coinTrailAura.setVisible(false)
+      this.powerupHud.setCoinTrail(false, 0, TUNING.powerup.coinTrailDurationMs)
+    }
+
+    // Wrecking Ball: aura incandescente vermelha-laranja com flicker.
+    if (this.wreckingBallActive()) {
+      const flicker = 0.75 + 0.25 * Math.abs(Math.sin(now / 85))
+      this.wreckingBallAura
+        .setVisible(true)
+        .setPosition(this.ball.x, this.ball.y)
+        .setAlpha(flicker)
+        .setScale(0.96 + 0.07 * flicker)
+      if (now >= this.wreckingBallHudAt) {
+        this.wreckingBallHudAt = now + 100
+        this.powerupHud.setWreckingBall(
+          true,
+          this.wreckingBallUntil - now,
+          this.wreckingBallDurationMs,
+        )
+      }
+    } else if (this.wreckingBallUntil !== 0) {
+      this.wreckingBallUntil = 0
+      this.wreckingBallHudAt = 0
+      this.wreckingBallDurationMs = TUNING.powerup.wreckingBallDurationMs
+      this.wreckingBallAura.setVisible(false)
+      this.powerupHud.setWreckingBall(false, 0, TUNING.powerup.wreckingBallDurationMs)
+    }
+
+    // Adrenaline: brilho elétrico verde (flicker rápido).
+    if (this.adrenalineActive()) {
+      const flicker = 0.55 + 0.45 * Math.abs(Math.sin(now / 45))
+      this.adrenalineAura
+        .setVisible(true)
+        .setPosition(this.ball.x, this.ball.y)
+        .setAlpha(flicker)
+        .setScale(0.97 + 0.05 * flicker)
+      if (now >= this.adrenalineHudAt) {
+        this.adrenalineHudAt = now + 100
+        this.powerupHud.setAdrenaline(
+          true,
+          this.adrenalineUntil - now,
+          this.adrenalineDurationMs,
+        )
+      }
+    } else if (this.adrenalineUntil !== 0) {
+      this.adrenalineUntil = 0
+      this.adrenalineHudAt = 0
+      this.adrenalineDurationMs = TUNING.powerup.adrenalineDurationMs
+      this.adrenalineAura.setVisible(false)
+      this.stamina.setAdrenalineActive(false)
+      this.powerupHud.setAdrenaline(false, 0, TUNING.powerup.adrenalineDurationMs)
+    }
+
+    // Giant Ball: aura ciano + expiração devolve o raio base com tween.
+    if (this.giantBallUntil > now) {
+      const pulse = 0.7 + 0.3 * Math.sin(now / 180)
+      this.giantBallAura
+        .setVisible(true)
+        .setPosition(this.ball.x, this.ball.y)
+        .setAlpha(pulse)
+      if (now >= this.giantBallHudAt) {
+        this.giantBallHudAt = now + 100
+        this.powerupHud.setGiantBall(
+          true,
+          this.giantBallUntil - now,
+          this.giantBallDurationMs,
+        )
+      }
+    } else if (this.giantBallUntil !== 0) {
+      this.giantBallUntil = 0
+      this.giantBallHudAt = 0
+      this.giantBallDurationMs = TUNING.powerup.giantBallDurationMs
+      this.giantBallAura.setVisible(false)
+      this.setGiantBallVisual(false)
+      this.syncBallRadius(now)
+      this.powerupHud.setGiantBall(false, 0, TUNING.powerup.giantBallDurationMs)
+    }
   }
 
   /** Itens que a barra deve mostrar: cargas não usadas + armados aguardando efeito. */
@@ -2449,6 +2842,7 @@ export class PlayScene extends Phaser.Scene {
       // Streak ANTES do chute atual; o Chutão ignora o multiplicador e o
       // AimedShot não passa por aqui (usa a própria curva de mira).
       speedMultiplier: 1 + kickBoostFor(this.streak.count),
+      touchRadius: this.touchRadius(),
       perfectWindow: sweet
         ? TUNING.kick.perfectWindow * TUNING.powerup.sweetWindowScale
         : undefined,
@@ -2499,18 +2893,45 @@ export class PlayScene extends Phaser.Scene {
     DEBUG_STATE.kickBoost = kickBoostFor(this.streak.count) * 100
     DEBUG_STATE.fallSpeedLimit = this.fallSpeedLimit
     DEBUG_STATE.difficultyStage = this.difficultyStage
+    const now = this.time.now
+    const coinTrailRemaining = Math.max(0, this.coinTrailUntil - now)
+    const wreckingRemaining = Math.max(0, this.wreckingBallUntil - now)
+    const adrenalineRemaining = Math.max(0, this.adrenalineUntil - now)
+    const giantRemaining = Math.max(0, this.giantBallUntil - now)
+    DEBUG_STATE.coinTrailRemaining = coinTrailRemaining
+    DEBUG_STATE.wreckingBallRemaining = wreckingRemaining
+    DEBUG_STATE.adrenalineRemaining = adrenalineRemaining
+    DEBUG_STATE.giantBallRemaining = giantRemaining
+    DEBUG_STATE.ballRadius = this.ball.r
+    DEBUG_STATE.ballScale = this.ballArt ? this.ballArt.scaleX : 1
     DEBUG_STATE.powerup = this.aiming
       ? 'aiming'
-      : this.magnetEndsAt > this.time.now
+      : this.magnetEndsAt > now
         ? 'magnet'
         : this.aimedArmed
           ? 'aimed'
-          : this.bounceFloorUntil > this.time.now
+          : this.bounceFloorUntil > now
             ? 'bounceFloor'
-            : this.sweetUntil > this.time.now
+            : this.sweetUntil > now
               ? 'sweet'
-              : '—'
-    DEBUG_STATE.extra = `obs ${this.obstacles.length} · itv ${this.interactives.length} · goal ${this.goals.length} · items ${[...this.runItems].join(',') || '—'} · cp ${this.completedCheckpoints}${this.pitStopOpen ? ' PIT' : ''}${this.coinDoublerActive ? ' ×2' : ''}`
+              : coinTrailRemaining > 0
+                ? 'coinTrail'
+                : wreckingRemaining > 0
+                  ? 'wreckingBall'
+                  : adrenalineRemaining > 0
+                    ? 'adrenaline'
+                    : giantRemaining > 0
+                      ? 'giantBall'
+                      : '—'
+    const buffSummary = [
+      coinTrailRemaining > 0 ? `ct ${Math.ceil(coinTrailRemaining / 1000)}s` : '',
+      wreckingRemaining > 0 ? `wb ${Math.ceil(wreckingRemaining / 1000)}s` : '',
+      adrenalineRemaining > 0 ? `ad ${Math.ceil(adrenalineRemaining / 1000)}s` : '',
+      giantRemaining > 0 ? `gb ${Math.ceil(giantRemaining / 1000)}s` : '',
+    ]
+      .filter((entry) => entry.length > 0)
+      .join(' ')
+    DEBUG_STATE.extra = `obs ${this.obstacles.length} · itv ${this.interactives.length} · goal ${this.goals.length} · items ${[...this.runItems].join(',') || '—'} · cp ${this.completedCheckpoints}${this.pitStopOpen ? ' PIT' : ''}${this.coinDoublerActive ? ' ×2' : ''}${buffSummary ? ` · buffs ${buffSummary}` : ''}`
   }
 
   private handleTap(x: number, y: number): void {
@@ -2584,7 +3005,7 @@ export class PlayScene extends Phaser.Scene {
     // O toque guardado era para abrir a mira: não passa pela curva de chute
     // (nem consome Chutão) antes de armar o estilingue.
     if (buffered.aimed && this.aimedArmed) {
-      const touch = { ...this.ball, r: TUNING.kick.touchRadius }
+      const touch = { ...this.ball, r: this.touchRadius() }
       if (!isInsideBall(touch, { x: buffered.x, y: buffered.y })) {
         this.bufferedTap = null
         return
@@ -2754,7 +3175,10 @@ export class PlayScene extends Phaser.Scene {
   }
 
   private registerCleanKick(perfect: boolean): void {
-    const kick = this.streak.registerKick()
+    // W9.2: Adrenaline soma +2 no streak por chute limpo.
+    const kick = this.streak.registerKick(
+      adrenalineStreakStep(1, this.adrenalineActive()),
+    )
     this.runStats.maxStreak = Math.max(this.runStats.maxStreak, this.streak.count)
     if (perfect) {
       this.chapterStats.perfects += 1
@@ -3000,6 +3424,9 @@ export class PlayScene extends Phaser.Scene {
     if (this.scene.isActive('PitStop')) return
     this.bufferedTap = null
     audio.play('ui')
+    // Relógio global: ao retomar, o Clock da cena salta pelo tempo pausado;
+    // o handler de RESUME desloca os deadlines para o timer não ser consumido.
+    this.pauseStartedAt = this.game.loop.time
     this.scene.launch('Pause')
     this.scene.pause()
   }
@@ -3007,7 +3434,7 @@ export class PlayScene extends Phaser.Scene {
   /** Saque pós-Pit-Stop: o 1º toque na bola solta um chute normal (sem whiff). */
   private handleServeTap(x: number, y: number): void {
     if (!this.serveMode || this.dead || this.checkpointTransition) return
-    const touch = { ...this.ball, r: TUNING.kick.touchRadius }
+    const touch = { ...this.ball, r: this.touchRadius() }
     if (!isInsideBall(touch, { x, y })) return
     // Se a bola estiver subindo no quique do saque, normaliza para a regra
     // normal de chute funcionar; o saque nunca vira whiff.
@@ -3211,6 +3638,8 @@ export class PlayScene extends Phaser.Scene {
 
     // A loja é uma pausa: recarrega a estamina para o saque nunca travar.
     this.stamina.reset()
+    // `reset()` limpa o flag de Adrenaline; re-sincroniza se o buff continua ativo.
+    this.stamina.setAdrenalineActive(this.adrenalineActive())
     this.updateStaminaUi()
 
     // O mesmo toque do CONTINUE não pode virar chute na Play.
@@ -3229,6 +3658,10 @@ export class PlayScene extends Phaser.Scene {
     this.bounceFloorUntil = shift(this.bounceFloorUntil)
     this.sweetUntil = shift(this.sweetUntil)
     this.slowFallUntil = shift(this.slowFallUntil)
+    this.coinTrailUntil = shift(this.coinTrailUntil)
+    this.wreckingBallUntil = shift(this.wreckingBallUntil)
+    this.adrenalineUntil = shift(this.adrenalineUntil)
+    this.giantBallUntil = shift(this.giantBallUntil)
     this.aimEndsAt = shift(this.aimEndsAt)
     this.hitStopUntil = shift(this.hitStopUntil)
     this.magnetHudAt = shift(this.magnetHudAt)
@@ -3237,8 +3670,16 @@ export class PlayScene extends Phaser.Scene {
     this.featherHudAt = shift(this.featherHudAt)
     this.feverHudAt = shift(this.feverHudAt)
     this.coinDoublerHudAt = shift(this.coinDoublerHudAt)
+    this.coinTrailHudAt = shift(this.coinTrailHudAt)
+    this.wreckingBallHudAt = shift(this.wreckingBallHudAt)
+    this.adrenalineHudAt = shift(this.adrenalineHudAt)
+    this.giantBallHudAt = shift(this.giantBallHudAt)
     this.trailAt = shift(this.trailAt)
     this.fillerAt = shift(this.fillerAt)
+    // Último spawn do Coin Trail usa o mesmo relógio da cena.
+    if (Number.isFinite(this.coinTrailLastSpawnAt)) {
+      this.coinTrailLastSpawnAt += deltaMs
+    }
     if (this.bufferedTap) this.bufferedTap.until = shift(this.bufferedTap.until)
   }
 
@@ -3287,6 +3728,90 @@ export class PlayScene extends Phaser.Scene {
       meters: this.meters,
       coins: this.coins,
     }
+  }
+
+  /**
+   * Snapshot estável dos 4 buffs da W9.2 + raio/escala efetivos da bola, para
+   * o smoke/verificação. `now` é o relógio da cena usado nos remainingMs.
+   */
+  getPowerupSnapshot(): {
+    now: number
+    coinTrail: boolean
+    coinTrailRemainingMs: number
+    wreckingBall: boolean
+    wreckingBallRemainingMs: number
+    adrenaline: boolean
+    adrenalineRemainingMs: number
+    giantBall: boolean
+    giantBallRemainingMs: number
+    ballRadius: number
+    ballBaseRadius: number
+    ballVisualScale: number
+    ballTargetScale: number
+    staminaRatio: number
+    staminaExhausted: boolean
+    staminaAdrenaline: boolean
+    streak: number
+  } {
+    const now = this.time.now
+    const coinTrailRemainingMs = Math.max(0, this.coinTrailUntil - now)
+    const wreckingBallRemainingMs = Math.max(0, this.wreckingBallUntil - now)
+    const adrenalineRemainingMs = Math.max(0, this.adrenalineUntil - now)
+    const giantBallRemainingMs = Math.max(0, this.giantBallUntil - now)
+    return {
+      now,
+      coinTrail: coinTrailRemainingMs > 0,
+      coinTrailRemainingMs,
+      wreckingBall: wreckingBallRemainingMs > 0,
+      wreckingBallRemainingMs,
+      adrenaline: adrenalineRemainingMs > 0,
+      adrenalineRemainingMs,
+      giantBall: giantBallRemainingMs > 0,
+      giantBallRemainingMs,
+      ballRadius: this.ball.r,
+      ballBaseRadius: TUNING.ball.radius,
+      ballVisualScale: this.ballArt ? this.ballArt.scaleX : 1,
+      ballTargetScale: effectiveVisualScale(giantBallRemainingMs > 0),
+      staminaRatio: this.stamina.ratio,
+      staminaExhausted: this.stamina.exhausted,
+      staminaAdrenaline: this.stamina.adrenaline,
+      streak: this.streak.count,
+    }
+  }
+
+  /**
+   * Atalho de debug/smoke: ativa um dos 4 buffs pelo mesmo fluxo do pickup
+   * (renovação, popup, aura, HUD e timers). Devolve false fora desses kinds.
+   */
+  debugActivatePowerup(
+    kind: 'coinTrail' | 'wreckingBall' | 'adrenaline' | 'giantBall',
+  ): boolean {
+    if (kind === 'coinTrail') {
+      this.activateCoinTrail()
+      return true
+    }
+    if (kind === 'wreckingBall') {
+      this.activateWreckingBall()
+      return true
+    }
+    if (kind === 'adrenaline') {
+      this.activateAdrenaline()
+      return true
+    }
+    if (kind === 'giantBall') {
+      this.activateGiantBall()
+      return true
+    }
+    return false
+  }
+
+  private debugResetBuffs(): void {
+    DEBUG_STATE.coinTrailRemaining = 0
+    DEBUG_STATE.wreckingBallRemaining = 0
+    DEBUG_STATE.adrenalineRemaining = 0
+    DEBUG_STATE.giantBallRemaining = 0
+    DEBUG_STATE.ballRadius = TUNING.ball.radius
+    DEBUG_STATE.ballScale = 1
   }
 
   /** Ajusta cor e contorno do popup para o regime claro/escuro de `themeAt(meters)`. */
@@ -3427,6 +3952,10 @@ export class PlayScene extends Phaser.Scene {
     this.powerupHud.setSweet(false, 0, TUNING.powerup.sweetDurationMs)
     this.powerupHud.setFeather(false, 0, TUNING.powerup.featherDurationMs)
     this.powerupHud.setCoinDoubler(false, 0, TUNING.checkpoint.intervalMeters)
+    this.powerupHud.setCoinTrail(false, 0, TUNING.powerup.coinTrailDurationMs)
+    this.powerupHud.setWreckingBall(false, 0, TUNING.powerup.wreckingBallDurationMs)
+    this.powerupHud.setAdrenaline(false, 0, TUNING.powerup.adrenalineDurationMs)
+    this.powerupHud.setGiantBall(false, 0, TUNING.powerup.giantBallDurationMs)
     this.coinDoublerActive = false
     this.coinDoublerHudAt = 0
     this.magnetAura.setVisible(false)
@@ -3434,6 +3963,24 @@ export class PlayScene extends Phaser.Scene {
     this.bounceFloorHudAt = 0
     this.sweetUntil = 0
     this.slowFallUntil = 0
+    this.coinTrailUntil = 0
+    this.coinTrailHudAt = 0
+    this.coinTrailLastSpawnAt = Number.NEGATIVE_INFINITY
+    this.wreckingBallUntil = 0
+    this.wreckingBallHudAt = 0
+    this.adrenalineUntil = 0
+    this.adrenalineHudAt = 0
+    this.giantBallUntil = 0
+    this.giantBallHudAt = 0
+    this.coinTrailAura.setVisible(false)
+    this.wreckingBallAura.setVisible(false)
+    this.adrenalineAura.setVisible(false)
+    this.giantBallAura.setVisible(false)
+    this.tweens.killTweensOf(this.ballArt)
+    this.ballArt.setScale(1)
+    this.giantBallVisualActive = false
+    this.ball.r = TUNING.ball.radius
+    this.debugResetBuffs()
     this.sweetMarker.setVisible(false)
     this.consumableBar.refresh([])
     this.chutaoArmed = false

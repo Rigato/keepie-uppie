@@ -86,7 +86,7 @@ export const CONSUMABLES: Record<ConsumableId, ConsumableDef> = {
     id: 'coin_doubler',
     name: 'COIN DOUBLER',
     description: 'Doubles all coins collected until the next 1000 m checkpoint.',
-    price: 110,
+    price: 200,
     passive: true,
   },
 }

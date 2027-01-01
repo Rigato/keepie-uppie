@@ -7,6 +7,8 @@ export type { ObstacleSpawn } from '../../game/contracts'
 export interface ObstacleContactOptions {
   /** Febre ativa (ON FIRE): catarse de breakables comuns. */
   feverActive?: boolean
+  /** Wrecking Ball ativo: estilhaça qualquer breakable em qualquer velocidade. */
+  wreckingBallActive?: boolean
 }
 
 export interface ObstacleContact {

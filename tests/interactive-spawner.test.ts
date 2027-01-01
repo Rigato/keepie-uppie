@@ -201,6 +201,10 @@ describe('InteractiveSpawner', () => {
       pickupFeather: 500,
       pickupBounceFloor: 600,
       pickupSweet: 700,
+      pickupCoinTrail: 800,
+      pickupWreckingBall: 900,
+      pickupAdrenaline: 1000,
+      pickupGiantBall: 1100,
     }
     for (const seed of [1, 2, 3, 17, 63, 64, 1234]) {
       for (const entry of runTracked(new InteractiveSpawner(seed), 2500)) {
@@ -210,18 +214,35 @@ describe('InteractiveSpawner', () => {
     }
   })
 
-  it('introduz Aimed, Pena, Bounce Floor e Sweet Spot nas altitudes certas', () => {
+  it('introduz os 8 pickups de powerup nas altitudes certas', () => {
     const seen = new Set<InteractiveKind>()
     const expected: readonly InteractiveKind[] = [
       'pickupAimed',
       'pickupFeather',
       'pickupBounceFloor',
       'pickupSweet',
+      'pickupCoinTrail',
+      'pickupWreckingBall',
+      'pickupAdrenaline',
+      'pickupGiantBall',
     ]
-    for (let seed = 1; seed < 160 && expected.some((kind) => !seen.has(kind)); seed += 1) {
-      for (const spec of run(new InteractiveSpawner(seed), 2200)) seen.add(spec.kind)
+    for (let seed = 1; seed < 240 && expected.some((kind) => !seen.has(kind)); seed += 1) {
+      for (const spec of run(new InteractiveSpawner(seed), 2400)) seen.add(spec.kind)
     }
     for (const kind of expected) expect(seen.has(kind), `${kind} nunca apareceu`).toBe(true)
+  })
+
+  it('pickups novos têm a mesma caixa de layout dos pickups existentes', () => {
+    for (const kind of [
+      'pickupCoinTrail',
+      'pickupWreckingBall',
+      'pickupAdrenaline',
+      'pickupGiantBall',
+    ] as const) {
+      const rect = interactiveRect({ kind, x: 0, y: 0, variation: 0 })
+      expect(rect.width).toBe(TUNING.collect.pickupRadius * 2)
+      expect(rect.height).toBe(TUNING.collect.pickupRadius * 2)
+    }
   })
 
   it('mola diagonal aparece a partir de 250 m com vetor de lançamento coerente', () => {
@@ -260,8 +281,10 @@ describe('InteractiveSpawner', () => {
     expect(diagonals).toBeGreaterThan(0)
   })
 
-  it('mantém os pesos determinísticos na ordem spring/magnet/aimed/bounceFloor/sweet/feather', () => {
-    expect(TUNING.interactive.weights).toEqual([12, 12, 8, 7, 7, 4])
+  it('mantém os pesos determinísticos na ordem spring/magnet/aimed/bounceFloor/sweet/feather/coinTrail/wreckingBall/adrenaline/giantBall', () => {
+    expect(TUNING.interactive.weights).toEqual([10, 8, 6, 5, 5, 4, 4, 3, 3, 2])
+    expect(TUNING.interactive.weights).toHaveLength(10)
+    expect(TUNING.interactive.weights.reduce((sum, weight) => sum + weight, 0)).toBe(50)
     const first = run(new InteractiveSpawner(2026), 2500).map((spec) => spec.kind)
     const second = run(new InteractiveSpawner(2026), 2500).map((spec) => spec.kind)
     expect(second).toEqual(first)

@@ -35,14 +35,18 @@ export function breakThresholdFor(
  *   vindo do spec, quando presente), preservando a regra original.
  * - No Fever: normal e vault quebram com qualquer velocidade; `reinforced`
  *   continua exigindo o limiar reforçado.
+ * - Com Wrecking Ball (`wreckingBallActive`): TODAS as variantes (inclusive
+ *   `reinforced`) quebram em qualquer velocidade, sem importar o limiar.
  */
 export function shouldShatterBreakable(
   variant: BreakableVariant | string | undefined,
   speed: number,
   feverActive = false,
   breakSpeedOverride?: number,
+  wreckingBallActive = false,
 ): boolean {
   const kind = resolveBreakableVariant(variant)
+  if (wreckingBallActive) return true
   if (feverActive && kind !== 'reinforced') return true
   const threshold = breakSpeedOverride ?? breakThresholdFor(kind)
   return speed >= threshold

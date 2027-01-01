@@ -41,22 +41,31 @@ export class StreakTracker {
   count = 0
   best = 0
 
-  registerKick(): StreakKick {
+  /**
+   * Registra um chute limpo somando `step` (default 1; Adrenaline usa 2).
+   * Marcos são detectados por CRUZAMENTO (`anterior < marco <= atual`), então
+   * um salto de 9→11 ainda anuncia `ON FIRE` (marco 10) e inicia a febre.
+   * A febre também renova ao cruzar qualquer múltiplo de `onFireAt`
+   * (piso(agora/marco) > piso(anterior/marco)), sem re-disparar entre eles.
+   */
+  registerKick(step = 1): StreakKick {
     const s = TUNING.streak
-    this.count += 1
+    const previous = this.count
+    const increment = Number.isFinite(step) && step >= 1 ? Math.floor(step) : 1
+    this.count += increment
     this.best = Math.max(this.best, this.count)
 
     const label: StreakLabel | null =
-      this.count === s.niceAt
-        ? 'NICE'
-        : this.count === s.greatAt
+      previous < s.onFireAt && this.count >= s.onFireAt
+        ? 'ON FIRE'
+        : previous < s.greatAt && this.count >= s.greatAt
           ? 'GREAT'
-          : this.count === s.onFireAt
-            ? 'ON FIRE'
+          : previous < s.niceAt && this.count >= s.niceAt
+            ? 'NICE'
             : null
 
     const feverStarted =
-      this.count === s.onFireAt || (this.count > s.onFireAt && this.count % s.onFireAt === 0)
+      Math.floor(this.count / s.onFireAt) > Math.floor(previous / s.onFireAt)
 
     return { count: this.count, label, feverStarted }
   }

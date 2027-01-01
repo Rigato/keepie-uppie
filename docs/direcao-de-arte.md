@@ -48,7 +48,8 @@ Todos os PNGs in-game usam transparência real RGBA, caminhos relativos e fallba
 - **`public/assets/balls/` (6 PNGs `128×128` POT, `W4` → otimizados `W9.1`):** `street_beat.png`, `golden_sunset.png`, `fireball.png`, `retro_70s.png`, `cosmic_orb.png`, `legend_gold.png` (`classic` é procedural).
 - **`public/assets/props/` (5 PNGs ativos, `W5`/`W5.1`):** `sparrow.png`, `kite.png`, `satellite.png`, `skyline_left.png`, `skyline_right.png` *(`water_tank.png` e `crate.png` removidos na `W8.2`)*.
 - **`public/assets/icons/` (7 PNGs `128×128`, `W7`):** `net.png`, `magnet.png`, `chutao.png`, `streak.png`, `fever.png`, `slow_fall.png`, `coin_doubler.png`.
-- **`public/assets/sprites/` (14 PNGs, `W8.1`/`W8.1.1`/`W8.2`):**
+- **`public/assets/sprites/` (18 PNGs, `W8.1`/`W8.1.1`/`W8.2`/`W9.1`/`W9.2`):**
   - Leva 1: `coin.png` (`64×64` POT), `coin_special.png` (`64×64` POT), `barrier_player_a.png` (`52×108`), `barrier_player_b.png` (`52×108`), `bumper.png` (`128×128`), `spring.png` (`144×72`).
   - Leva 2: `breakable_wood.png` (`256×52`), `breakable_metal.png` (`256×43`), `breakable_vault.png` (`256×49`), `pickup_magnet.png` (`128×128`), `pickup_aimed.png` (`128×128`), `pickup_sweet.png` (`128×128`), `pickup_feather.png` (`128×128`), `pickup_bounce_floor.png` (`128×128`).
+  - Leva 3 (`W9.2`): `pickup_coin_trail.png` (`128×128`), `pickup_wrecking_ball.png` (`128×128`), `pickup_adrenaline.png` (`128×128`), `pickup_giant_ball.png` (`128×128`).
 - **`store/` (3 capas de portal, fora do `dist/` e do ZIP, `W5`):** `cover-1920x1080.jpg`, `cover-800x1200.jpg`, `cover-800x800.jpg`.

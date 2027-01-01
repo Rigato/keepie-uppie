@@ -48,6 +48,7 @@ export class StaminaMeter {
   private readonly regenPerSecond: number
   private recovering = false
   private recoverElapsed = 0
+  private adrenalineActive = false
 
   constructor(config: StaminaConfig = TUNING.stamina) {
     this.max = config.max
@@ -67,12 +68,39 @@ export class StaminaMeter {
     return this.recovering
   }
 
+  /** true enquanto o Adrenaline está ativo (barra travada em 100). */
+  get adrenaline(): boolean {
+    return this.adrenalineActive
+  }
+
+  /**
+   * Liga/desliga o Adrenaline. Ativar enche a barra na hora, limpa a exaustão
+   * e impede qualquer custo enquanto durar; desativar devolve o fluxo normal
+   * a partir da barra cheia (o chamador decide quando expirou).
+   */
+  setAdrenalineActive(active: boolean): void {
+    this.adrenalineActive = active === true
+    if (this.adrenalineActive) {
+      this.value = this.max
+      this.recovering = false
+      this.recoverElapsed = 0
+    }
+  }
+
   /**
    * Avança a barra em `dt` segundos. Durante a exaustão a recarga é linear de
    * 0 até `max` em `recoverMs`; fora dela, `regenPerSecond` recupera aos poucos.
+   * Com Adrenaline ativo a barra fica sempre cheia e sem exaustão.
    * Delta inválido ou negativo é ignorado; delta grande é aceito (sem clamp).
    */
   update(dtSeconds: number): void {
+    if (this.adrenalineActive) {
+      this.value = this.max
+      this.recovering = false
+      this.recoverElapsed = 0
+      return
+    }
+
     if (!Number.isFinite(dtSeconds) || dtSeconds <= 0) return
 
     if (this.recovering) {
@@ -98,6 +126,13 @@ export class StaminaMeter {
    * exaustão começa, mas este chute ainda é válido.
    */
   spendKick(screenYRatio = 0): StaminaSpend {
+    if (this.adrenalineActive) {
+      this.value = this.max
+      this.recovering = false
+      this.recoverElapsed = 0
+      return { blocked: false, justExhausted: false, emergencySave: false }
+    }
+
     if (this.recovering) {
       if (isEmergencySave(screenYRatio)) {
         return { blocked: false, justExhausted: false, emergencySave: true }
@@ -116,10 +151,11 @@ export class StaminaMeter {
     return { blocked: false, justExhausted: false, emergencySave: false }
   }
 
-  /** Volta à barra cheia, sem exaustão. */
+  /** Volta à barra cheia, sem exaustão e sem Adrenaline (reset de run/pausa). */
   reset(): void {
     this.value = this.max
     this.recovering = false
     this.recoverElapsed = 0
+    this.adrenalineActive = false
   }
 }

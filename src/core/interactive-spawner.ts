@@ -25,6 +25,10 @@ const KIND_ORDER: readonly InteractiveKind[] = [
   'pickupBounceFloor',
   'pickupSweet',
   'pickupFeather',
+  'pickupCoinTrail',
+  'pickupWreckingBall',
+  'pickupAdrenaline',
+  'pickupGiantBall',
 ]
 
 export interface InteractiveSpawnInput {
@@ -38,6 +42,10 @@ const MIN_METERS: Partial<Record<InteractiveKind, number>> = {
   pickupFeather: 500,
   pickupBounceFloor: 600,
   pickupSweet: 700,
+  pickupCoinTrail: 800,
+  pickupWreckingBall: 900,
+  pickupAdrenaline: 1000,
+  pickupGiantBall: 1100,
 }
 
 function minMetersFor(kind: InteractiveKind): number {
@@ -63,6 +71,10 @@ function sizeFor(kind: InteractiveKind, special = false): { width: number; heigh
     case 'pickupBounceFloor':
     case 'pickupSweet':
     case 'pickupFeather':
+    case 'pickupCoinTrail':
+    case 'pickupWreckingBall':
+    case 'pickupAdrenaline':
+    case 'pickupGiantBall':
       return { width: c.pickupRadius * 2, height: c.pickupRadius * 2 }
   }
 }

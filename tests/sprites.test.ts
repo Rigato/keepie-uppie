@@ -12,7 +12,7 @@ import {
 } from '../src/core/sprites'
 
 describe('catálogo de sprites PNG', () => {
-  it('lista os 14 sprites com dimensões nativas conhecidas', () => {
+  it('lista os 18 sprites com dimensões nativas conhecidas', () => {
     expect(SPRITE_IDS).toEqual([
       'coin',
       'coin_special',
@@ -28,8 +28,12 @@ describe('catálogo de sprites PNG', () => {
       'pickup_sweet',
       'pickup_feather',
       'pickup_bounce_floor',
+      'pickup_coin_trail',
+      'pickup_wrecking_ball',
+      'pickup_adrenaline',
+      'pickup_giant_ball',
     ])
-    expect(Object.keys(SPRITES)).toHaveLength(14)
+    expect(Object.keys(SPRITES)).toHaveLength(18)
     expect(SPRITES.coin).toMatchObject({ id: 'coin', width: 64, height: 64 })
     expect(SPRITES.coin_special).toMatchObject({ id: 'coin_special', width: 64, height: 64 })
     expect(SPRITES.barrier_player_a).toMatchObject({
@@ -76,6 +80,26 @@ describe('catálogo de sprites PNG', () => {
       width: 128,
       height: 128,
     })
+    expect(SPRITES.pickup_coin_trail).toMatchObject({
+      id: 'pickup_coin_trail',
+      width: 128,
+      height: 128,
+    })
+    expect(SPRITES.pickup_wrecking_ball).toMatchObject({
+      id: 'pickup_wrecking_ball',
+      width: 128,
+      height: 128,
+    })
+    expect(SPRITES.pickup_adrenaline).toMatchObject({
+      id: 'pickup_adrenaline',
+      width: 128,
+      height: 128,
+    })
+    expect(SPRITES.pickup_giant_ball).toMatchObject({
+      id: 'pickup_giant_ball',
+      width: 128,
+      height: 128,
+    })
     for (const id of SPRITE_IDS) {
       expect(SPRITES[id].id).toBe(id)
     }
@@ -96,7 +120,7 @@ describe('catálogo de sprites PNG', () => {
       expect(keys.has(key)).toBe(false)
       keys.add(key)
     }
-    expect(keys.size).toBe(14)
+    expect(keys.size).toBe(18)
   })
 })
 
@@ -117,6 +141,10 @@ describe('spriteAspectRatio', () => {
       'pickup_sweet',
       'pickup_feather',
       'pickup_bounce_floor',
+      'pickup_coin_trail',
+      'pickup_wrecking_ball',
+      'pickup_adrenaline',
+      'pickup_giant_ball',
     ] as const) {
       expect(spriteAspectRatio(id)).toBeCloseTo(1, 8)
     }
@@ -183,6 +211,10 @@ describe('fitSpriteSize', () => {
     expect(fitSpriteSize('breakable_metal', 256, 43)).toEqual({ width: 256, height: 43 })
     expect(fitSpriteSize('breakable_vault', 256, 49)).toEqual({ width: 256, height: 49 })
     expect(fitSpriteSize('pickup_bounce_floor', 128, 128)).toEqual({ width: 128, height: 128 })
+    expect(fitSpriteSize('pickup_coin_trail', 128, 128)).toEqual({ width: 128, height: 128 })
+    expect(fitSpriteSize('pickup_wrecking_ball', 128, 128)).toEqual({ width: 128, height: 128 })
+    expect(fitSpriteSize('pickup_adrenaline', 128, 128)).toEqual({ width: 128, height: 128 })
+    expect(fitSpriteSize('pickup_giant_ball', 128, 128)).toEqual({ width: 128, height: 128 })
     expect(fitSpriteSize('coin', 64, 64)).toEqual({ width: 64, height: 64 })
     expect(fitSpriteSize('coin_special', 64, 64)).toEqual({ width: 64, height: 64 })
   })
@@ -194,6 +226,10 @@ describe('fitSpriteSize', () => {
       'pickup_sweet',
       'pickup_feather',
       'pickup_bounce_floor',
+      'pickup_coin_trail',
+      'pickup_wrecking_ball',
+      'pickup_adrenaline',
+      'pickup_giant_ball',
     ] as const) {
       const out = fitSpriteSize(id, 40, 80)
       expect(out.width).toBeCloseTo(40, 10)

@@ -38,6 +38,10 @@ const PICKUP_SPRITE_IDS: Readonly<Record<PickupId, SpriteId>> = {
   bounceFloor: 'pickup_bounce_floor',
   sweet: 'pickup_sweet',
   feather: 'pickup_feather',
+  coinTrail: 'pickup_coin_trail',
+  wreckingBall: 'pickup_wrecking_ball',
+  adrenaline: 'pickup_adrenaline',
+  giantBall: 'pickup_giant_ball',
 }
 
 /** Cor e identificador de cada kind de pickup. */
@@ -51,6 +55,14 @@ function resolvePickup(kind: InteractiveKind): { pickup: PickupId; color: number
       return { pickup: 'sweet', color: PALETTE.sweet }
     case 'pickupFeather':
       return { pickup: 'feather', color: PALETTE.feather }
+    case 'pickupCoinTrail':
+      return { pickup: 'coinTrail', color: PALETTE.coinTrail }
+    case 'pickupWreckingBall':
+      return { pickup: 'wreckingBall', color: PALETTE.wreckingBall }
+    case 'pickupAdrenaline':
+      return { pickup: 'adrenaline', color: PALETTE.adrenaline }
+    case 'pickupGiantBall':
+      return { pickup: 'giantBall', color: PALETTE.giantBall }
     case 'pickupMagnet':
     default:
       // Fallback seguro: a fábrica só é registrada para os pickups.
@@ -331,6 +343,106 @@ export const createPickup: InteractiveFactory = (scene, spec) => {
     return icon
   }
 
+  /**
+   * Coin Trail: três moedas em rastro diagonal ascendente, diminuindo em
+   * direção à cauda — a bola vai semeando moedas atrás de si.
+   */
+  function makeCoinTrailIcon(): Phaser.GameObjects.Graphics {
+    const icon = scene.add.graphics()
+    const coins: ReadonlyArray<{ x: number; y: number; r: number }> = [
+      { x: HEX_RADIUS * 0.34, y: -HEX_RADIUS * 0.44, r: HEX_RADIUS * 0.24 },
+      { x: 0, y: 0, r: HEX_RADIUS * 0.19 },
+      { x: -HEX_RADIUS * 0.34, y: HEX_RADIUS * 0.44, r: HEX_RADIUS * 0.14 },
+    ]
+    for (const coin of coins) {
+      icon.fillStyle(PALETTE.ink, 1)
+      icon.fillCircle(coin.x, coin.y, coin.r)
+      icon.fillStyle(color, 1)
+      icon.fillCircle(coin.x, coin.y, coin.r * 0.45)
+    }
+    return icon
+  }
+
+  /** Wrecking Ball: corrente vertical no topo e esfera pesada com faixa de impacto. */
+  function makeWreckingBallIcon(): Phaser.GameObjects.Graphics {
+    const icon = scene.add.graphics()
+    const ballY = HEX_RADIUS * 0.22
+    const ballRadius = HEX_RADIUS * 0.42
+    const chainTop = -HEX_RADIUS * 0.78
+
+    // Corrente: elos curtos acima da esfera.
+    icon.lineStyle(3, PALETTE.ink, 1)
+    icon.lineBetween(0, chainTop, 0, ballY - ballRadius)
+    icon.fillStyle(PALETTE.ink, 1)
+    for (const y of [chainTop + HEX_RADIUS * 0.08, chainTop + HEX_RADIUS * 0.3]) {
+      icon.fillCircle(0, y, HEX_RADIUS * 0.07)
+    }
+
+    // Esfera de demolição com aro e reflexo.
+    icon.fillStyle(PALETTE.ink, 1)
+    icon.fillCircle(0, ballY, ballRadius)
+    icon.lineStyle(1.6, PALETTE.bg, 0.9)
+    icon.strokeCircle(0, ballY, ballRadius * 0.66)
+    icon.fillStyle(PALETTE.bg, 0.9)
+    icon.fillCircle(-ballRadius * 0.32, ballY - ballRadius * 0.32, ballRadius * 0.16)
+
+    // Faíscas de impacto laterais.
+    icon.lineStyle(1.8, PALETTE.ink, 1)
+    icon.lineBetween(-ballRadius * 1.35, ballY - ballRadius * 0.4, -ballRadius * 1.05, ballY - ballRadius * 0.15)
+    icon.lineBetween(ballRadius * 1.05, ballY - ballRadius * 0.15, ballRadius * 1.35, ballY - ballRadius * 0.4)
+    return icon
+  }
+
+  /** Adrenaline: raio elétrico sólido no centro do hexágono. */
+  function makeAdrenalineIcon(): Phaser.GameObjects.Graphics {
+    const icon = scene.add.graphics()
+    const h = HEX_RADIUS * 0.82
+    icon.fillStyle(PALETTE.ink, 1)
+    icon.beginPath()
+    icon.moveTo(h * 0.14, -h)
+    icon.lineTo(-h * 0.46, h * 0.12)
+    icon.lineTo(-h * 0.04, h * 0.12)
+    icon.lineTo(-h * 0.2, h)
+    icon.lineTo(h * 0.46, -h * 0.16)
+    icon.lineTo(h * 0.04, -h * 0.16)
+    icon.closePath()
+    icon.fillPath()
+    return icon
+  }
+
+  /** Giant Ball: bola grande com quatro setas diagonais apontando para fora. */
+  function makeGiantBallIcon(): Phaser.GameObjects.Graphics {
+    const icon = scene.add.graphics()
+    const ballRadius = HEX_RADIUS * 0.36
+    const arrowInner = HEX_RADIUS * 0.56
+    const arrowOuter = HEX_RADIUS * 0.82
+
+    icon.fillStyle(PALETTE.ink, 1)
+    icon.fillCircle(0, 0, ballRadius)
+    icon.fillStyle(color, 0.9)
+    icon.fillCircle(-ballRadius * 0.28, -ballRadius * 0.28, ballRadius * 0.26)
+
+    icon.lineStyle(2, PALETTE.ink, 1)
+    for (let i = 0; i < 4; i += 1) {
+      const angle = Math.PI / 4 + (i * Math.PI) / 2
+      const cos = Math.cos(angle)
+      const sin = Math.sin(angle)
+      icon.lineBetween(cos * arrowInner, sin * arrowInner, cos * arrowOuter, sin * arrowOuter)
+      // Ponta da seta (duas asas curtas para trás).
+      const wingAngle = Math.PI / 5
+      for (const side of [-1, 1]) {
+        const wa = angle + side * wingAngle
+        icon.lineBetween(
+          cos * arrowOuter,
+          sin * arrowOuter,
+          cos * arrowOuter - Math.cos(wa) * HEX_RADIUS * 0.2,
+          sin * arrowOuter - Math.sin(wa) * HEX_RADIUS * 0.2,
+        )
+      }
+    }
+    return icon
+  }
+
   /** Escolhe o desenho pelo powerup; todos compartilham a mesma base. */
   function makeIcon(id: PickupId): Phaser.GameObjects.Graphics {
     switch (id) {
@@ -342,6 +454,14 @@ export const createPickup: InteractiveFactory = (scene, spec) => {
         return makeSweetIcon()
       case 'feather':
         return makeFeatherIcon()
+      case 'coinTrail':
+        return makeCoinTrailIcon()
+      case 'wreckingBall':
+        return makeWreckingBallIcon()
+      case 'adrenaline':
+        return makeAdrenalineIcon()
+      case 'giantBall':
+        return makeGiantBallIcon()
       case 'magnet':
         return makeMagnetIcon()
     }

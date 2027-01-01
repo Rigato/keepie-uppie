@@ -47,6 +47,56 @@ describe('StreakTracker', () => {
     expect(tracker.registerKick().count).toBe(1)
   })
 
+  it('passo 2 (Adrenaline) cruza marcos em vez de exigir igualdade', () => {
+    const tracker = new StreakTracker()
+    const { niceAt, greatAt, onFireAt } = TUNING.streak
+    expect(onFireAt).toBeGreaterThan(greatAt)
+    expect(greatAt).toBeGreaterThan(niceAt)
+
+    // 2 → 4 cruza NICE (3); 4 → 6 cruza GREAT (6).
+    expect(tracker.registerKick(2)).toEqual({ count: 2, label: null, feverStarted: false })
+    expect(tracker.registerKick(2)).toEqual({ count: 4, label: 'NICE', feverStarted: false })
+    expect(tracker.registerKick(2)).toEqual({ count: 6, label: 'GREAT', feverStarted: false })
+    expect(tracker.registerKick(2)).toEqual({ count: 8, label: null, feverStarted: false })
+    // 8 → 10 cruza ON FIRE (10) e inicia a febre.
+    expect(tracker.registerKick(2)).toEqual({ count: 10, label: 'ON FIRE', feverStarted: true })
+    // Kicks seguintes acima do marco não re-disparam label nem febre.
+    expect(tracker.registerKick(2)).toEqual({ count: 12, label: null, feverStarted: false })
+    expect(tracker.registerKick(2)).toEqual({ count: 14, label: null, feverStarted: false })
+  })
+
+  it('passo 2 cruzando um marco ímpar (9 → 11) dispara o marco sem re-disparar depois', () => {
+    const tracker = new StreakTracker()
+    for (const _ of Array(9)) tracker.registerKick()
+    expect(tracker.count).toBe(9)
+    expect(tracker.registerKick(2)).toEqual({
+      count: 11,
+      label: 'ON FIRE',
+      feverStarted: true,
+    })
+    expect(tracker.registerKick(2)).toEqual({ count: 13, label: null, feverStarted: false })
+  })
+
+  it('passo 2 renova a febre ao cruzar o próximo múltiplo de ON FIRE', () => {
+    const tracker = new StreakTracker()
+    const { onFireAt } = TUNING.streak
+    for (let i = 0; i < onFireAt * 2 - 1; i += 1) tracker.registerKick()
+    expect(tracker.count).toBe(onFireAt * 2 - 1)
+    expect(tracker.registerKick(2)).toEqual({
+      count: onFireAt * 2 + 1,
+      label: null,
+      feverStarted: true,
+    })
+  })
+
+  it('passo inválido ou ≤ 0 cai para 1', () => {
+    const tracker = new StreakTracker()
+    expect(tracker.registerKick(0).count).toBe(1)
+    expect(tracker.registerKick(-3).count).toBe(2)
+    expect(tracker.registerKick(Number.NaN).count).toBe(3)
+    expect(tracker.registerKick(3).count).toBe(6)
+  })
+
   it('inicia febre no ON FIRE e renova nos múltiplos', () => {
     const tracker = new StreakTracker()
     for (let i = 0; i < TUNING.streak.onFireAt - 1; i += 1) {

@@ -21,6 +21,13 @@ export interface DebugState {
   stamina: number
   staminaExhausted: boolean
   kickBoost: number
+  /** W9.2: tempo restante (ms) dos 4 novos buffs e raio/escala da bola. */
+  coinTrailRemaining: number
+  wreckingBallRemaining: number
+  adrenalineRemaining: number
+  giantBallRemaining: number
+  ballRadius: number
+  ballScale: number
   extra: string
 }
 
@@ -41,5 +48,11 @@ export const DEBUG_STATE: DebugState = {
   stamina: 100,
   staminaExhausted: false,
   kickBoost: 0,
+  coinTrailRemaining: 0,
+  wreckingBallRemaining: 0,
+  adrenalineRemaining: 0,
+  giantBallRemaining: 0,
+  ballRadius: 30,
+  ballScale: 1,
   extra: '',
 }

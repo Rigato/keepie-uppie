@@ -1,6 +1,6 @@
 /**
- * Catálogo puro dos sprites PNG de entidades/coletáveis (Onda 8.1 / B8.1.1
- * e Onda 8.2 / B8.2.1: 6 originais + 3 breakables + 5 pickups).
+ * Catálogo puro dos sprites PNG de entidades/coletáveis (Onda 8.1 / B8.1.1,
+ * Onda 8.2 / B8.2.1 e Onda 9.2 / B9.2.2: 6 originais + 3 breakables + 9 pickups).
  *
  * Os caminhos são estritamente relativos (`./assets/sprites/<id>.png`) para
  * funcionar em GitHub Pages e no ZIP dos portais. A UI pré-carrega cada chave
@@ -25,6 +25,10 @@ export type SpriteId =
   | 'pickup_sweet'
   | 'pickup_feather'
   | 'pickup_bounce_floor'
+  | 'pickup_coin_trail'
+  | 'pickup_wrecking_ball'
+  | 'pickup_adrenaline'
+  | 'pickup_giant_ball'
 
 export interface SpriteAssetInfo {
   id: SpriteId
@@ -52,6 +56,11 @@ export const SPRITES: Readonly<Record<SpriteId, SpriteAssetInfo>> = Object.freez
   pickup_sweet: Object.freeze({ id: 'pickup_sweet', width: 128, height: 128 }),
   pickup_feather: Object.freeze({ id: 'pickup_feather', width: 128, height: 128 }),
   pickup_bounce_floor: Object.freeze({ id: 'pickup_bounce_floor', width: 128, height: 128 }),
+  // W9.2 / B9.2.2: 4 novos medalhões POT 128×128.
+  pickup_coin_trail: Object.freeze({ id: 'pickup_coin_trail', width: 128, height: 128 }),
+  pickup_wrecking_ball: Object.freeze({ id: 'pickup_wrecking_ball', width: 128, height: 128 }),
+  pickup_adrenaline: Object.freeze({ id: 'pickup_adrenaline', width: 128, height: 128 }),
+  pickup_giant_ball: Object.freeze({ id: 'pickup_giant_ball', width: 128, height: 128 }),
 })
 
 export const SPRITE_IDS: readonly SpriteId[] = Object.freeze([
@@ -69,6 +78,10 @@ export const SPRITE_IDS: readonly SpriteId[] = Object.freeze([
   'pickup_sweet',
   'pickup_feather',
   'pickup_bounce_floor',
+  'pickup_coin_trail',
+  'pickup_wrecking_ball',
+  'pickup_adrenaline',
+  'pickup_giant_ball',
 ])
 
 export interface SpriteSize {

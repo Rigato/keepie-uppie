@@ -46,7 +46,7 @@ describe('catálogo W7: 7 consumíveis e grupos', () => {
     expect(CONSUMABLES.streak).toMatchObject({ price: 60, passive: false })
     expect(CONSUMABLES.fever).toMatchObject({ price: 140, passive: false })
     expect(CONSUMABLES.slow_fall).toMatchObject({ price: 70, passive: false })
-    expect(CONSUMABLES.coin_doubler).toMatchObject({ price: 110, passive: true })
+    expect(CONSUMABLES.coin_doubler).toMatchObject({ price: 200, passive: true })
 
     expect(ACTIVATABLE_IDS).toEqual(['magnet', 'chutao', 'streak', 'fever', 'slow_fall'])
     expect(PASSIVE_IDS).toEqual(['net', 'coin_doubler'])

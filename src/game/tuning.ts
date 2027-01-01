@@ -459,12 +459,14 @@ export const TUNING = {
       { id: 'star', weight: 7 },
     ],
     /**
-     * Pesos FIXOS dos não-moedas: mola, magnet, aimed, bounceFloor, sweet, pena.
-     * A argola saiu em 29/11/2026; os 18 pontos foram redistribuídos. A fatia
-     * da moeda vem de `coinWeightAnchors` e cresce com a altitude; `pickKind`
-     * junta os dois vetores e normaliza no sorteio. [TESTE]
+     * Pesos FIXOS dos não-moedas, na ordem:
+     * [spring, magnet, aimed, bounceFloor, sweet, feather, coinTrail,
+     * wreckingBall, adrenaline, giantBall] (soma 50). W9.2 / B9.2.2:
+     * os 4 novos pickups entraram e os pesos antigos foram redistribuídos.
+     * A fatia da moeda vem de `coinWeightAnchors` e cresce com a altitude;
+     * `pickKind` junta os dois vetores e normaliza no sorteio. [TESTE]
      */
-    weights: [12, 12, 8, 7, 7, 4],
+    weights: [10, 8, 6, 5, 5, 4, 4, 3, 3, 2],
     /** Peso da moeda: 50 em 0 m → 55 em 600 → 60 em 1500, com smoothstep. [TESTE] */
     coinWeightAnchors: [
       { meters: 0, weight: 50 },
@@ -517,6 +519,38 @@ export const TUNING = {
     /** Pena: queda mais lenta por alguns segundos (mais tempo de leitura). */
     featherDurationMs: 5000,
     featherFallScale: 0.7,
+    /**
+     * Coin Trail (W9.2 / B9.2.3): moedas extras spawnadas à frente da bola
+     * a cada `coinTrailIntervalMs` enquanto ativo; `coinTrailAheadOffset` (u)
+     * é o deslocamento à frente e `coinTrailSpecialChance` a chance de
+     * moeda especial. [TESTE]
+     */
+    coinTrailDurationMs: 4000,
+    coinTrailIntervalMs: 140,
+    coinTrailAheadOffset: 110,
+    coinTrailSpecialChance: 0.12,
+    /**
+     * Velocidade mínima da bola (u/s) para o trail spawnar: evita moedas
+     * empilhadas com a bola parada/saque. [TESTE]
+     */
+    coinTrailMinSpeed: 20,
+    /**
+     * Wrecking Ball (W9.2 / B9.2.3): estilhaça breakables em qualquer
+     * velocidade e atravessa barreiras/pássaros sem desviar. [TESTE]
+     */
+    wreckingBallDurationMs: 7000,
+    /**
+     * Adrenaline (W9.2 / B9.2.3): estamina não drena e cada chute soma
+     * `adrenalineStreakStep` no streak. [TESTE]
+     */
+    adrenalineDurationMs: 9000,
+    adrenalineStreakStep: 2,
+    /**
+     * Giant Ball (W9.2 / B9.2.3): raio efetivo e visual da bola ×
+     * `giantBallScale` durante a janela. [TESTE]
+     */
+    giantBallDurationMs: 8000,
+    giantBallScale: 1.35,
   },
 
   consumable: {

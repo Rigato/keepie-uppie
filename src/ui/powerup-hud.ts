@@ -4,15 +4,17 @@ import { FONT_MONO } from '../game/config'
 import { CSS_PALETTE, PALETTE } from '../game/palette'
 import { TUNING } from '../game/tuning'
 
-type TimedIcon = 'magnet' | 'bounceFloor' | 'sweet' | 'feather' | 'coin_doubler'
-
-interface ChipLayout {
-  x: number
-  y: number
-  width: number
-  height: number
-  radius: number
-}
+type TimedIcon =
+  | 'magnet'
+  | 'aimed'
+  | 'bounceFloor'
+  | 'sweet'
+  | 'feather'
+  | 'coinTrail'
+  | 'wreckingBall'
+  | 'adrenaline'
+  | 'giantBall'
+  | 'coin_doubler'
 
 const CHIP = {
   width: 220,
@@ -23,15 +25,20 @@ const CHIP = {
   barWidth: 180,
   barHeight: 3,
   barBottomInset: 5,
+  /** Centro vertical do texto/ícone dentro do chip (deixa espaço para a barra). */
+  contentY: 13,
 } as const
 
-const LAYOUT = {
-  magnet: { x: TUNING.ui.hudMargin, y: 118, ...CHIP },
-  aimed: { x: TUNING.ui.hudMargin, y: 154, ...CHIP, height: 26 },
-  bounceFloor: { x: TUNING.ui.hudMargin, y: 190, ...CHIP },
-  sweet: { x: TUNING.ui.hudMargin, y: 226, ...CHIP },
-  feather: { x: TUNING.ui.hudMargin, y: 262, ...CHIP },
-  coinDoubler: { x: TUNING.ui.hudMargin, y: 298, ...CHIP },
+/**
+ * Empilhamento dinâmico: só os chips ativos ocupam linhas, começando em
+ * `top` (abaixo do HUD de altitude). Assim 2 buffs simultâneos usam só 2
+ * linhas em vez de 10 slots fixos invadindo o centro da tela. Largura 220 em
+ * um mundo de 540 cabe com folga em 390×844 e 1280×720.
+ */
+const STACK = {
+  x: TUNING.ui.hudMargin,
+  top: 118,
+  gap: 6,
 } as const
 
 /**
@@ -57,23 +64,29 @@ class TimedChip {
   private readonly label: Phaser.GameObjects.Text
   private readonly color: number
   private readonly icon: TimedIcon
-  private readonly layout: ChipLayout
+  private readonly height: number
+  private readonly showBar: boolean
+  private x: number = STACK.x
+  private y: number = STACK.top
+  private active = false
   /** -1 força a atualização do texto na próxima ativação. */
   private lastValue = -1
+  private lastRatio = 0
 
   constructor(
     scene: Phaser.Scene,
-    layout: ChipLayout,
     icon: TimedIcon,
     color: number,
     text: string,
+    options: { height?: number; showBar?: boolean } = {},
   ) {
-    this.layout = layout
     this.icon = icon
     this.color = color
+    this.height = options.height ?? CHIP.height
+    this.showBar = options.showBar ?? true
     this.gfx = scene.add.graphics().setScrollFactor(0).setDepth(100).setVisible(false)
     this.label = scene.add
-      .text(layout.x + CHIP.textInsetX, layout.y + 13, text, {
+      .text(STACK.x + CHIP.textInsetX, STACK.top + CHIP.contentY, text, {
         fontFamily: FONT_MONO,
         fontSize: '12px',
         color: CSS_PALETTE.ink,
@@ -82,6 +95,24 @@ class TimedChip {
       .setScrollFactor(0)
       .setDepth(100)
       .setVisible(false)
+  }
+
+  get isActive(): boolean {
+    return this.active
+  }
+
+  /** Altura ocupada no empilhamento (a aimed é mais baixa, sem barra). */
+  get slotHeight(): number {
+    return this.height
+  }
+
+  /** Reposiciona o chip no fluxo dinâmico; redesenha se estiver visível. */
+  moveTo(x: number, y: number): void {
+    if (this.x === x && this.y === y) return
+    this.x = x
+    this.y = y
+    this.label.setPosition(x + CHIP.textInsetX, y + CHIP.contentY)
+    if (this.active) this.draw(this.lastRatio)
   }
 
   set(active: boolean, remainingMs: number, durationMs: number, prefix: string): void {
@@ -95,6 +126,11 @@ class TimedChip {
     this.update(active, remaining, span, `${prefix} ${meters} m`, meters)
   }
 
+  /** Chip sem duração (ex.: AIMED READY): só liga/desliga com texto fixo. */
+  setReady(active: boolean, text: string): void {
+    this.update(active, 0, 0, text, 0)
+  }
+
   private update(
     active: boolean,
     remaining: number,
@@ -102,6 +138,7 @@ class TimedChip {
     text: string,
     value: number,
   ): void {
+    this.active = active
     if (!active) {
       this.gfx.setVisible(false)
       this.label.setVisible(false)
@@ -118,12 +155,16 @@ class TimedChip {
     }
 
     const ratio = duration > 0 ? Math.min(1, Math.max(0, remaining / duration)) : 0
+    this.lastRatio = ratio
     this.draw(ratio)
   }
 
   private draw(ratio: number): void {
-    const { x, y, width, height, radius } = this.layout
-    const centerY = y + 13
+    const x = this.x
+    const y = this.y
+    const { width, radius, contentY } = CHIP
+    const height = this.height
+    const centerY = y + contentY
     const g = this.gfx
 
     g.clear()
@@ -133,6 +174,8 @@ class TimedChip {
     g.strokeRoundedRect(x, y, width, height, radius)
 
     this.drawIcon(g, x + CHIP.iconInsetX, centerY)
+
+    if (!this.showBar) return
 
     const barX = x + (width - CHIP.barWidth) / 2
     const barY = y + height - CHIP.barBottomInset - CHIP.barHeight
@@ -156,6 +199,26 @@ class TimedChip {
       g.lineTo(cx - radius, top + leg)
       g.moveTo(cx + radius, top)
       g.lineTo(cx + radius, top + leg)
+      g.strokePath()
+      return
+    }
+
+    if (this.icon === 'aimed') {
+      // Mira do Aimed: anel + quatro ticks cardinais (mesmo motivo do pickup).
+      const ring = 4.5
+      const tickStart = ring + 1.5
+      const tickEnd = ring + 4
+      g.lineStyle(1.5, this.color, 1)
+      g.strokeCircle(cx, cy, ring)
+      g.beginPath()
+      g.moveTo(cx, cy - tickStart)
+      g.lineTo(cx, cy - tickEnd)
+      g.moveTo(cx, cy + tickStart)
+      g.lineTo(cx, cy + tickEnd)
+      g.moveTo(cx - tickStart, cy)
+      g.lineTo(cx - tickEnd, cy)
+      g.moveTo(cx + tickStart, cy)
+      g.lineTo(cx + tickEnd, cy)
       g.strokePath()
       return
     }
@@ -214,6 +277,86 @@ class TimedChip {
       return
     }
 
+    if (this.icon === 'coinTrail') {
+      // Rastro de moedas: três discos em diagonal, menores em direção à cauda.
+      const coins = [
+        { dx: 4.2, dy: -3.8, r: 2.5 },
+        { dx: 0, dy: 0, r: 1.9 },
+        { dx: -4.2, dy: 3.8, r: 1.4 },
+      ] as const
+      for (const coin of coins) {
+        g.fillStyle(this.color, 1)
+        g.fillCircle(cx + coin.dx, cy + coin.dy, coin.r)
+        g.fillStyle(PALETTE.bg, 0.85)
+        g.fillCircle(cx + coin.dx, cy + coin.dy, coin.r * 0.38)
+      }
+      return
+    }
+
+    if (this.icon === 'wreckingBall') {
+      // Bola de demolição: corrente no topo, esfera e faíscas laterais.
+      const ballY = cy + 1.4
+      const r = 4.2
+      g.lineStyle(1.7, this.color, 1)
+      g.lineBetween(cx, cy - 6.5, cx, ballY - r)
+      g.fillStyle(this.color, 1)
+      g.fillCircle(cx, cy - 5.6, 1.05)
+      g.fillCircle(cx, ballY, r)
+      g.lineStyle(1.1, PALETTE.bg, 0.85)
+      g.strokeCircle(cx, ballY, r * 0.62)
+      g.fillStyle(PALETTE.bg, 0.85)
+      g.fillCircle(cx - r * 0.3, ballY - r * 0.3, r * 0.18)
+      g.lineStyle(1.4, this.color, 1)
+      g.lineBetween(cx - r - 1.4, ballY - 2.4, cx - r - 0.2, ballY - 1.2)
+      g.lineBetween(cx + r + 0.2, ballY - 1.2, cx + r + 1.4, ballY - 2.4)
+      return
+    }
+
+    if (this.icon === 'adrenaline') {
+      // Raio elétrico (mesmo motivo do medalhão de Adrenaline).
+      const h = 6.2
+      g.fillStyle(this.color, 1)
+      g.beginPath()
+      g.moveTo(cx + h * 0.14, cy - h)
+      g.lineTo(cx - h * 0.46, cy + h * 0.12)
+      g.lineTo(cx - h * 0.04, cy + h * 0.12)
+      g.lineTo(cx - h * 0.2, cy + h)
+      g.lineTo(cx + h * 0.46, cy - h * 0.16)
+      g.lineTo(cx + h * 0.04, cy - h * 0.16)
+      g.closePath()
+      g.fillPath()
+      return
+    }
+
+    if (this.icon === 'giantBall') {
+      // Bola grande com quatro setas diagonais apontando para fora.
+      const ballRadius = 3.3
+      const arrowInner = 4.8
+      const arrowOuter = 7
+      g.fillStyle(this.color, 1)
+      g.fillCircle(cx, cy, ballRadius)
+      g.fillStyle(PALETTE.bg, 0.8)
+      g.fillCircle(cx - ballRadius * 0.28, cy - ballRadius * 0.28, ballRadius * 0.26)
+      g.lineStyle(1.4, this.color, 1)
+      for (let i = 0; i < 4; i += 1) {
+        const angle = Math.PI / 4 + (i * Math.PI) / 2
+        const cos = Math.cos(angle)
+        const sin = Math.sin(angle)
+        g.lineBetween(cx + cos * arrowInner, cy + sin * arrowInner, cx + cos * arrowOuter, cy + sin * arrowOuter)
+        const wing = Math.PI / 5
+        for (const side of [-1, 1]) {
+          const wa = angle + side * wing
+          g.lineBetween(
+            cx + cos * arrowOuter,
+            cy + sin * arrowOuter,
+            cx + cos * arrowOuter - Math.cos(wa) * 2.2,
+            cy + sin * arrowOuter - Math.sin(wa) * 2.2,
+          )
+        }
+      }
+      return
+    }
+
     // Ponto Doce: anel duplo com ponto central, distinto da mira do Aimed.
     g.lineStyle(1.5, this.color, 1)
     g.strokeCircle(cx, cy, 5)
@@ -224,18 +367,25 @@ class TimedChip {
 }
 
 /**
- * Indicadores dos powerups ativos: Magnet, Aimed, Bounce Floor e Sweet Spot.
- * Ficam presos à tela, abaixo do HUD de altitude. O Bounce Floor também
- * desenha o piso elástico pulsante na borda inferior.
+ * Indicadores dos powerups ativos: Magnet, Aimed, Bounce Floor, Sweet Spot,
+ * Feather, Coin Doubler e os 4 novos buffs da W9.2 (Coin Trail, Wrecking
+ * Ball, Adrenaline, Giant Ball). Ficam presos à tela, abaixo do HUD de
+ * altitude, empilhados dinamicamente apenas enquanto ativos. O Bounce Floor
+ * também desenha o piso elástico pulsante na borda inferior.
  */
 export class PowerupHud {
   private readonly magnet: TimedChip
+  private readonly aimed: TimedChip
   private readonly bounceFloor: TimedChip
   private readonly sweet: TimedChip
   private readonly feather: TimedChip
   private readonly coinDoubler: TimedChip
-  private readonly aimedGfx: Phaser.GameObjects.Graphics
-  private readonly aimedText: Phaser.GameObjects.Text
+  private readonly coinTrail: TimedChip
+  private readonly wreckingBall: TimedChip
+  private readonly adrenaline: TimedChip
+  private readonly giantBall: TimedChip
+  /** Ordem canônica do empilhamento (só os ativos aparecem). */
+  private readonly stack: readonly TimedChip[]
   private readonly floorGfx: Phaser.GameObjects.Graphics
   private floorActive = false
   private floorRemainingMs = 0
@@ -243,63 +393,67 @@ export class PowerupHud {
   private floorFlashUntil = 0
 
   constructor(scene: Phaser.Scene) {
-    this.magnet = new TimedChip(scene, LAYOUT.magnet, 'magnet', PALETTE.magnet, 'MAGNET 0s')
+    this.magnet = new TimedChip(scene, 'magnet', PALETTE.magnet, 'MAGNET 0s')
+    this.aimed = new TimedChip(scene, 'aimed', PALETTE.aimed, 'AIMED READY', {
+      height: 26,
+      showBar: false,
+    })
     this.bounceFloor = new TimedChip(
       scene,
-      LAYOUT.bounceFloor,
       'bounceFloor',
       PALETTE.bounceFloor,
       'BOUNCE FLOOR 0s',
     )
-    this.sweet = new TimedChip(scene, LAYOUT.sweet, 'sweet', PALETTE.sweet, 'SWEET 0s')
-    this.feather = new TimedChip(
-      scene,
-      LAYOUT.feather,
-      'feather',
-      PALETTE.feather,
-      'FEATHER 0s',
-    )
+    this.sweet = new TimedChip(scene, 'sweet', PALETTE.sweet, 'SWEET 0s')
+    this.feather = new TimedChip(scene, 'feather', PALETTE.feather, 'FEATHER 0s')
     this.coinDoubler = new TimedChip(
       scene,
-      LAYOUT.coinDoubler,
       'coin_doubler',
       PALETTE.gold,
       '×2 COINS · 0 m',
     )
-
-    this.aimedGfx = scene.add
-      .graphics()
-      .setScrollFactor(0)
-      .setDepth(100)
-      .setVisible(false)
-
-    this.aimedText = scene.add
-      .text(
-        LAYOUT.aimed.x + CHIP.textInsetX,
-        LAYOUT.aimed.y + 13,
-        'AIMED READY',
-        {
-          fontFamily: FONT_MONO,
-          fontSize: '12px',
-          color: CSS_PALETTE.ink,
-        },
-      )
-      .setOrigin(0, 0.5)
-      .setScrollFactor(0)
-      .setDepth(100)
-      .setVisible(false)
+    this.coinTrail = new TimedChip(scene, 'coinTrail', PALETTE.coinTrail, 'COIN TRAIL 0s')
+    this.wreckingBall = new TimedChip(
+      scene,
+      'wreckingBall',
+      PALETTE.wreckingBall,
+      'WRECKING BALL 0s',
+    )
+    this.adrenaline = new TimedChip(scene, 'adrenaline', PALETTE.adrenaline, 'ADRENALINE 0s')
+    this.giantBall = new TimedChip(scene, 'giantBall', PALETTE.giantBall, 'GIANT BALL 0s')
+    this.stack = [
+      this.magnet,
+      this.aimed,
+      this.bounceFloor,
+      this.sweet,
+      this.feather,
+      this.coinDoubler,
+      this.coinTrail,
+      this.wreckingBall,
+      this.adrenaline,
+      this.giantBall,
+    ]
 
     this.floorGfx = scene.add
       .graphics()
       .setScrollFactor(0)
       .setDepth(FLOOR.depth)
       .setVisible(false)
+  }
 
-    this.drawAimedChip()
+  /** Reempilha os chips ativos a partir do topo; inativos não ocupam linha. */
+  private relayout(): void {
+    let y = STACK.top
+    for (const chip of this.stack) {
+      if (!chip.isActive) continue
+      chip.moveTo(STACK.x, y)
+      y += chip.slotHeight + STACK.gap
+    }
   }
 
   setMagnet(active: boolean, remainingMs: number, durationMs: number): void {
     this.magnet.set(active, remainingMs, durationMs, 'MAGNET')
+    this.relayout()
   }
 
   /**
@@ -313,6 +467,7 @@ export class PowerupHud {
     nowMs?: number,
   ): void {
     this.bounceFloor.set(active, remainingMs, durationMs, 'BOUNCE FLOOR')
+    this.relayout()
     this.floorActive = active
     this.floorRemainingMs = remainingMs
     if (nowMs !== undefined) this.floorNowMs = nowMs
@@ -389,49 +544,42 @@ export class PowerupHud {
 
   setSweet(active: boolean, remainingMs: number, durationMs: number): void {
     this.sweet.set(active, remainingMs, durationMs, 'SWEET')
+    this.relayout()
   }
 
   setFeather(active: boolean, remainingMs: number, durationMs: number): void {
     this.feather.set(active, remainingMs, durationMs, 'FEATHER')
+    this.relayout()
   }
 
   /** Chip discreto do passivo Coin Doubler (×2 até o próximo checkpoint). */
   setCoinDoubler(active: boolean, remainingMeters: number, intervalMeters: number): void {
     this.coinDoubler.setDistance(active, remainingMeters, intervalMeters, '×2 COINS ·')
+    this.relayout()
+  }
+
+  setCoinTrail(active: boolean, remainingMs: number, durationMs: number): void {
+    this.coinTrail.set(active, remainingMs, durationMs, 'COIN TRAIL')
+    this.relayout()
+  }
+
+  setWreckingBall(active: boolean, remainingMs: number, durationMs: number): void {
+    this.wreckingBall.set(active, remainingMs, durationMs, 'WRECKING BALL')
+    this.relayout()
+  }
+
+  setAdrenaline(active: boolean, remainingMs: number, durationMs: number): void {
+    this.adrenaline.set(active, remainingMs, durationMs, 'ADRENALINE')
+    this.relayout()
+  }
+
+  setGiantBall(active: boolean, remainingMs: number, durationMs: number): void {
+    this.giantBall.set(active, remainingMs, durationMs, 'GIANT BALL')
+    this.relayout()
   }
 
   setAimed(armed: boolean): void {
-    this.aimedGfx.setVisible(armed)
-    this.aimedText.setVisible(armed)
-  }
-
-  private drawAimedChip(): void {
-    const { x, y, width, height, radius } = LAYOUT.aimed
-    const cx = x + CHIP.iconInsetX
-    const cy = y + height / 2
-    const g = this.aimedGfx
-
-    g.clear()
-
-    g.fillStyle(PALETTE.bg, 0.82)
-    g.fillRoundedRect(x, y, width, height, radius)
-    g.lineStyle(1, PALETTE.aimed, 0.5)
-    g.strokeRoundedRect(x, y, width, height, radius)
-
-    const ring = 4.5
-    const tickStart = ring + 1.5
-    const tickEnd = ring + 4
-    g.lineStyle(1.5, PALETTE.aimed, 1)
-    g.strokeCircle(cx, cy, ring)
-    g.beginPath()
-    g.moveTo(cx, cy - tickStart)
-    g.lineTo(cx, cy - tickEnd)
-    g.moveTo(cx, cy + tickStart)
-    g.lineTo(cx, cy + tickEnd)
-    g.moveTo(cx - tickStart, cy)
-    g.lineTo(cx - tickEnd, cy)
-    g.moveTo(cx + tickStart, cy)
-    g.lineTo(cx + tickEnd, cy)
-    g.strokePath()
+    this.aimed.setReady(armed, 'AIMED READY')
+    this.relayout()
   }
 }

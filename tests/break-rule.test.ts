@@ -70,3 +70,34 @@ describe('shouldShatterBreakable no Fever', () => {
     expect(shouldShatterBreakable('reinforced', reinforcedBreakSpeed, true)).toBe(true)
   })
 })
+
+describe('shouldShatterBreakable com Wrecking Ball', () => {
+  const variants = [undefined, 'normal', 'vault', 'reinforced'] as const
+
+  it('todas as variantes quebram em qualquer velocidade, inclusive 0', () => {
+    for (const variant of variants) {
+      for (const speed of [0, 1, 100, 900, breakSpeed, reinforcedBreakSpeed]) {
+        expect(shouldShatterBreakable(variant, speed, false, undefined, true)).toBe(true)
+      }
+    }
+  })
+
+  it('sem wreckingBallActive, o limiar por variante continua valendo', () => {
+    for (const variant of variants) {
+      expect(
+        shouldShatterBreakable(variant, 0, false, undefined, false),
+      ).toBe(false)
+    }
+    expect(shouldShatterBreakable('normal', breakSpeed - 1, false, undefined, false)).toBe(false)
+    expect(shouldShatterBreakable('vault', vaultBreakSpeed - 1, false, undefined, false)).toBe(false)
+    expect(
+      shouldShatterBreakable('reinforced', reinforcedBreakSpeed - 1, false, undefined, false),
+    ).toBe(false)
+  })
+
+  it('ignora breakSpeedOverride e também vale junto com Fever', () => {
+    expect(shouldShatterBreakable('reinforced', 10, false, 99999, true)).toBe(true)
+    expect(shouldShatterBreakable('reinforced', 10, true, 99999, true)).toBe(true)
+    expect(shouldShatterBreakable('reinforced', 10, true, 99999, false)).toBe(false)
+  })
+})

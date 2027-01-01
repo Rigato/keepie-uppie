@@ -23,7 +23,16 @@ export type GameEventMap = {
   pickup: {
     x: number
     y: number
-    kind: 'magnet' | 'aimed' | 'bounceFloor' | 'sweet' | 'feather'
+    kind:
+      | 'magnet'
+      | 'aimed'
+      | 'bounceFloor'
+      | 'sweet'
+      | 'feather'
+      | 'coinTrail'
+      | 'wreckingBall'
+      | 'adrenaline'
+      | 'giantBall'
   }
   consumable: { id: ActivatableId }
   goal: { x: number; y: number; coins: number }

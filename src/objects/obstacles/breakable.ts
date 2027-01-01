@@ -355,7 +355,15 @@ export const createBreakable: ObstacleFactory = (scene, spec) => {
     lastContactAt = now
 
     const speed = Math.hypot(ball.vx, ball.vy)
-    if (shouldShatterBreakable(spec.variant, speed, options?.feverActive, spec.breakSpeed)) {
+    if (
+      shouldShatterBreakable(
+        spec.variant,
+        speed,
+        options?.feverActive,
+        spec.breakSpeed,
+        options?.wreckingBallActive,
+      )
+    ) {
       spent = true
       // A cena soma `coins` ao romper (reforçado/cofre vêm no spec).
       return {

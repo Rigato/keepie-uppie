@@ -69,6 +69,11 @@ export const POPUP_BASE_COLORS = {
   coin: '#9a5c0a',
   /** Popup MISSION CLEAR! (Onda 3 / B3.1): dourado quente de recompensa. */
   missionClear: '#ffc83d',
+  /** Novos powerups da W9.2 / B9.2.2: identidade própria ajustada por contraste. */
+  coinTrail: '#f5b335',
+  wreckingBall: '#ff5a3c',
+  adrenaline: '#2fd07a',
+  giantBall: '#2fb8c6',
 } as const
 
 export type PopupKind = keyof typeof POPUP_BASE_COLORS

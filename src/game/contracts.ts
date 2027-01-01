@@ -29,6 +29,10 @@ export type EntityKind =
   | 'pickupBounceFloor'
   | 'pickupSweet'
   | 'pickupFeather'
+  | 'pickupCoinTrail'
+  | 'pickupWreckingBall'
+  | 'pickupAdrenaline'
+  | 'pickupGiantBall'
   | 'goal'
 
 /** Obstáculos que o spawner coloca no caminho. */
@@ -54,6 +58,10 @@ export type InteractiveKind =
   | 'pickupBounceFloor'
   | 'pickupSweet'
   | 'pickupFeather'
+  | 'pickupCoinTrail'
+  | 'pickupWreckingBall'
+  | 'pickupAdrenaline'
+  | 'pickupGiantBall'
 
 export interface InteractiveSpawn {
   kind: InteractiveKind

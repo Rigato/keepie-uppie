@@ -323,15 +323,15 @@ async function main() {
           .filter((text) => typeof text === 'string')
         return {
           label:
-            texts.find((text) => /^W9\.1 · 0\.19\.0-mvp1 · /.test(text)) ??
+            texts.find((text) => /^W9\.2 · 0\.20\.0-mvp1 · /.test(text)) ??
             texts.find((text) => text.includes('-mvp1')) ??
             null,
           texts,
         }
       })
-      if (!buildLabel.label || !/^W9\.1 · 0\.19\.0-mvp1 · /.test(buildLabel.label)) {
+      if (!buildLabel.label || !/^W9\.2 · 0\.20\.0-mvp1 · /.test(buildLabel.label)) {
         throw new Error(
-          `label de build ausente/incorreto na Title (esperado prefixo "W9.1 · 0.19.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
+          `label de build ausente/incorreto na Title (esperado prefixo "W9.2 · 0.20.0-mvp1 · "); recebi ${JSON.stringify(buildLabel.label)}`,
         )
       }
 
@@ -408,7 +408,7 @@ async function main() {
       return '5 PNGs de props carregados sem 404 (sparrow/kite/satellite/skyline_left/skyline_right)'
     })
 
-    await runStep('Sprites: 14 PNGs de ./assets/sprites/ carregados', async () => {
+    await runStep('Sprites: 18 PNGs de ./assets/sprites/ carregados', async () => {
       const sprites = await page.evaluate(() => {
         const manager = window.keepie?.game?.textures
         if (!manager) return null
@@ -427,6 +427,10 @@ async function main() {
           { id: 'pickup_sweet', width: 128, height: 128 },
           { id: 'pickup_feather', width: 128, height: 128 },
           { id: 'pickup_bounce_floor', width: 128, height: 128 },
+          { id: 'pickup_coin_trail', width: 128, height: 128 },
+          { id: 'pickup_wrecking_ball', width: 128, height: 128 },
+          { id: 'pickup_adrenaline', width: 128, height: 128 },
+          { id: 'pickup_giant_ball', width: 128, height: 128 },
         ]
         return expected.map((entry) => {
           const key = `keepie-sprite-${entry.id}`
@@ -458,7 +462,7 @@ async function main() {
             .join(', ')}`,
         )
       }
-      return '14 PNGs de sprites carregados nas dimensões nativas (coin/coin_special 64×64, barrier_player_a/b 52×108, bumper 128×128, spring 144×72, breakable_wood 256×52, breakable_metal 256×43, breakable_vault 256×49, pickups 128×128)'
+      return '18 PNGs de sprites carregados nas dimensões nativas (coin/coin_special 64×64, barrier_player_a/b 52×108, bumper 128×128, spring 144×72, breakable_wood 256×52, breakable_metal 256×43, breakable_vault 256×49, 9 pickups 128×128 incluindo coin_trail/wrecking_ball/adrenaline/giant_ball)'
     })
 
     await runStep('Loja: BOOSTS com 7 itens (PASSIVES/ACTIVATABLES), GEAR e BACK', async () => {
@@ -544,6 +548,13 @@ async function main() {
         const card = boosts.cards[id]
         if (!card?.hasBuy) throw new Error(`card ativável ${id} sem botão BUY`)
         if (!card.hasEquip) throw new Error(`card ativável ${id} sem botão EQUIP`)
+      }
+      // W9.2 / B9.2.1: COIN DOUBLER passou a custar 200 moedas na loja.
+      const doublerCard = boosts.cards['coin_doubler']
+      if (!doublerCard?.texts.includes('200 COINS')) {
+        throw new Error(
+          `card coin_doubler sem preço "200 COINS": ${JSON.stringify(doublerCard?.texts)}`,
+        )
       }
       for (const label of ['PASSIVES (AUTO)', 'ACTIVATABLES · 3 SLOTS']) {
         if (!boosts.sceneTexts.includes(label)) {
@@ -1580,7 +1591,7 @@ async function main() {
         streak: 75,
         fever: 175,
         slow_fall: 90,
-        coin_doubler: 140,
+        coin_doubler: 250,
       }
       const expectedIds = [
         'net',
@@ -1984,6 +1995,229 @@ async function main() {
       }
       if (!(bounce.vy < -500)) throw new Error(`quique para cima fraco; vy=${bounce.vy}`)
       return `vx ${Math.round(bounce.vx)} · vy ${Math.round(bounce.vy)} · obstáculo ${bounce.obstacles}`
+    })
+
+    await runStep('Powerups W9.2: Giant Ball, Adrenaline, Wrecking Ball e Coin Trail', async () => {
+      // Congela spawners, física e morte: os 4 novos buffs são medidos pelo
+      // snapshot de debug, pelo relógio da cena e pelo HUD, sem depender da
+      // trajetória da bola.
+      const setup = await page.evaluate(() => {
+        const scene = window.keepie?.game?.scene?.getScene('Play')
+        if (!scene) return null
+
+        scene.spawner.update = () => []
+        scene.interactiveSpawner.update = () => []
+        scene.goalSpawner.update = () => null
+        for (const obstacle of scene.obstacles) obstacle.destroy()
+        scene.obstacles = []
+        for (const item of scene.interactives) item.destroy()
+        scene.interactives = []
+        for (const goal of scene.goals) goal.destroy()
+        scene.goals = []
+        scene.die = () => {}
+        scene.stepPhysics = () => {}
+        scene.fillerAt = Number.POSITIVE_INFINITY
+        // -1 cai no ramo de expiração do updateMagnet (limpa aura/latch/chip).
+        scene.magnetEndsAt = -1
+        scene.dead = false
+        scene.started = true
+        scene.aiming = false
+        scene.serveMode = false
+        scene.pitStopOpen = false
+        scene.checkpointTransition = null
+        scene.hitStopUntil = 0
+        scene.bufferedTap = null
+        scene.coinTrailUntil = 0
+        scene.wreckingBallUntil = 0
+        scene.adrenalineUntil = 0
+        scene.giantBallUntil = 0
+        scene.coinTrailLastSpawnAt = Number.NEGATIVE_INFINITY
+        scene.ball.x = 270
+        scene.ball.y = 600
+        scene.ball.vx = 0
+        scene.ball.vy = 0
+        scene.arcApexY = 600
+        scene.cameraY = 0
+        scene.cameras.main.setScroll(0, 0)
+        scene.stamina.reset()
+        scene.streak.reset()
+        return scene.getPowerupSnapshot()
+      })
+      if (!setup) throw new Error('cena Play ausente')
+      if (setup.giantBall || setup.coinTrail || setup.wreckingBall || setup.adrenaline) {
+        throw new Error(`buffs deveriam começar inativos: ${JSON.stringify(setup)}`)
+      }
+      if (Math.abs(setup.ballRadius - setup.ballBaseRadius) > 1e-3) {
+        throw new Error(
+          `raio base inesperado antes do Giant Ball: ${setup.ballRadius} vs ${setup.ballBaseRadius}`,
+        )
+      }
+
+      // 1) Giant Ball: escala visual alvo 1.35× e raio lógico 1.35× o base.
+      const giant = await page.evaluate(() => {
+        const scene = window.keepie.game.scene.getScene('Play')
+        const ok = scene.debugActivatePowerup('giantBall')
+        return { ok, snap: scene.getPowerupSnapshot() }
+      })
+      if (!giant.ok) throw new Error('debugActivatePowerup("giantBall") devolveu false')
+      if (!giant.snap.giantBall || giant.snap.giantBallRemainingMs <= 0) {
+        throw new Error(`Giant Ball não ficou ativo: ${JSON.stringify(giant.snap)}`)
+      }
+      if (Math.abs(giant.snap.ballTargetScale - 1.35) > 1e-3) {
+        throw new Error(`escala alvo do Giant Ball ${giant.snap.ballTargetScale}; esperava 1.35`)
+      }
+      const expectedGiantRadius = giant.snap.ballBaseRadius * 1.35
+      if (Math.abs(giant.snap.ballRadius - expectedGiantRadius) > 1e-3) {
+        throw new Error(
+          `raio lógico do Giant Ball ${giant.snap.ballRadius}; esperava ${expectedGiantRadius}`,
+        )
+      }
+
+      // 2) Adrenaline: estamina travada em 100/sem exaustão e chute soma +2.
+      const adrenaline = await page.evaluate(() => {
+        const scene = window.keepie.game.scene.getScene('Play')
+        const ok = scene.debugActivatePowerup('adrenaline')
+        return { ok, snap: scene.getPowerupSnapshot() }
+      })
+      if (!adrenaline.ok) throw new Error('debugActivatePowerup("adrenaline") devolveu false')
+      if (!adrenaline.snap.adrenaline || adrenaline.snap.adrenalineRemainingMs <= 0) {
+        throw new Error(`Adrenaline não ficou ativo: ${JSON.stringify(adrenaline.snap)}`)
+      }
+      if (!adrenaline.snap.staminaAdrenaline || adrenaline.snap.staminaExhausted) {
+        throw new Error(`estamina fora do modo Adrenaline: ${JSON.stringify(adrenaline.snap)}`)
+      }
+      if (Math.abs(adrenaline.snap.staminaRatio - 1) > 1e-6) {
+        throw new Error(`estamina não está cheia com Adrenaline: ${adrenaline.snap.staminaRatio}`)
+      }
+
+      const kick = await page.evaluate(() => {
+        const scene = window.keepie.game.scene.getScene('Play')
+        scene.ball.x = 430
+        scene.ball.y = 640
+        scene.ball.vx = 0
+        scene.ball.vy = 900
+        scene.arcApexY = 300
+        scene.bufferedTap = null
+        const before = scene.streak.count
+        const staminaBefore = scene.stamina.value
+        scene.handleTap(450, 640)
+        const snap = scene.getPowerupSnapshot()
+        return {
+          before,
+          after: snap.streak,
+          vy: scene.ball.vy,
+          staminaBefore,
+          staminaAfter: scene.stamina.value,
+          snap,
+        }
+      })
+      if (!(kick.vy < -100)) {
+        throw new Error(`chute sob Adrenaline não saiu (vy=${kick.vy})`)
+      }
+      if (kick.after - kick.before !== 2) {
+        throw new Error(
+          `Adrenaline deveria somar +2 no streak: ${kick.before} → ${kick.after}`,
+        )
+      }
+      if (kick.staminaAfter !== kick.staminaBefore || Math.abs(kick.snap.staminaRatio - 1) > 1e-6) {
+        throw new Error(
+          `Adrenaline deveria manter a estamina cheia: ${kick.staminaBefore} → ${kick.staminaAfter}`,
+        )
+      }
+
+      // 3) Wrecking Ball: flag/duração no snapshot (regra de quebra é coberta
+      // pelos testes unitários de break-rule).
+      const wrecking = await page.evaluate(() => {
+        const scene = window.keepie.game.scene.getScene('Play')
+        const ok = scene.debugActivatePowerup('wreckingBall')
+        return { ok, snap: scene.getPowerupSnapshot() }
+      })
+      if (!wrecking.ok) throw new Error('debugActivatePowerup("wreckingBall") devolveu false')
+      if (!wrecking.snap.wreckingBall || wrecking.snap.wreckingBallRemainingMs <= 0) {
+        throw new Error(`Wrecking Ball não ficou ativo: ${JSON.stringify(wrecking.snap)}`)
+      }
+
+      // 4) Coin Trail: com a bola em movimento (física congelada, velocidade
+      // injetada), o update da cena cria pelo menos uma moeda extra.
+      const trailStart = await page.evaluate(() => {
+        const scene = window.keepie.game.scene.getScene('Play')
+        scene.ball.x = 270
+        scene.ball.y = 600
+        scene.ball.vx = 320
+        scene.ball.vy = -360
+        scene.arcApexY = 600
+        const before = scene.interactives.length
+        const ok = scene.debugActivatePowerup('coinTrail')
+        return { ok, before, snap: scene.getPowerupSnapshot() }
+      })
+      if (!trailStart.ok) throw new Error('debugActivatePowerup("coinTrail") devolveu false')
+      if (!trailStart.snap.coinTrail || trailStart.snap.coinTrailRemainingMs <= 0) {
+        throw new Error(`Coin Trail não ficou ativo: ${JSON.stringify(trailStart.snap)}`)
+      }
+      const coinTrail = await poll(
+        () =>
+          page.evaluate((before) => {
+            const scene = window.keepie?.game?.scene?.getScene('Play')
+            if (!scene) return null
+            const snap = scene.getPowerupSnapshot()
+            if (!snap.coinTrail) return null
+            const coins = scene.interactives.filter((item) => item?.kind === 'coin')
+            if (coins.length <= before) return null
+            const last = coins[coins.length - 1]
+            return {
+              total: scene.interactives.length,
+              coins: coins.length,
+              x: last?.root?.x ?? null,
+              y: last?.root?.y ?? null,
+              snap,
+            }
+          }, trailStart.before),
+        { timeout: TIMEOUT.bar, interval: 30, label: 'Coin Trail spawnou moeda extra com a bola em movimento' },
+      )
+      if (coinTrail.coins <= trailStart.before) {
+        throw new Error(`Coin Trail não criou moeda: antes=${trailStart.before} depois=${coinTrail.coins}`)
+      }
+      if (
+        !Number.isFinite(coinTrail.x) ||
+        !Number.isFinite(coinTrail.y) ||
+        coinTrail.x < 0 ||
+        coinTrail.x > WORLD_WIDTH
+      ) {
+        throw new Error(`moeda do Coin Trail fora do campo: ${coinTrail.x},${coinTrail.y}`)
+      }
+
+      // HUD dinâmico: os 4 chips estão ativos e empilhados em linhas distintas,
+      // na ordem coinTrail → wreckingBall → adrenaline → giantBall.
+      const hud = await page.evaluate(() => {
+        const scene = window.keepie.game.scene.getScene('Play')
+        const hud = scene.powerupHud
+        const ids = ['coinTrail', 'wreckingBall', 'adrenaline', 'giantBall']
+        return ids.map((id) => ({
+          id,
+          active: hud?.[id]?.isActive === true,
+          y: Number.isFinite(hud?.[id]?.y) ? hud[id].y : null,
+        }))
+      })
+      for (const chip of hud) {
+        if (!chip.active || chip.y === null) {
+          throw new Error(`chip ${chip.id} inativo/sem y no PowerupHud: ${JSON.stringify(chip)}`)
+        }
+      }
+      for (let i = 1; i < hud.length; i += 1) {
+        if (!(hud[i].y > hud[i - 1].y)) {
+          throw new Error(
+            `chips do PowerupHud não empilharam em ordem: ${JSON.stringify(hud)}`,
+          )
+        }
+      }
+
+      return (
+        `giant ×${giant.snap.ballTargetScale.toFixed(2)} (raio ${giant.snap.ballRadius.toFixed(1)}) · ` +
+        `adrenaline streak ${kick.before}→${kick.after} estamina ${kick.staminaAfter.toFixed(0)} · ` +
+        `wrecking ${Math.round(wrecking.snap.wreckingBallRemainingMs)} ms · ` +
+        `coin trail +${coinTrail.coins - trailStart.before} moeda(s) em (${coinTrail.x.toFixed(0)}, ${coinTrail.y.toFixed(0)}) · ` +
+        `chips y=${hud.map((chip) => chip.y.toFixed(0)).join('/')}`
+      )
     })
 
     await runStep('GAME OVER: badge SHOP no limiar 60, ENTER e clique central', async () => {

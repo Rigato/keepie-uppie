@@ -210,6 +210,68 @@ describe('StaminaMeter', () => {
     }
   })
 
+  it('Adrenaline ativo: não gasta, fica em 100 e limpa a exaustão', () => {
+    const meter = new StaminaMeter()
+    // Esgota e entra em exaustão antes de ativar.
+    for (let i = 0; i < 4; i += 1) meter.spendKick()
+    meter.update(0.1)
+    expect(meter.exhausted).toBe(true)
+    expect(meter.value).toBeLessThan(S.max)
+
+    meter.setAdrenalineActive(true)
+    expect(meter.adrenaline).toBe(true)
+    expect(meter.value).toBe(S.max)
+    expect(meter.exhausted).toBe(false)
+
+    // Chutes repetidos (até na faixa sem safeguard) não custam nada.
+    for (let i = 0; i < 10; i += 1) {
+      expect(meter.spendKick()).toEqual({
+        blocked: false,
+        justExhausted: false,
+        emergencySave: false,
+      })
+      expect(meter.value).toBe(S.max)
+      expect(meter.exhausted).toBe(false)
+    }
+
+    // update mantém a barra cheia mesmo com delta inválido.
+    meter.update(0.5)
+    expect(meter.value).toBe(S.max)
+    meter.update(Number.NaN)
+    expect(meter.value).toBe(S.max)
+
+    // Ao desligar, o fluxo normal volta a partir da barra cheia.
+    meter.setAdrenalineActive(false)
+    expect(meter.adrenaline).toBe(false)
+    expect(meter.spendKick()).toEqual({
+      blocked: false,
+      justExhausted: false,
+      emergencySave: false,
+    })
+    expect(meter.value).toBe(S.max - S.kickCost)
+  })
+
+  it('Adrenaline ativado com a barra zerada recupera na hora e bloqueia exaustão', () => {
+    const meter = new StaminaMeter()
+    for (let i = 0; i < 4; i += 1) meter.spendKick()
+    expect(meter.exhausted).toBe(true)
+    meter.setAdrenalineActive(true)
+    expect(meter.ratio).toBe(1)
+    expect(meter.exhausted).toBe(false)
+  })
+
+  it('reset limpa o estado de Adrenaline', () => {
+    const meter = new StaminaMeter()
+    meter.setAdrenalineActive(true)
+    expect(meter.adrenaline).toBe(true)
+    meter.reset()
+    expect(meter.adrenaline).toBe(false)
+    expect(meter.value).toBe(S.max)
+    expect(meter.exhausted).toBe(false)
+    meter.spendKick()
+    expect(meter.value).toBe(S.max - S.kickCost)
+  })
+
   it('aceita configuração própria, sem depender do tuning global', () => {
     const meter = new StaminaMeter({
       max: 10,

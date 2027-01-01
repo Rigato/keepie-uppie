@@ -19,6 +19,10 @@ const FACTORIES: Partial<Record<InteractiveKind, InteractiveFactory>> = {
   pickupBounceFloor: createPickup,
   pickupSweet: createPickup,
   pickupFeather: createPickup,
+  pickupCoinTrail: createPickup,
+  pickupWreckingBall: createPickup,
+  pickupAdrenaline: createPickup,
+  pickupGiantBall: createPickup,
 }
 
 export function createInteractive(

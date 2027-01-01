@@ -16,7 +16,7 @@ Você é o **ORQUESTRADOR** (`orchestrator`) do projeto **Keepie-Uppie** no repo
 
 ## Regras permanentes do repositório
 - Todo texto in-game é **100% em inglês**; docs e release notes em **português**.
-- **NÃO edite `docs/gdd-keepie-uppie.md`** (congelado até a `W9`).
+- **NÃO edite `docs/gdd-keepie-uppie.md`** (a manutenção do GDD é feita pelo Antigravity após validação).
 - **NÃO toque** no branch remoto `experiment/controle-linha` (`4cbe7bc`).
 - Entidades em `src/objects/` não conhecem áudio/score/HUD (retornam contatos).
 - Números de gameplay centralizados em `src/game/tuning.ts`; lógica pura em `src/core/` com testes em `tests/`.

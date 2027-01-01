@@ -42,6 +42,11 @@ export const PALETTE = {
   sweet: 0xc0509a,
   /** Pena: queda lenta; verde-água claro para diferenciar do escudo. */
   feather: 0x4fa38a,
+  /** W9.2: 4 novos powerups (cores alinhadas aos medalhões PNG). */
+  coinTrail: 0xf5b335,
+  wreckingBall: 0xff5a3c,
+  adrenaline: 0x2fd07a,
+  giantBall: 0x2fb8c6,
   /** Gol: postes claros com rede accent. */
   goal: 0xf8f4e8,
   fever: 0xd9661a,
@@ -72,6 +77,10 @@ export const CSS_PALETTE = {
   bounceFloor: '#2e86de',
   sweet: '#a33279',
   feather: '#2f7f6b',
+  coinTrail: '#f5b335',
+  wreckingBall: '#ff5a3c',
+  adrenaline: '#2fd07a',
+  giantBall: '#2fb8c6',
   /** Paleta oficial "Golden Hour Pelada" (docs/direcao-de-arte.md). */
   cream: '#fff4e0',
   gold: '#f5c542',
